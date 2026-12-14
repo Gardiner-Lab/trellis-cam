@@ -14,8 +14,11 @@ from typing import List, Optional, Tuple
 IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
 TS_RE = re.compile(r"(\d{8})T(\d{6})(Z?)")
 # Derived-output folders inside a dataset that never contain frames (trellis_segment writes mask
-# PNGs and overlay JPEGs under _analysis/).
-SKIP_DIR_NAMES = {"_analysis"}
+# PNGs and overlay JPEGs under _analysis/; the camera's measurement-calibration wizard writes
+# checkerboard / colour-chart / flat-field shots under _calibration/<session>/).
+CALIB_DIR = "_calibration"
+CALIB_TRIGGER = "calibration"  # sidecar trigger of calibration shots: never a frame, wherever they are
+SKIP_DIR_NAMES = {"_analysis", CALIB_DIR}
 
 
 @dataclass
@@ -87,6 +90,8 @@ def discover(input_dir: Path) -> List[Frame]:
             if p.suffix.lower() not in IMAGE_EXTS or name.startswith("."):
                 continue
             utc, local, src, trigger = _resolve_time(p)
+            if trigger == CALIB_TRIGGER:
+                continue
             frames.append(Frame(p, p.relative_to(input_dir).as_posix(), utc, local, src, trigger=trigger))
     frames.sort(key=lambda f: (f.ts_utc, f.rel))
     return frames

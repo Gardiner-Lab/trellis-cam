@@ -20,6 +20,7 @@ RMS_PASS, RMS_WARN = 0.5, 1.0
 COVERAGE_PASS, COVERAGE_WARN = 0.75, 0.5
 SUBPIX = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 1e-3)
 CAL_CRIT = (cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, 200, 1e-9)
+UNDIST_CRIT = (cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, 100, 1e-10)  # default is 5 iterations only
 
 
 def object_points(pattern=PATTERN, square_mm: float = SQUARE_MM) -> np.ndarray:
@@ -138,10 +139,10 @@ def undistort_points(pts, model: str, K, D, P=None) -> np.ndarray:
     P = K if P is None else P
     if model == "fisheye":
         out = cv2.fisheye.undistortPoints(pts, np.asarray(K, np.float64), np.asarray(D, np.float64).reshape(4, 1),
-                                          R=np.eye(3), P=np.asarray(P, np.float64))
+                                          R=np.eye(3), P=np.asarray(P, np.float64), criteria=UNDIST_CRIT)
     else:
         out = cv2.undistortPoints(pts, np.asarray(K, np.float64), np.asarray(D, np.float64), R=np.eye(3),
-                                  P=np.asarray(P, np.float64))
+                                  P=np.asarray(P, np.float64), criteria=UNDIST_CRIT)
     return out.reshape(-1, 2)
 
 
@@ -219,7 +220,7 @@ def calibrate(views: List[Tuple[str, np.ndarray]], size: Tuple[int, int], square
               pattern=PATTERN, models: Sequence[str] = MODELS, alpha: float = 0.5,
               force_model: Optional[str] = None) -> dict:
     """views: [(name, corners (N,1,2))]. Fits every model, picks the one with the lowest
-    cross-validated reprojection RMS (a simpler model wins within 5 %), drops outlier views
+    cross-validated reprojection RMS (a simpler model wins within 1 %), drops outlier views
     (per-view RMS > 3x median and > 1 px) once, and returns a JSON-able result + arrays."""
     objp_one = object_points(pattern, square_mm)
     names = [v[0] for v in views]
@@ -256,8 +257,8 @@ def calibrate(views: List[Tuple[str, np.ndarray]], size: Tuple[int, int], square
             f = ok[m]
             return f["cv_rms"] if f["cv_rms"] is not None else f["rms"] * (1 + 0.02 * N_PARAMS[m])
         best = min(ok, key=score)
-        for m in sorted(ok, key=lambda k: N_PARAMS[k]):  # simpler model within 5 % wins
-            if N_PARAMS[m] < N_PARAMS[best] and score(m) <= score(best) * 1.05:
+        for m in sorted(ok, key=lambda k: N_PARAMS[k]):  # a simpler model within 1 % wins
+            if N_PARAMS[m] < N_PARAMS[best] and score(m) <= score(best) * 1.01:
                 best = m
                 break
         per = np.array(ok[best]["per_view"])

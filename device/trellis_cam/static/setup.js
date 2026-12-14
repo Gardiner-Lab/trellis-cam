@@ -105,7 +105,7 @@
     fo_lead_hq: "The HQ camera has a manual focus ring. Turn it slowly while watching the sharpness meter; stop at the peak, then tighten the ring's lock screw.",
     fo_af: "Autofocus & lock", fo_af_done: "Focus locked at {cm} (lens position {lp}).", fo_af_fail: "Autofocus did not report success: check with the meter.",
     fo_meter: "Sharpness meter", fo_meter_start: "Start meter", fo_meter_stop: "Stop meter",
-    fo_peak: "peak", fo_at_peak: "At the peak: sharpest so far.", fo_below_peak: "Below the peak ({pct}% of the best so far).",
+    fo_peak: "peak", fo_measuring: "Measuring…", fo_at_peak: "At the peak: sharpest so far.", fo_below_peak: "Below the peak ({pct}% of the best so far).",
     fo_nudge: "Fine tune (locks focus)", fo_closer: "Closer +0.1", fo_further: "Further −0.1",
     fo_hq_ok: "Sharpness at the peak.", fo_hq_lock: "Now tighten the focus ring's lock screw without turning the ring.",
     fo_help: "The meter measures the contrast in the centre of the full-resolution picture. Higher = sharper; compare only for the same scene and light. Put a plant in the centre.",
@@ -130,12 +130,12 @@
     c_done: "Locked: exposure {us} µs, gain {gain}, colour gains {gains}.",
     c_unsettled: "The camera was still adjusting (flickering or changing light?). Make sure the light is steady and tap again.",
     c_clip_ok: "No clipping: highlights and shadows keep detail.",
+    c_card_used: "Colour set from the grey/white card.",
     c_mode: "When the light changes during the experiment",
     c_locked: "Locked (recommended)", c_locked_d: "Settings never change. Best for comparing photos under grow lights.",
     c_daily: "Daily", c_daily_d: "Re-measure once a day after lights-on, then lock. For daylight or mixed light.",
     c_ref: "Reference card (advanced)", c_ref_d: "Keeps a permanent grey card in the picture neutral. Needs the card area set in Expert mode.",
     c_mode_na: "This software version always uses Locked.",
-    c_ref_na: "Set the grey-card area in Expert mode first.",
     c_help: "RAW files keep the unprocessed sensor data, so colour can still be corrected later on the desktop.",
     /* step 8 */
     q_h: "Image quality",
@@ -173,7 +173,7 @@
     t_label_h: "Print a label",
     t_label: "On the lab PC: add this camera to the label CSV and run the generator (see hardware/label/README.md):",
     t_usb_h: "Swapping the USB stick safely",
-    t_usb_api: "On the camera page tap Eject USB, wait for \"safe to remove\", pull the stick, insert the new one (exFAT, label {label}). Photos go to the SD card meanwhile.",
+    t_usb_api: "On the camera page tap Eject USB stick, wait for \"Safe to remove\", pull the stick, insert the new one (exFAT, label {label}). Photos go to the SD card meanwhile.",
     t_usb_noapi: "Pause the schedule (camera page), wait 1 minute, then shut the camera down before pulling the stick.",
     t_rerun: "Re-run setup", t_open: "Open camera page",
     yes: "yes", no: "no", none: "—", usbName: "USB stick", sdName: "SD card"
@@ -345,7 +345,7 @@
       var phoneTz = "";
       try { phoneTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { phoneTz = ""; }
       var cam = [f.height ? f.height.label : (f.mock ? "mock camera" : (f.sensor_model || "camera"))];
-      if (f.usb) { cam.push("USB storage"); }
+      if (f.usb_enabled) { cam.push("USB storage"); }
       if (f.auto_adjust) { cam.push("auto-adjust"); }
       if (f.raw) { cam.push("RAW"); }
       if (f.averaging) { cam.push("noise reduction"); }
@@ -611,7 +611,7 @@
         "<div class='meter' aria-hidden='true'><div class='fill' id='fo-fill' style='width:0'></div><div class='peak' id='fo-pk' style='left:calc(100% - 3px)'></div></div>" +
         "<p class='small' id='fo-state' aria-live='polite'></p>" +
         "<button class='btn big' id='fo-meter'>" + esc(T.fo_meter_start) + "</button>" +
-        (af ? "<div class='row' style='margin-top:.4rem'><span class='small muted'>" + esc(T.fo_nudge) + ":</span><button class='btn' id='fo-m'>" + esc(T.fo_further) + "</button><button class='btn' id='fo-p'>" + esc(T.fo_closer) + "</button></div>" : "") +
+        (af ? "<p class='small muted' style='margin:.6rem 0 .3rem'>" + esc(T.fo_nudge) + "</p><div class='two'><button class='btn' id='fo-m'>" + esc(T.fo_further) + "</button><button class='btn' id='fo-p'>" + esc(T.fo_closer) + "</button></div>" : "") +
         help(T.fo_help);
       S.focusLocked = af && fc.mode === "manual";
       if (S.focusLocked) { setCheck("ok", t("fo_af_done", { cm: fmtCm(fc.lens_position), lp: num(fc.lens_position, 2) })); }
@@ -669,8 +669,9 @@
         $("fo-peak").textContent = T.fo_peak + " " + Math.round(m.peak) + (r.lens_position != null ? " · lens " + Number(r.lens_position).toFixed(2) : "");
         $("fo-fill").style.width = pct + "%";
         var at = pct >= 90 && m.n >= 3;
-        $("fo-state").textContent = at ? T.ok + " " + T.fo_at_peak + (S.feat.af ? "" : " " + T.fo_hq_lock) : t("fo_below_peak", { pct: pct });
-        if (!S.feat.af) { setCheck(at ? "ok" : "warn", at ? T.fo_hq_ok : t("fo_below_peak", { pct: pct })); }
+        var stTxt = at ? T.ok + " " + T.fo_at_peak + (S.feat.af ? "" : " " + T.fo_hq_lock) : m.n < 3 ? T.fo_measuring : t("fo_below_peak", { pct: pct });
+        $("fo-state").textContent = stTxt;
+        if (!S.feat.af) { setCheck(at ? "ok" : m.n < 3 ? "info" : "warn", at ? T.fo_hq_ok : stTxt); }
       }).catch(function () {}).then(function () { S.meter.timer = setTimeout(tick, 1200); });
     })();
   }
@@ -754,7 +755,7 @@
         "<h3>" + esc(T.c_mode) + "</h3>" +
         radio("c-mode", "locked", T.c_locked, T.c_locked_d, S.mode === "locked", false) +
         radio("c-mode", "daily", T.c_daily, T.c_daily_d, S.mode === "daily", !dailyOk) +
-        radio("c-mode", "reference", T.c_ref, T.c_ref_d + (aa && !refOk ? " " + T.c_ref_na : ""), S.mode === "reference", !refOk) +
+        radio("c-mode", "reference", T.c_ref, T.c_ref_d, S.mode === "reference", !refOk) +
         (aa ? "" : "<p class='small muted'>" + esc(T.c_mode_na) + "</p>") + help(T.c_help);
       bindRadios("c-mode", function (v) { S.mode = v; });
       $("c-card").addEventListener("change", function () { S.card = $("c-card").checked; });
@@ -785,12 +786,14 @@
     var unsettled = r.calibration && r.calibration.settled === false;
     var html = "<div class='notice " + (unsettled ? "warn" : "ok") + "'>" + esc((unsettled ? T.warn : T.ok) + " " + txt) + "</div>" +
       (unsettled ? "<p class='small'>" + esc(T.c_unsettled) + "</p>" : "") +
+      (r.calibration && r.calibration.referenced === "card" ? "<p class='small'>" + esc(T.ok + " " + T.c_card_used) + "</p>" : "") +
+      (r.calibration && r.calibration.warning ? "<div class='notice warn'>" + esc(T.warn + " " + r.calibration.warning) + "</div>" : "") +
       histSvg(c.Histogram, c.ClippedHighPct, c.ClippedLowPct) +
       "<p class='small'>" + esc(c.warning ? T.warn + " " + c.warning : T.ok + " " + T.c_clip_ok) +
       (c.ClippedHighPct != null ? " (" + Number(c.ClippedHighPct).toFixed(1) + "% / " + Number(c.ClippedLowPct).toFixed(1) + "%)" : "") + "</p>";
     $("c-res").innerHTML = html;
     S.colourText = txt + (c.warning ? " " + c.warning : "");
-    setCheck(r.good ? "ok" : "warn", unsettled ? T.c_unsettled : (c.warning || txt));
+    setCheck(r.good ? "ok" : "warn", unsettled ? T.c_unsettled : (c.warning || (r.calibration && r.calibration.warning) || txt));
   }
 
   /* ---------------------------------------------------------------- 8 image quality */
@@ -909,10 +912,10 @@
     next: null
   };
   function testCapture() {
-    var b = $("t-btn"); b.disabled = true; $("t-res").innerHTML = "<p class='small'>" + esc(T.working) + "</p>";
+    var b = $("t-btn"), go = $("t-start"); b.disabled = true; go.disabled = true; $("t-res").innerHTML = "<p class='small'>" + esc(T.working) + "</p>";
     api("/api/setup/test_capture", "POST", { phone_epoch_ms: Date.now() }).then(function (r) { S.test = r; showTest(r); })
       .catch(function (e) { $("t-res").innerHTML = "<div class='notice err'>" + esc(e.message) + "</div>"; setCheck("warn", e.message); })
-      .then(function () { b.disabled = false; });
+      .then(function () { b.disabled = false; go.disabled = false; });
   }
   function showTest(r) {
     var rec = r.record || {}, m = rec.metadata || {}, L = T.t_meta;
@@ -952,10 +955,10 @@
     var when = r.start && r.start.mode === "at" ? t("t_started_at", { when: new Date(r.start.start_utc).toLocaleString() }) : T.t_started;
     var cid = S.exp.camera_id || S.cfg.camera_id || "trellis-cam-01";
     $("step").innerHTML = "<h2>" + esc(T.ok + " " + when) + "</h2><p class='lead'>" + esc(T.t_done_lead) + "</p>" +
-      "<p class='small muted'>" + esc(t("t_report", { paths: (r.report_paths || []).join(", ") })) + "</p>" +
+      "<p class='small muted' style='word-break:break-all'>" + esc(t("t_report", { paths: (r.report_paths || []).join(", ") })) + "</p>" +
       "<a class='btn big' href='/api/config/export' download>" + esc(T.t_export) + "</a>" +
       "<h3>" + esc(T.t_label_h) + "</h3><p class='small'>" + esc(T.t_label) + "</p>" +
-      "<p class='small'><code>camera_id,hotspot_ssid,experiment\n" + esc(cid) + ",Trellis-" + esc(cid) + "," + esc(S.exp.name || "") + "</code></p>" +
+      "<pre class='small'><code>camera_id,hotspot_ssid,experiment\n" + esc(cid) + ",Trellis-" + esc(cid) + "," + esc(S.exp.name || "") + "</code></pre>" +
       "<p class='small'><code>python hardware/label/make_labels.py cameras.csv -o labels_out</code></p>" +
       (S.feat.usb ? "<h3>" + esc(T.t_usb_h) + "</h3><p class='small'>" + esc(S.feat.usb_api ? t("t_usb_api", { label: u.label || "TRELLIS" }) : T.t_usb_noapi) + "</p>" : "") +
       "<div class='row' style='margin-top:.8rem'><a class='btn primary grow' href='/?nosetup=1'>" + esc(T.t_open) + "</a><a class='btn grow' href='/setup'>" + esc(T.t_rerun) + "</a></div>";

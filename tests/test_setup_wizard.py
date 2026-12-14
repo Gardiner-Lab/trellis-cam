@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 JS = ROOT / "device" / "trellis_cam" / "static" / "setup.js"
 SECRET_WORDS = re.compile(r'"[^"]*(password|passphrase|psk|ble_pin|secret|token)[^"]*"\s*:', re.IGNORECASE)
 HAS_SETUP_KEYS = "setup_completed" in config_mod.DEFAULTS
+HTML = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}  # what a phone browser sends
 
 
 # --------------------------------------------------------------------------- pure functions
@@ -225,6 +226,17 @@ class TestFeatureDetection(unittest.TestCase):
         self.assertTrue(f["af"])
         self.assertEqual(f["height"]["range_cm"], [30, 40])
 
+    def test_auto_adjust_http_api_detected(self):
+        rules = [("/api/auto_adjust", {"GET"}), ("/api/auto_adjust/roi", {"POST"}),
+                 ("/api/auto_adjust/set_colour_lock", {"POST"}), ("/api/status", {"GET"})]
+        f = sw.detect_features({}, {"camera": {}}, None, rules)
+        self.assertTrue(f["auto_adjust"])
+        self.assertEqual(f["one_tap_route"], "/api/auto_adjust/set_colour_lock")
+        self.assertIn("/api/auto_adjust", f["auto_adjust_api"])
+        f = sw.detect_features({}, {"camera": {}}, None, [("/api/status", {"GET"})])
+        self.assertFalse(f["auto_adjust"])
+        self.assertIsNone(f["one_tap_route"])
+
     def test_variants(self):
         self.assertEqual(sw.camera_variant("imx708"), "standard")
         self.assertEqual(sw.camera_variant("imx708_wide_noir"), "wide")
@@ -316,24 +328,26 @@ class TestPageAndRedirect(WizardAppCase):
     @unittest.skipUnless(HAS_SETUP_KEYS, "config.DEFAULTS has no setup_completed yet")
     def test_first_boot_redirect(self):
         self.assertFalse(self.service.cfg["setup_completed"])
-        r = self.client.get("/")
+        r = self.client.get("/", headers=HTML)
         self.assertEqual(r.status_code, 302)
         self.assertTrue(r.headers["Location"].endswith("/setup"))
         # escape hatch for the expert page
-        r = self.client.get("/?nosetup=1")
+        r = self.client.get("/?nosetup=1", headers=HTML)
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"Setup wizard", r.data)
+        # non-browser clients (scripts, older tests) are never redirected
+        self.assertEqual(self.client.get("/").status_code, 200)
 
     @unittest.skipUnless(HAS_SETUP_KEYS, "config.DEFAULTS has no setup_completed yet")
     def test_no_redirect_when_completed(self):
         self.service.update_config({"setup_completed": True})
-        r = self.client.get("/")
+        r = self.client.get("/", headers=HTML)
         self.assertEqual(r.status_code, 200)
 
     @unittest.skipUnless(HAS_SETUP_KEYS, "config.DEFAULTS has no setup_completed yet")
     def test_no_redirect_when_photos_exist(self):
         self.service.capture_now("manual")
-        r = self.client.get("/")
+        r = self.client.get("/", headers=HTML)
         self.assertEqual(r.status_code, 200)
 
 
@@ -398,7 +412,10 @@ class TestWizardFlow(WizardAppCase):
 
     def test_colour_lock_fallback_calibrate(self):
         j = self.post("/api/setup/colour", {"card": False})
-        self.assertEqual(j["method"], "calibrate")
+        if callable(getattr(self.service, "set_colour_and_lock", None)):
+            self.assertEqual(j["method"], "auto_adjust:set_colour_and_lock")  # real auto-adjust API
+        else:
+            self.assertEqual(j["method"], "calibrate")  # older build: Calibrate & lock
         cam = self.service.cfg["camera"]
         self.assertEqual(cam["exposure"]["mode"], "manual")
         self.assertEqual(cam["white_balance"]["mode"], "manual")
@@ -406,6 +423,19 @@ class TestWizardFlow(WizardAppCase):
         self.post("/api/setup/colour_mode", {"mode": "locked"})
         if "auto_adjust" not in self.service.cfg["camera"]:
             self.post("/api/setup/colour_mode", {"mode": "daily"}, status=400)
+        else:
+            self.post("/api/setup/colour_mode", {"mode": "daily"})
+            aa = self.service.cfg["camera"]["auto_adjust"]
+            self.assertEqual((aa["white_balance"], aa["exposure"]), ("daily", "daily"))
+            self.post("/api/setup/colour_mode", {"mode": "reference"}, status=400)  # no reference ROI set
+            self.post("/api/setup/colour_mode", {"mode": "locked"})
+
+    def test_colour_lock_fallback_without_auto_adjust(self):
+        # Older build: no one-tap service method and no /api/auto_adjust route -> Calibrate & lock.
+        with mock.patch.object(sw, "ONE_TAP_METHODS", ()), mock.patch.object(sw, "_rule_methods", return_value=[]):
+            j = self.post("/api/setup/colour", {})
+        self.assertEqual(j["method"], "calibrate")
+        self.assertEqual(self.service.cfg["camera"]["white_balance"]["mode"], "manual")
 
     def test_focus_and_sharpness(self):
         j = self.post("/api/setup/focus", {"action": "auto"})
@@ -535,4 +565,22 @@ class TestFeatureDetectionMockStatus(WizardAppCase):
             self.assertTrue(f["usb_enabled"])
             p = self.post("/api/setup/estimate", {"days": 21})["plan"]
             self.assertEqual(p["medium"]["medium"], "usb")
- 
+            self.assertEqual(p["usable_mb"], 99500.0)
+
+
+class TestJavaScript(unittest.TestCase):
+    def test_node_check(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        r = subprocess.run([node, "--check", str(JS)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_strings_in_one_object(self):
+        src = JS.read_text(encoding="utf-8")
+        self.assertIn("var T = {", src)
+        self.assertNotIn("password", src.lower().replace("do not enter passwords", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1499 @@
+{
+ "tag": "hq_r1_proposal",
+ "variant": "",
+ "note": "mount agent proposal (ready/hq_new): back, pad 2.5, fillet 1.2",
+ "scad": "<outside repo>/case/hq/trellis_case_hq.scad",
+ "defines": {
+  "lens_preset": "c_45x59"
+ },
+ "params": {
+  "OL": 43.34,
+  "OW": 74.5,
+  "H": 93.7,
+  "mount_pos": "back",
+  "mount_prongs": 2,
+  "prong_t": 3,
+  "prong_gap": 3.2,
+  "prong_r": 7.5,
+  "mount_hole_d": 5.2,
+  "mount_hole_h": 9,
+  "floor_t": 2,
+  "front_t": 4,
+  "wall": 2,
+  "back_pad": 2.5,
+  "mount_fillet_r": null,
+  "mount_web_t": null,
+  "mount_rib": null,
+  "mount_block": null
+ },
+ "region": {
+  "part": "lid",
+  "box": [
+   -20.0,
+   26.6,
+   18.44,
+   2.5,
+   59.8,
+   69.55
+  ],
+  "bolt": [
+   -11.491548180345616,
+   43.2035,
+   37.943510493336476
+  ],
+  "fixed_planes": [
+   [
+    1,
+    26.603499999999997
+   ],
+   [
+    1,
+    59.8035
+   ],
+   [
+    2,
+    18.4437
+   ],
+   [
+    2,
+    69.55095
+   ]
+  ],
+  "layer_normal": [
+   0.0,
+   0.0,
+   1.0
+  ],
+  "print": "lid prints TOP DOWN: layer planes are z = const (case), layer normal = case Z"
+ },
+ "mass": {
+  "model": "hq",
+  "items": [
+   {
+    "name": "case body+lid+screws (scad estimate)",
+    "g": 100.0,
+    "at_mm": [
+     22.96,
+     37.63,
+     46.24
+    ]
+   },
+   {
+    "name": "Pi 5 + heatsink (scad estimate)",
+    "g": 58.0,
+    "at_mm": [
+     10.8,
+     31.0,
+     45.5
+    ]
+   },
+   {
+    "name": "HQ camera",
+    "g": 30.0,
+    "at_mm": [
+     26.75,
+     50.65,
+     30.35
+    ]
+   },
+   {
+    "name": "lens (heaviest preset)",
+    "g": 145.0,
+    "at_mm": [
+     78.18,
+     50.65,
+     30.35
+    ]
+   }
+  ],
+  "sum_g": 333.0,
+  "mass_factor": 1.1,
+  "design_mass_g": 366.3,
+  "com_mm": [
+   45.23,
+   43.32,
+   37.76
+  ]
+ },
+ "mesh": {
+  "tets": 111825,
+  "dof": 497583,
+  "vol_mesh": 6798.1,
+  "vol_stl": 6799.0,
+  "hole_fit": [
+   -11.492,
+   37.944,
+   2.587
+  ],
+  "h_max": 2.2,
+  "h_root": 0.4,
+  "h_hole": 0.6
+ },
+ "material": {
+  "name": "PETG (isotropic linear-elastic model)",
+  "E": 2000.0,
+  "nu": 0.38,
+  "strength_inlayer": 45.0,
+  "strength_interlayer": 15.0,
+  "creep_fraction": 0.2
+ },
+ "clamp": {
+  "torque_Nm": 1.0,
+  "nut_factor_K": 0.2,
+  "bolt_d": 5.0,
+  "arm_mid_prong_t": 3.0,
+  "arm_mid_prong_t_worn": 2.8,
+  "contact_r_frac": 0.8
+ },
+ "cases": {
+  "LC1": {
+   "title": "static weight x1 (sustained -> creep)",
+   "target_SF": 5.0,
+   "SF": 39.73412840512886,
+   "SF_avg04": 113.30653690921775,
+   "governing": "interlayer",
+   "governing_variant": "g=[1, 0, 0]",
+   "pass": true,
+   "variants": [
+    {
+     "variant": "g=[1, 0, 0]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      0.7,
+      0.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.0026026414353103092,
+     "von_mises": {
+      "value": 0.6558320089729877,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 0.8015490333652926,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "interlayer_normal": {
+      "value": 0.3775092244898421,
+      "at_mm": [
+       -2.5,
+       39.91,
+       30.44
+      ],
+      "node": 749
+     },
+     "interlayer_shear": {
+      "value": 0.328967815631866,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 0.6142903981169284,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 0.6558320089729877,
+     "bearing_min_principal": -0.15529549940587867,
+     "util_peak": 0.02516728163265614,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      39.91,
+      30.44
+     ],
+     "util_avg04": 0.008825616131937818,
+     "SF": 39.73412840512886,
+     "SF_avg04": 113.30653690921775
+    }
+   ],
+   "images": [
+    "hq_r1_proposal_LC1_vm_iso_back.png",
+    "hq_r1_proposal_LC1_sn_hotspot.png",
+    "hq_r1_proposal_LC1_sn_iso_back.png",
+    "hq_r1_proposal_LC1_sn_rootzoom.png"
+   ]
+  },
+  "LC2": {
+   "title": "vertical knock 5 g (both senses)",
+   "target_SF": 3.0,
+   "SF": 7.946825681558451,
+   "SF_avg04": 22.66130738175871,
+   "governing": "interlayer",
+   "governing_variant": "g=[5, 0, 0]",
+   "pass": true,
+   "variants": [
+    {
+     "variant": "g=[5, 0, 0]",
+     "F_N": [
+      -17.97,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      3.3,
+      2.1
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.013013207176584076,
+     "von_mises": {
+      "value": 3.2791600449055975,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 4.007745167172782,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "interlayer_normal": {
+      "value": 1.887546122322687,
+      "at_mm": [
+       -2.5,
+       39.91,
+       30.44
+      ],
+      "node": 749
+     },
+     "interlayer_shear": {
+      "value": 1.644839078151687,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 3.0714519909584803,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 3.2791600449055975,
+     "bearing_min_principal": -0.776477497029372,
+     "util_peak": 0.1258364081548458,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      39.91,
+      30.44
+     ],
+     "util_avg04": 0.044128080659854296,
+     "SF": 7.946825681558451,
+     "SF_avg04": 22.66130738175871
+    },
+    {
+     "variant": "g=[-5, 0, 0]",
+     "F_N": [
+      17.97,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      -3.3,
+      -2.1
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.01181485978653211,
+     "von_mises": {
+      "value": 3.1936023131704627,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 0.7037408823672637,
+      "at_mm": [
+       2.0,
+       43.81,
+       26.61
+      ],
+      "node": 2994
+     },
+     "interlayer_normal": {
+      "value": 0.6981909685352569,
+      "at_mm": [
+       2.0,
+       43.81,
+       26.61
+      ],
+      "node": 2994
+     },
+     "interlayer_shear": {
+      "value": 1.6122042115996744,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 2.962484945301081,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 3.1936023131704627,
+     "bearing_min_principal": -0.7661712438425681,
+     "util_peak": 0.06583299878446847,
+     "governing": "in-layer",
+     "hotspot_mm": [
+      -2.5,
+      41.47,
+      30.44
+     ],
+     "util_avg04": 0.017710715331968677,
+     "SF": 15.189950609327601,
+     "SF_avg04": 56.46299323635748
+    }
+   ],
+   "images": [
+    "hq_r1_proposal_LC2_vm_iso_back.png",
+    "hq_r1_proposal_LC2_sn_hotspot.png",
+    "hq_r1_proposal_LC2_sn_iso_back.png",
+    "hq_r1_proposal_LC2_sn_rootzoom.png"
+   ]
+  },
+  "LC3": {
+   "title": "lateral knock 3 g + 1 g weight, incl. CoM moment",
+   "target_SF": 3.0,
+   "SF": 1.6621597310327478,
+   "SF_avg04": 5.456531000695189,
+   "governing": "interlayer",
+   "governing_variant": "g=[1, 3, 0]",
+   "pass": false,
+   "variants": [
+    {
+     "variant": "g=[1, 3, 0]",
+     "F_N": [
+      -3.59,
+      -10.78,
+      -0.0
+     ],
+     "M_Nmm": [
+      -2.0,
+      0.7,
+      -611.1
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.04906902874837143,
+     "von_mises": {
+      "value": 18.362764911046828,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 22.734478981634787,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "interlayer_normal": {
+      "value": 9.024403443272005,
+      "at_mm": [
+       -2.5,
+       40.69,
+       30.44
+      ],
+      "node": 751
+     },
+     "interlayer_shear": {
+      "value": 8.569187293553899,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 18.254342036253508,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 18.362764911046828,
+     "bearing_min_principal": -8.43595231395934,
+     "util_peak": 0.6016268962181337,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      40.69,
+      30.44
+     ],
+     "util_avg04": 0.18326662120541332,
+     "SF": 1.6621597310327478,
+     "SF_avg04": 5.456531000695189
+    },
+    {
+     "variant": "g=[1, -3, 0]",
+     "F_N": [
+      -3.59,
+      10.78,
+      -0.0
+     ],
+     "M_Nmm": [
+      2.0,
+      0.7,
+      611.9
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.048774063603328845,
+     "von_mises": {
+      "value": 16.062726510611107,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 9.865058371524803,
+      "at_mm": [
+       -2.5,
+       45.35,
+       30.44
+      ],
+      "node": 1140
+     },
+     "interlayer_normal": {
+      "value": 5.792031084808002,
+      "at_mm": [
+       -2.5,
+       44.95,
+       30.44
+      ],
+      "node": 1139
+     },
+     "interlayer_shear": {
+      "value": 7.54637132040152,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 15.80299458573137,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 16.062726510611107,
+     "bearing_min_principal": -8.399052411419635,
+     "util_peak": 0.3861354056538668,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      44.95,
+      30.44
+     ],
+     "util_avg04": 0.16415660131637727,
+     "SF": 2.5897651066382754,
+     "SF_avg04": 6.091744054037222
+    },
+    {
+     "variant": "g=[1, 0, 3]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -10.78
+     ],
+     "M_Nmm": [
+      -1.3,
+      612.1,
+      0.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.03572337462559115,
+     "von_mises": {
+      "value": 7.382868901243436,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 9.084113184711594,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "interlayer_normal": {
+      "value": 4.471740927563795,
+      "at_mm": [
+       -2.5,
+       39.91,
+       30.44
+      ],
+      "node": 749
+     },
+     "interlayer_shear": {
+      "value": 3.6254595737609696,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 7.0890304673406925,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 7.382868901243436,
+     "bearing_min_principal": -1.0458954986463873,
+     "util_peak": 0.2981160618375863,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      39.91,
+      30.44
+     ],
+     "util_avg04": 0.09900927926158928,
+     "SF": 3.3543982629986577,
+     "SF_avg04": 10.100063422923538
+    },
+    {
+     "variant": "g=[1, 0, -3]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      10.78
+     ],
+     "M_Nmm": [
+      1.3,
+      -610.8,
+      0.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.032831407501873064,
+     "von_mises": {
+      "value": 6.248020271019495,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 3.1781446730633336,
+      "at_mm": [
+       -2.5,
+       40.33,
+       57.54
+      ],
+      "node": 564
+     },
+     "interlayer_normal": {
+      "value": 2.81975729002396,
+      "at_mm": [
+       -2.5,
+       40.33,
+       57.54
+      ],
+      "node": 564
+     },
+     "interlayer_shear": {
+      "value": 3.046168137385677,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 6.046132391337258,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 6.248020271019495,
+     "bearing_min_principal": -1.3876400662495332,
+     "util_peak": 0.18798381933493066,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      40.33,
+      57.54
+     ],
+     "util_avg04": 0.07522693630518439,
+     "SF": 5.31960678072138,
+     "SF_avg04": 13.293110807319737
+    }
+   ],
+   "images": [
+    "hq_r1_proposal_LC3_vm_iso_back.png",
+    "hq_r1_proposal_LC3_sn_hotspot.png",
+    "hq_r1_proposal_LC3_sn_iso_back.png",
+    "hq_r1_proposal_LC3_sn_rootzoom.png"
+   ]
+  },
+  "LC4": {
+   "title": "twist 0.5 N*m (about bolt axis Y, hanging axis X, and Z) + 1 g weight",
+   "target_SF": 3.0,
+   "SF": 1.4856186431808371,
+   "SF_avg04": 4.783077445519827,
+   "governing": "interlayer",
+   "governing_variant": "g=[1, 0, 0],torque_Nm=[0.5, 0, 0]",
+   "pass": false,
+   "variants": [
+    {
+     "variant": "g=[1, 0, 0],torque_Nm=[0, 0.5, 0]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      -499.3,
+      0.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.03239186917751191,
+     "von_mises": {
+      "value": 6.270991931319076,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 3.3261116399395148,
+      "at_mm": [
+       -2.5,
+       40.33,
+       57.54
+      ],
+      "node": 564
+     },
+     "interlayer_normal": {
+      "value": 2.9508258829197866,
+      "at_mm": [
+       -2.5,
+       40.33,
+       57.54
+      ],
+      "node": 564
+     },
+     "interlayer_shear": {
+      "value": 3.078283217395679,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 6.014806147832452,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 6.270991931319076,
+     "bearing_min_principal": -1.297056844377328,
+     "util_peak": 0.19672172552798578,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      40.33,
+      57.54
+     ],
+     "util_avg04": 0.07884822760894848,
+     "SF": 5.0833226341222755,
+     "SF_avg04": 12.682593259540942
+    },
+    {
+     "variant": "g=[1, 0, 0],torque_Nm=[0, -0.5, 0]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      500.7,
+      0.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.035543414863062776,
+     "von_mises": {
+      "value": 7.581273647329367,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 9.320522269693416,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "interlayer_normal": {
+      "value": 4.630787197519243,
+      "at_mm": [
+       -2.5,
+       39.91,
+       30.44
+      ],
+      "node": 749
+     },
+     "interlayer_shear": {
+      "value": 3.736215414788089,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 7.242527690161956,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 7.581273647329367,
+     "bearing_min_principal": -1.361902007663614,
+     "util_peak": 0.3087191465012829,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      39.91,
+      30.44
+     ],
+     "util_avg04": 0.1030060309489119,
+     "SF": 3.239190090193659,
+     "SF_avg04": 9.708169422584314
+    },
+    {
+     "variant": "g=[1, 0, 0],torque_Nm=[0.5, 0, 0]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -500.0,
+      0.7,
+      0.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.050746855912982655,
+     "von_mises": {
+      "value": 20.184002624745222,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 24.694287441740926,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "interlayer_normal": {
+      "value": 10.096803825700324,
+      "at_mm": [
+       -2.5,
+       40.69,
+       30.44
+      ],
+      "node": 751
+     },
+     "interlayer_shear": {
+      "value": 9.408121755208123,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 19.740650675262835,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 20.184002624745222,
+     "bearing_min_principal": -6.870193904162203,
+     "util_peak": 0.6731202550466883,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      40.69,
+      30.44
+     ],
+     "util_avg04": 0.20907041781994806,
+     "SF": 1.4856186431808371,
+     "SF_avg04": 4.783077445519827
+    },
+    {
+     "variant": "g=[1, 0, 0],torque_Nm=[-0.5, 0, 0]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      500.0,
+      0.7,
+      0.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.05076895662185368,
+     "von_mises": {
+      "value": 21.674940830543694,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 11.094630472509264,
+      "at_mm": [
+       -2.5,
+       46.94,
+       30.44
+      ],
+      "node": 1144
+     },
+     "interlayer_normal": {
+      "value": 6.771982170258533,
+      "at_mm": [
+       -2.5,
+       46.94,
+       30.44
+      ],
+      "node": 1144
+     },
+     "interlayer_shear": {
+      "value": 9.998015462067363,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 21.412963001950054,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 21.674940830543694,
+     "bearing_min_principal": -6.85887920481162,
+     "util_peak": 0.47584362226555676,
+     "governing": "in-layer",
+     "hotspot_mm": [
+      -2.5,
+      41.47,
+      30.44
+     ],
+     "util_avg04": 0.1124382906062654,
+     "SF": 2.101530740790142,
+     "SF_avg04": 8.893767368820859
+    },
+    {
+     "variant": "g=[1, 0, 0],torque_Nm=[0, 0, 0.5]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      0.7,
+      -499.6
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.045024473327701216,
+     "von_mises": {
+      "value": 13.020073878876609,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 16.090503983017637,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "interlayer_normal": {
+      "value": 7.23302702915387,
+      "at_mm": [
+       -2.5,
+       39.91,
+       30.44
+      ],
+      "node": 749
+     },
+     "interlayer_shear": {
+      "value": 6.094303139020065,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 12.91892498792805,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 13.020073878876609,
+     "bearing_min_principal": -6.931148388573853,
+     "util_peak": 0.48220180194359136,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      39.91,
+      30.44
+     ],
+     "util_avg04": 0.15012252153932856,
+     "SF": 2.0738205373130922,
+     "SF_avg04": 6.661225709148668
+    },
+    {
+     "variant": "g=[1, 0, 0],torque_Nm=[0, 0, -0.5]",
+     "F_N": [
+      -3.59,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      0.7,
+      500.4
+     ],
+     "clamp": null,
+     "max_disp_mm": 0.04507623399931681,
+     "von_mises": {
+      "value": 10.874636202276236,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "max_principal": {
+      "value": 8.936326306720831,
+      "at_mm": [
+       -2.5,
+       46.94,
+       30.44
+      ],
+      "node": 1144
+     },
+     "interlayer_normal": {
+      "value": 5.317121337858203,
+      "at_mm": [
+       -2.5,
+       46.94,
+       30.44
+      ],
+      "node": 1144
+     },
+     "interlayer_shear": {
+      "value": 5.126884599790083,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 10.66113291839967,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "peak_all_nodes_von_mises": 10.874636202276236,
+     "bearing_min_principal": -6.89364031186522,
+     "util_peak": 0.35447475585721355,
+     "governing": "interlayer",
+     "hotspot_mm": [
+      -2.5,
+      46.94,
+      30.44
+     ],
+     "util_avg04": 0.15128142028541813,
+     "SF": 2.821075361436489,
+     "SF_avg04": 6.610197062622296
+    }
+   ],
+   "images": [
+    "hq_r1_proposal_LC4_vm_iso_back.png",
+    "hq_r1_proposal_LC4_sn_hotspot.png",
+    "hq_r1_proposal_LC4_sn_iso_back.png",
+    "hq_r1_proposal_LC4_sn_rootzoom.png",
+    "hq_r1_proposal_LC4_vm_iso_back_low.png",
+    "hq_r1_proposal_LC4_vm_side.png",
+    "hq_r1_proposal_LC4_vm_from_top.png",
+    "hq_r1_proposal_LC4_s1_iso_back.png"
+   ]
+  },
+  "LC5": {
+   "title": "thumb-screw clamp squeeze (gap closing + clamp pressure)",
+   "target_SF": 2.0,
+   "SF": 1.0490869260778959,
+   "SF_avg04": 3.352243874253208,
+   "governing": "in-layer",
+   "governing_variant": "clamp=nominal",
+   "pass": false,
+   "variants": [
+    {
+     "variant": "clamp=nominal",
+     "F_N": [
+      -0.0,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      0.0,
+      -0.0
+     ],
+     "clamp": {
+      "F": 1000.0,
+      "delta": 0.10000000000000009,
+      "r_out": 6.0
+     },
+     "max_disp_mm": 0.1261980629435494,
+     "von_mises": {
+      "value": 43.96935020376626,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "max_principal": {
+      "value": 28.26627281975454,
+      "at_mm": [
+       -3.15,
+       38.47,
+       38.77
+      ],
+      "node": 4712
+     },
+     "interlayer_normal": {
+      "value": 9.828630248829095,
+      "at_mm": [
+       -3.13,
+       47.95,
+       37.18
+      ],
+      "node": 5760
+     },
+     "interlayer_shear": {
+      "value": 19.970231485051713,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 42.89444361701892,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "peak_all_nodes_von_mises": 43.96935020376626,
+     "bearing_min_principal": -28.630148763701314,
+     "util_peak": 0.953209858155976,
+     "governing": "in-layer",
+     "hotspot_mm": [
+      -2.5,
+      42.26,
+      30.44
+     ],
+     "util_avg04": 0.29830765228045164,
+     "SF": 1.0490869260778959,
+     "SF_avg04": 3.352243874253208
+    },
+    {
+     "variant": "clamp=worn,info_only=True",
+     "F_N": [
+      -0.0,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      0.0,
+      -0.0
+     ],
+     "clamp": {
+      "F": 1000.0,
+      "delta": 0.20000000000000018,
+      "r_out": 6.0
+     },
+     "max_disp_mm": 0.2371893083289561,
+     "von_mises": {
+      "value": 84.90185369016713,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "max_principal": {
+      "value": 54.93604328604016,
+      "at_mm": [
+       -3.15,
+       38.47,
+       38.77
+      ],
+      "node": 4712
+     },
+     "interlayer_normal": {
+      "value": 18.665327688557475,
+      "at_mm": [
+       -5.25,
+       40.97,
+       39.11
+      ],
+      "node": 14424
+     },
+     "interlayer_shear": {
+      "value": 37.94040112673895,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 82.90221570918952,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "peak_all_nodes_von_mises": 84.90185369016713,
+     "bearing_min_principal": -44.35786713219895,
+     "util_peak": 1.8422714602042116,
+     "governing": "in-layer",
+     "hotspot_mm": [
+      -2.5,
+      42.26,
+      30.44
+     ],
+     "util_avg04": 0.5799875251220686,
+     "SF": 0.5428081700235167,
+     "SF_avg04": 1.724175015298014
+    }
+   ],
+   "images": [
+    "hq_r1_proposal_LC5_vm_iso_back.png",
+    "hq_r1_proposal_LC5_inpl_hotspot.png",
+    "hq_r1_proposal_LC5_inpl_iso_back.png",
+    "hq_r1_proposal_LC5_inpl_rootzoom.png"
+   ]
+  },
+  "LC6": {
+   "title": "clamp (nominal) + 5 g vertical knock",
+   "target_SF": 2.0,
+   "SF": 1.0018456522528403,
+   "SF_avg04": 3.1840253675366417,
+   "governing": "in-layer",
+   "governing_variant": "clamp=nominal,g=[-5, 0, 0]",
+   "pass": false,
+   "variants": [
+    {
+     "variant": "clamp=nominal,g=[5, 0, 0]",
+     "F_N": [
+      -17.97,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      3.3,
+      2.1
+     ],
+     "clamp": {
+      "F": 1000.0,
+      "delta": 0.10000000000000009,
+      "r_out": 6.0
+     },
+     "max_disp_mm": 0.1253737945737755,
+     "von_mises": {
+      "value": 41.77130179855017,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "max_principal": {
+      "value": 28.979350980241207,
+      "at_mm": [
+       -3.15,
+       38.47,
+       38.77
+      ],
+      "node": 4712
+     },
+     "interlayer_normal": {
+      "value": 10.558656906489832,
+      "at_mm": [
+       -2.5,
+       38.73,
+       30.44
+      ],
+      "node": 746
+     },
+     "interlayer_shear": {
+      "value": 18.68859627848517,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 40.83187725933692,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "peak_all_nodes_von_mises": 41.77130179855017,
+     "bearing_min_principal": -28.794363296913733,
+     "util_peak": 0.9073750502074871,
+     "governing": "in-layer",
+     "hotspot_mm": [
+      -2.5,
+      42.26,
+      30.44
+     ],
+     "util_avg04": 0.28221321250223386,
+     "SF": 1.102080115351786,
+     "SF_avg04": 3.5434202074861556
+    },
+    {
+     "variant": "clamp=nominal,g=[-5, 0, 0]",
+     "F_N": [
+      17.97,
+      -0.0,
+      -0.0
+     ],
+     "M_Nmm": [
+      -0.0,
+      -3.3,
+      -2.1
+     ],
+     "clamp": {
+      "F": 1000.0,
+      "delta": 0.10000000000000009,
+      "r_out": 6.0
+     },
+     "max_disp_mm": 0.12756232394232184,
+     "von_mises": {
+      "value": 46.129785284897466,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "max_principal": {
+      "value": 27.419487449213626,
+      "at_mm": [
+       -3.15,
+       38.47,
+       38.77
+      ],
+      "node": 4712
+     },
+     "interlayer_normal": {
+      "value": 9.536304588073614,
+      "at_mm": [
+       -5.25,
+       40.97,
+       39.11
+      ],
+      "node": 14424
+     },
+     "interlayer_shear": {
+      "value": 21.216918832821325,
+      "at_mm": [
+       -2.5,
+       41.47,
+       30.44
+      ],
+      "node": 753
+     },
+     "inlayer_principal_abs": {
+      "value": 44.917098655675105,
+      "at_mm": [
+       -2.5,
+       42.26,
+       30.44
+      ],
+      "node": 755
+     },
+     "peak_all_nodes_von_mises": 46.129785284897466,
+     "bearing_min_principal": -28.605496014789896,
+     "util_peak": 0.9981577479038912,
+     "governing": "in-layer",
+     "hotspot_mm": [
+      -2.5,
+      42.26,
+      30.44
+     ],
+     "util_avg04": 0.3140678495202008,
+     "SF": 1.0018456522528403,
+     "SF_avg04": 3.1840253675366417
+    }
+   ],
+   "images": [
+    "hq_r1_proposal_LC6_vm_iso_back.png",
+    "hq_r1_proposal_LC6_inpl_hotspot.png",
+    "hq_r1_proposal_LC6_inpl_iso_back.png",
+    "hq_r1_proposal_LC6_inpl_rootzoom.png"
+   ]
+  }
+ },
+ "worst_case": "LC4",
+ "all_pass": false,
+ "runtime_s": 7081.3
+}

@@ -27,6 +27,18 @@ import numpy as np
 import yaml
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+
+
+def repo_path(p) -> str:
+    """Path for result files: relative to the repo root (POSIX style).  Files outside
+    the repo (scratch copies) keep only their last folders, never a local absolute path."""
+    p = Path(p).resolve()
+    try:
+        return p.relative_to(REPO).as_posix()
+    except ValueError:
+        return "<outside repo>/" + "/".join(p.parts[-3:])
+
 sys.path.insert(0, str(HERE))
 
 from fea_geom import ScadModel, mesh_stl, mount_region  # noqa: E402
@@ -425,7 +437,10 @@ def merge_parts(out: Path, tag: str, cfg):
     if not parts:
         raise FileNotFoundError(f"no {tag}__*.json in {out}")
     docs = [json.loads(p.read_text()) for p in parts]
-    doc = docs[0]
+    prev = out / f"{tag}.json"
+    if prev.exists():  # merge into an earlier merge (load-case groups finished at different times)
+        docs.insert(0, json.loads(prev.read_text()))
+    doc = docs[-1]
     cases = {}
     for d in docs:
         cases.update(d["cases"])
@@ -436,7 +451,7 @@ def merge_parts(out: Path, tag: str, cfg):
     worst = min(doc["cases"], key=lambda k: doc["cases"][k]["SF"] / doc["cases"][k]["target_SF"])
     doc["worst_case"] = worst
     doc["runtime_s"] = max(d.get("runtime_s", 0) for d in docs)
-    doc["parts"] = [p.name for p in parts]
+    doc["parts"] = sorted(set(docs[0].get("parts", [])) | {p.name for p in parts})
     (out / f"{tag}.json").write_text(json.dumps(doc, indent=1, default=float))
     for p in parts:
         p.unlink()
@@ -456,20 +471,23 @@ def summarize(results_dir: Path):
             continue
         if "cases" not in d:
             continue
-        cells = []
-        for lc, e in d["cases"].items():
-            cells.append(f"{e['SF']:.2f}{'' if e['pass'] else ' x'}")
-        rows.append((d.get("tag", j.stem), d.get("variant", ""), d.get("note", ""), list(d["cases"].keys()), cells,
-                     d.get("mesh", {}).get("tets", 0), d.get("all_pass")))
+        cells = {lc: f"{e['SF']:.2f} ({e.get('SF_avg04', float('nan')):.1f}){'' if e['pass'] else ' x'}"
+                 for lc, e in d["cases"].items()}
+        model = d.get("variant") or (d.get("mass") or {}).get("model", "")
+        rows.append((str(j.relative_to(results_dir).with_suffix("")).replace("\\", "/"), model,
+                     d.get("note", ""), cells, d.get("mesh", {}).get("tets", 0), d.get("all_pass")))
     lines = ["# FEA iteration summary", "",
-             "Safety factor per load case (min over sign/direction variants; `x` = below target).",
-             "Targets: LC1 >= 5 (creep), LC2-LC4 >= 3, LC5/LC6 >= 2.", ""]
+             "Safety factor per load case: peak SF, then (SF averaged over 0.4 mm at the hot spot). Both are the "
+             "minimum over the sign and direction variants. `x` = peak below target, `-` = not run.",
+             "Targets: LC1 >= 5 (creep), LC2-LC4 >= 3, LC5/LC6 >= 2. The plain peak governs for filleted corners; "
+             "for sharp (singular) corners use the 0.4 mm value, see README.", ""]
     if rows:
-        lcs = rows[0][3]
-        lines.append("| run | variant | change | " + " | ".join(lcs) + " | all pass | tets |")
+        lcs = sorted({lc for r_ in rows for lc in r_[3]}, key=lambda s: (len(s), s))
+        lines.append("| run | model | change | " + " | ".join(lcs) + " | all run cases pass | tets |")
         lines.append("|---|---|---|" + "---|" * len(lcs) + "---|---|")
-        for tag, var, note, _, cells, nt, ok in rows:
-            lines.append(f"| {tag} | {var} | {note} | " + " | ".join(cells) + f" | {'yes' if ok else 'no'} | {nt} |")
+        for tag, var, note, cells, nt, ok in rows:
+            lines.append(f"| {tag} | {var} | {note} | " + " | ".join(cells.get(lc, "-") for lc in lcs)
+                         + f" | {'yes' if ok else 'no'} | {nt} |")
     (results_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return results_dir / "summary.md"
 
@@ -491,6 +509,7 @@ def main(argv=None):
     ap.add_argument("--h-root", type=float, default=0.4)
     ap.add_argument("--h-hole", type=float, default=0.6)
     ap.add_argument("--converge", action="store_true", help="mesh-convergence study at the hot spot")
+    ap.add_argument("--levels", default="1,0.7,0.5,0.35", help="--converge: h_root factors")
     ap.add_argument("--mesher", default="auto", choices=["auto", "reparam", "fixed"],
                     help="gmsh strategy: reparametrised remesh, or keep+refine the STL surface (sliver-ridden STLs)")
     ap.add_argument("--no-png", action="store_true")
@@ -528,7 +547,7 @@ def main(argv=None):
     model = ScadModel(scad, defines)
     p = model.params
     region = mount_region(p, margin=a.margin, depth=a.depth)
-    mass = mass_properties(model, cfg["mass_models"][mm_name])
+    mass = {"model": mm_name, **mass_properties(model, cfg["mass_models"][mm_name])}
     print(f"  mount {p['mount_pos']} x{p['mount_prongs']}, bolt at {np.round(region.bolt, 2).tolist()}, "
           f"mass {mass['design_mass_g']} g, CoM {mass['com_mm']}")
     cases = a.cases.split(",") if a.cases else None
@@ -536,9 +555,10 @@ def main(argv=None):
 
     if a.converge:
         conv = []
-        for fac in (1.0, 0.7, 0.5, 0.35):
+        for fac in [float(x) for x in a.levels.split(",")]:
             mo = dict(h_max=a.h_max * min(1, fac * 1.4), h_root=a.h_root * fac, h_hole=a.h_hole * min(1, fac * 1.4))
             st = Study(cfg, model, region, mass, mo, out, tag)
+            st.mesher, st.file_tag = a.mesher, f"{tag}__conv{fac:g}"
             st.build()
             r, _ = st.run(cases=cases, images=False)
             conv.append({"h_root": mo["h_root"], "tets": len(st.fea.mesh.t.T), "dof": int(st.fea.ib.N),
@@ -554,10 +574,12 @@ def main(argv=None):
         st.file_tag = f"{tag}__{a.part}"
     st.build()
     results, worst = st.run(cases=cases, images=not a.no_png)
-    doc = {"tag": tag, "variant": a.variant or "", "note": a.note, "scad": str(scad), "defines": defines,
+    doc = {"tag": tag, "variant": a.variant or "", "note": a.note, "scad": repo_path(scad), "defines": defines,
            "params": {k: p.get(k) for k in ("OL", "OW", "H", "mount_pos", "mount_prongs", "prong_t", "prong_gap",
                                              "prong_r", "mount_hole_d", "mount_hole_h", "floor_t", "front_t", "wall",
-                                             "back_pad", "mount_fillet_r", "mount_web_t", "mount_rib", "mount_block")},
+                                             "back_pad", "mount_fillet_r", "mount_web_t", "mount_rib", "mount_block",
+                                             "mount_pad", "prong_fillet", "prong_fillet_out", "prong_end_fillet",
+                                             "prong_gusset", "ef_chamfer", "style")},
            "region": {"part": region.part, "box": np.round(region.box, 2).tolist(), "bolt": region.bolt.tolist(),
                       "fixed_planes": [[int(ax), float(v)] for ax, v in region.fixed_planes],
                       "layer_normal": region.layer_normal.tolist(), "print": region.print_note},

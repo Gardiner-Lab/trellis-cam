@@ -45,9 +45,12 @@ API
 ``mean_rgb``, ``linear_rgb``, ``clipped_pct``, ``r_over_g``, ``b_over_g``, ``error_pct``,
 ``pixels``), so it can be fed to ``autoadjust.WhiteBalanceController.update`` unchanged.
 
-Marker IDs: ``id = 8 * holder + 2 * insert_type + side`` (side 0 = left, 1 = right of the window;
-insert types: 0 credit card 85.6 x 54, 1 tile 50 x 50, 2 card 4 x 6 in, 3 PTFE tab). Geometry is
-in ``LAYOUTS`` and must match ``hardware/grey_card_holder/holder.scad`` (it echoes the numbers).
+Marker IDs: ``id = 10 * holder + 2 * insert_type + side`` (side 0 = left, 1 = right of the window;
+insert types: 0 ``card85`` credit-card size 85.6 x 54-55, 1 ``tile50`` 50 x 50 tile, 2 ``card4x6``
+4 x 6 in, 3 ``ptfe_tab`` printed tab wrapped in PTFE tape (white), 4 ``mini109`` 109 x 63.5
+"mini" card such as the Calibrite ColorChecker Gray Balance Mini). Geometry is in ``LAYOUTS`` and
+must match ``hardware/grey_card_holder/holder.scad`` (``build.py`` writes ``layout.json`` from its
+echo output and a test compares them).
 
 Command line (debugging): ``python -m trellis_cam.refpatch photo.jpg [--roi x0 y0 x1 y1]``.
 """
@@ -80,11 +83,14 @@ STICKER_MM = 40.0  # with a 5 mm white quiet zone
 
 LAYOUTS = {
     # name: type index, visible window w x h, marker centre (+-x, y), white reference?
-    "card85": {"type": 0, "window": (82.0, 52.0), "marker_xy": (68.0, 1.7), "white": False},
+    # (window = card - 3.6 mm wide, card - 2 mm deep; marker x = card_w / 2 + 25.2; see holder.scad)
+    "card85": {"type": 0, "window": (82.0, 53.0), "marker_xy": (68.0, 1.7), "white": False},
     "tile50": {"type": 1, "window": (46.4, 48.0), "marker_xy": (50.2, 1.7), "white": False},
     "card4x6": {"type": 2, "window": (98.0, 150.4), "marker_xy": (76.0, 1.7), "white": False},
-    "ptfe_tab": {"type": 3, "window": (82.0, 52.0), "marker_xy": (68.0, 1.7), "white": True},
+    "ptfe_tab": {"type": 3, "window": (82.0, 53.0), "marker_xy": (68.0, 1.7), "white": True},
+    "mini109": {"type": 4, "window": (105.4, 61.5), "marker_xy": (79.7, 1.7), "white": False},
 }
+IDS_PER_HOLDER = 10  # marker id = 10 * holder + 2 * type + side  (DICT_4X4_50: holders 0-4)
 _TYPE_NAMES = {v["type"]: k for k, v in LAYOUTS.items()}
 
 # ---------------------------------------------------------------------------
@@ -581,10 +587,10 @@ def _quad_from_markers(markers: list):
     """Pick the best holder among detected markers -> (quad, info) or (None, reason)."""
     groups = {}
     for mid, pts in markers:
-        t = (mid % 8) // 2
+        t = (mid % IDS_PER_HOLDER) // 2
         if t not in _TYPE_NAMES:
             continue
-        groups.setdefault((mid // 8, t), []).append((mid % 2, mid, pts))
+        groups.setdefault((mid // IDS_PER_HOLDER, t), []).append((mid % 2, mid, pts))
     best = None
     for (holder, t), items in groups.items():
         sides = {}

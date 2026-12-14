@@ -35,6 +35,7 @@ from pathlib import Path
 from . import __version__
 from . import config as config_mod
 from . import usb_storage
+from . import autoadjust
 from .camera import MAX_AVERAGE_FRAMES, CaptureAborted, averaging_peak_mb, normalize_parts
 
 log = logging.getLogger(__name__)
@@ -60,6 +61,9 @@ CSV_FIELDS = [
     "volume_label",
     "volume_uuid",
     "migrated_utc",
+    # automatic camera-setting adjustment (autoadjust.CSV_FIELDS): modes, reference patch,
+    # as-shot neutral, sharpness drop, how the WB lock was made, settings changed after the frame
+    *autoadjust.CSV_FIELDS,
 ]
 
 EVENT_CSV_FIELDS = ["timestamp_utc", "timestamp_local", "event", "details"]
@@ -89,6 +93,7 @@ LATE_SLOT_TOLERANCE_S = 60  # a slot missed by more than this (e.g. clock jump) 
 SMALL_BOARD_MEM_MB = 700
 SMALL_BOARD_MAX_FRAMES = 4  # averaging cap on small boards (RAM + ~0.4 s per frame on a Zero 2 W)
 RAW_BYTES_PER_PIXEL = 2.0  # DNG from the 16-bit raw buffer: ~24 MB at 4608x2592 / 4056x3040
+AA_STATE_NAME = ".auto_adjust_state.json"  # in data_dir (SD card)
 TMP_RAW_NAME = ".capture-tmp.dng"  # must end in .dng (the DNG writer appends .dng otherwise)
 USB_POLL_S = 5.0  # USB stick state is re-probed this often (also by the usb-monitor thread)
 USB_MOUNT_RETRY_S = 30.0  # min. seconds between mount / cleanup attempts of the root helper
@@ -289,6 +294,7 @@ def validate_config(cfg: dict, mem_mb=None) -> dict:
     focus["mode"] = _choice("camera.focus.mode", focus.get("mode"), FOCUS_MODES)
     focus["lens_position"] = float(_num("camera.focus.lens_position", focus.get("lens_position"),
                                         minimum=0.0, maximum=32.0))
+    cam["auto_adjust"] = autoadjust.validate(cam.get("auto_adjust"))
     avg = cam.get("averaging")
     if not isinstance(avg, dict):
         raise ValueError("camera.averaging must be a mapping like {frames: 4}")
@@ -324,6 +330,13 @@ def validate_config(cfg: dict, mem_mb=None) -> dict:
     if not isinstance(web.get("host"), str):
         raise ValueError("web.host must be a string")
     web["port"] = _num("web.port", web.get("port"), integer=True, minimum=1, maximum=65535)
+
+    # Setup-wizard keys: also validated here so a direct /api/config post can't store junk.
+    if "setup_completed" in c and not isinstance(c["setup_completed"], bool):
+        raise ValueError("setup_completed must be true or false")
+    if c.get("tray_roi") not in (None, [], {}):
+        from .setup_wizard import validate_tray_roi  # lazy: setup_wizard imports flask
+        c["tray_roi"] = validate_tray_roi(c["tray_roi"])
     return c
 
 
@@ -622,6 +635,20 @@ class CaptureService:
         self.camera.configure(self._cfg["camera"], self._cfg["live"])
         self._count, self._last = self._scan_existing()
 
+        # Automatic camera-setting adjustment (autoadjust.py). Its small state (last daily run,
+        # focus reference, how the WB lock was made) survives restarts in AA_STATE_NAME.
+        self._aa_lock = threading.RLock()
+        self._aa = autoadjust.AutoAdjuster(self._cfg["camera"]["auto_adjust"], af_capable=self._af_capable(),
+                                           state=self._load_aa_state())
+        self._aa_last_daily = None  # {"timestamp_utc", "parts", "ok", "error"}
+        overrides = self._aa.camera_overrides(self._cfg["camera"])
+        if overrides:  # e.g. white_balance 'auto' with a manual camera.white_balance in the file
+            try:
+                self._apply_config({"camera": overrides}, event="auto_adjust",
+                                   details={"reason": "camera settings required by camera.auto_adjust modes"})
+            except Exception:
+                log.exception("applying auto_adjust mode overrides failed")
+
     # -- properties -----------------------------------------------------------
     @property
     def cfg(self) -> dict:
@@ -862,6 +889,8 @@ class CaptureService:
 
     def _capture_locked(self, cfg: dict, target: dict, trigger: str) -> dict:
         """One capture to ``target`` (from _select_storage). Caller holds _capture_lock."""
+        if trigger == "schedule" and self._auto_daily_if_due():
+            cfg = self.cfg  # the daily run locked new values: capture with them
         ddir = target["dir"]
         ddir.mkdir(parents=True, exist_ok=True)
 
@@ -950,9 +979,11 @@ class CaptureService:
                 metadata.update(exposure_stats(image))
             except Exception:  # never lose a photo over the statistics
                 log.exception("exposure statistics failed")
+            aa_res = self._auto_adjust_frame(cfg, ts, image, metadata, brightness, lux)
             try:
                 record = self._store(cfg, ddir, tmp, metadata, image, trigger, t_request,
-                                     raw_tmp=raw_path if raw_saved else None, target=target)
+                                     raw_tmp=raw_path if raw_saved else None, target=target,
+                                     auto_adjust=(aa_res or {}).get("sidecar"))
             except Exception as e:
                 msg = f"Saving capture failed: {e}"
                 self._set_error(msg)
@@ -980,6 +1011,7 @@ class CaptureService:
             self._last = record
             self._error = None
         self._counts_cache.pop(target["medium"], None)
+        self._auto_adjust_apply(aa_res)  # takes effect from the NEXT capture (never inside a burst)
         log.info("captured %s (%s%s%s)", record["path"], trigger,
                  f", {frames} frames averaged" if frames > 1 else "", ", +DNG" if record.get("raw_file") else "")
         return record
@@ -997,6 +1029,8 @@ class CaptureService:
                  "lux": round(lux, 2) if isinstance(lux, (int, float)) else None}
         skip = dict(light, skipped=True, reason=reason, trigger=trigger)
         self._append_skip_csv(ddir, ts, reason, brightness, lux, metadata)
+        with self._aa_lock:
+            self._aa.observe_light(ts, False)
         with self._state_lock:
             self._last_light = light
             self._skipped_dark += 1
@@ -1006,7 +1040,7 @@ class CaptureService:
         return skip
 
     def _store(self, cfg, ddir: Path, tmp: Path, metadata: dict, image, trigger: str, t_request: float,
-               raw_tmp=None, target=None) -> dict:
+               raw_tmp=None, target=None, auto_adjust=None) -> dict:
         from PIL import Image
 
         ts = metadata.get("FrameWallTime")
@@ -1072,6 +1106,9 @@ class CaptureService:
             "storage": (target or {}).get("medium", "sd"),
             "volume": {"label": (target or {}).get("label"), "uuid": (target or {}).get("uuid")},
         }
+        if auto_adjust is not None:
+            # modes, values used, reference-patch measurement + as-shot neutral, decisions
+            sidecar["auto_adjust"] = auto_adjust
         if self.mock:
             sidecar["mock"] = True
             if raw_file:
@@ -1112,6 +1149,7 @@ class CaptureService:
             "volume_uuid": (sidecar.get("volume") or {}).get("uuid") or "",
             "migrated_utc": "",
         }
+        row.update(autoadjust.csv_row(sidecar.get("auto_adjust")))
         with open(path, "a", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
             if write_header:
@@ -1690,6 +1728,235 @@ class CaptureService:
         }
 
     # -- configuration ----------------------------------------------------------
+    # -- automatic camera-setting adjustment (autoadjust.py) -----------------------
+    def _af_capable(self) -> bool:
+        """True if the sensor has autofocus (Camera Module 3); False for e.g. the HQ camera."""
+        v = getattr(self.camera, "af_supported", None)
+        if isinstance(v, bool):
+            return v
+        picam2 = getattr(self.camera, "picam2", None)
+        if picam2 is not None:
+            try:
+                return "AfMode" in picam2.camera_controls
+            except Exception:
+                return False
+        return bool(getattr(self.camera, "mock", False))
+
+    def _aa_state_path(self) -> Path:
+        return self.data_dir / AA_STATE_NAME
+
+    def _load_aa_state(self):
+        try:
+            with open(self._aa_state_path(), "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def _save_aa_state(self) -> None:
+        try:
+            with self._aa_lock:
+                state = self._aa.state()
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            _write_json_atomic(self._aa_state_path(), state)
+        except Exception:
+            log.exception("saving auto_adjust state failed")
+
+    def _auto_adjust_config_changed(self, old: dict, new: dict) -> None:
+        """After a config change: update the controller, apply the camera settings the modes
+        need, and drop a reference patch that no longer matches the image orientation."""
+        if not hasattr(self, "_aa"):
+            return  # during __init__
+        ocam, ncam = old["camera"], new["camera"]
+        if ncam["auto_adjust"] != ocam["auto_adjust"]:
+            with self._aa_lock:
+                self._aa.update_config(ncam["auto_adjust"])
+        roi = ncam["auto_adjust"].get("reference_roi")
+        if roi and (ncam["hflip"], ncam["vflip"]) != (ocam["hflip"], ocam["vflip"]) \
+                and roi == ocam["auto_adjust"].get("reference_roi"):
+            # the ROI was drawn on the flipped image: it now points somewhere else
+            self._apply_config({"camera": {"auto_adjust": {"reference_roi": None}}}, event="auto_adjust_roi",
+                               details={"reason": "image flip changed: reference patch cleared, draw it again",
+                                        "old_roi": roi})
+            return
+        with self._aa_lock:
+            overrides = self._aa.camera_overrides(ncam)
+        if overrides:
+            self._apply_config({"camera": overrides}, event="auto_adjust",
+                               details={"reason": "camera settings required by camera.auto_adjust modes",
+                                        "modes": {k: ncam["auto_adjust"][k] for k in ("white_balance", "exposure", "focus")}})
+
+    def _auto_adjust_frame(self, cfg: dict, ts: float, image, metadata: dict, brightness, lux):
+        """Feed one kept frame to the controller. Returns its result (sidecar block, camera patch,
+        events) or None. Never raises: a photo is never lost over auto-adjust."""
+        try:
+            skip_cfg = dict(cfg["schedule"]["skip_dark"], enabled=True)  # lights-on detection only
+            is_light = dark_reason(brightness, lux, skip_cfg) is None
+            with self._aa_lock:
+                self._aa.observe_light(ts, is_light)
+                return self._aa.process_frame(ts, image, metadata, cfg["camera"])
+        except Exception:
+            log.exception("auto_adjust frame processing failed")
+            return None
+
+    def _auto_adjust_apply(self, res) -> None:
+        """Apply the decisions taken on the last frame (logged; effective from the next capture)."""
+        if not res:
+            return
+        try:
+            if res.get("camera_patch"):
+                self._apply_config({"camera": res["camera_patch"]}, event="auto_adjust",
+                                   details={"adjustments": res.get("changes") or []})
+            for ev in res.get("events") or []:
+                if ev.get("event") != "auto_adjust":  # adjustments are in the row above
+                    self.log_event(ev["event"], ev.get("details") or {})
+        except Exception as e:
+            log.exception("applying auto_adjust changes failed")
+            self.log_event("auto_adjust_failed", {"error": str(e), "changes": res.get("changes")})
+
+    def _auto_daily_if_due(self, now=None, reason: str = "lights_on") -> bool:
+        """Run the 'daily' re-calibration if it is due (lights on + settled). True if new values
+        were locked. Called before scheduled captures (capture lock held)."""
+        now = time.time() if now is None else now
+        with self._aa_lock:
+            parts = self._aa.due_daily(now)
+        if not parts:
+            return False
+        return self._run_daily(parts, reason)
+
+    def _run_daily(self, parts, reason: str) -> bool:
+        now = time.time()
+        with self._aa_lock:
+            modes = {k: self._aa.cfg[k] for k in ("white_balance", "exposure", "focus")}
+        try:
+            out = self.calibrate(parts=list(parts), event="auto_adjust_daily",
+                                 extra={"reason": reason, "modes": modes})
+        except Exception as e:
+            log.exception("daily auto_adjust calibration failed")
+            self._aa_last_daily = {"timestamp_utc": _utc_iso(now), "parts": list(parts), "ok": False, "error": str(e)}
+            self.log_event("auto_adjust_daily_failed", {"parts": list(parts), "reason": reason, "error": str(e)})
+            with self._aa_lock:  # don't retry on every frame: next chance is the next light period
+                self._aa.daily_done(now)
+            self._save_aa_state()
+            return False
+        rep = out.get("calibration") or {}
+        with self._aa_lock:
+            self._aa.daily_done(now, rep)
+            if "white_balance" in parts:
+                self._aa.set_wb_lock(now, "daily", {"colour_gains": (rep.get("locked") or {}).get(
+                    "white_balance", {}).get("colour_gains"), "note": "daily AWB after lights-on"})
+        self._aa_last_daily = {"timestamp_utc": _utc_iso(now), "parts": list(parts), "ok": True,
+                               "settled": rep.get("settled")}
+        self._save_aa_state()
+        return True
+
+    def set_colour_and_lock(self, card: bool = False, exposure: bool = True) -> dict:
+        """One-tap "Set colour & lock": run AWB (and AE) until settled, then lock. If a grey /
+        white card is in view (refpatch markers / a card near the centre) the gains are corrected
+        so the card is neutral ("card"-referenced), else the AWB gains are locked ("awb").
+        ``card``: the user says a card is held in view (recorded; a warning if none is found).
+        Returns the new config plus ``calibration`` (one events.csv row: set_colour_lock)."""
+        parts = ("exposure", "white_balance") if exposure else ("white_balance",)
+        with self._capture_lock:
+            res = self.camera.calibrate(parts=parts)
+            cam_patch = self._calibration_patch(parts, res)
+            if "white_balance" not in cam_patch:
+                raise RuntimeError("white balance calibration returned no colour gains")
+            old_cfg = self.cfg
+            trial = config_mod.deep_merge(old_cfg["camera"], cam_patch)
+            image = None
+            try:  # a frame taken WITH the AWB gains (not saved), to look for the card
+                self.camera.configure(trial, old_cfg["live"])
+                image, _md = self.camera.preview_image(640)
+            except Exception:
+                log.exception("set colour & lock: preview frame failed; locking AWB gains")
+            finally:
+                try:
+                    self.camera.configure(old_cfg["camera"], old_cfg["live"])
+                except Exception:
+                    log.exception("restoring camera settings failed")
+            with self._aa_lock:
+                lim = self._aa.cfg["wb_reference"]
+                refpatch = self._aa.refpatch
+            one = autoadjust.one_tap_white_balance(cam_patch["white_balance"]["colour_gains"], image,
+                                                   refpatch=refpatch, min_gain=lim["min_gain"],
+                                                   max_gain=lim["max_gain"])
+            cam_patch["white_balance"]["colour_gains"] = one["colour_gains"]
+            card_info = None
+            if one["card"]:
+                c = one["card"]
+                card_info = {k: c.get(k) for k in ("source", "roi", "mean_rgb", "error_pct", "quality")}
+            report = {
+                "parts": list(parts),
+                "settled": res.get("settled"),
+                "settle_s": res.get("settle_s"),
+                "referenced": one["referenced"],
+                "awb_gains": one["awb_gains"],
+                "colour_gains": one["colour_gains"],
+                "as_shot_neutral": one["as_shot_neutral"],
+                "card": card_info,
+                "card_requested": bool(card),
+                "note": one["note"],
+                "locked": cam_patch,
+            }
+            if card and one["referenced"] != "card":
+                report["warning"] = ("No grey/white card was recognised in the frame: the camera's own "
+                                     "white balance was locked instead. Hold the card flat, filling the "
+                                     "middle of the picture, and try again - or keep this result.")
+            self._apply_config({"camera": cam_patch}, event="set_colour_lock", details=report)
+            now = time.time()
+            with self._aa_lock:
+                self._aa.set_wb_lock(now, one["referenced"], one)
+            self._save_aa_state()
+        return dict(self.cfg, calibration=report)
+
+    def set_reference_roi(self, roi) -> dict:
+        """Set (fractions [x0, y0, x1, y1] of the live view) or clear (None) the grey reference
+        patch; logged. Raises ValueError for a bad box."""
+        roi = autoadjust.validate_roi(roi)
+        self._apply_config({"camera": {"auto_adjust": {"reference_roi": roi}}}, event="auto_adjust_roi",
+                           details={"roi": roi})
+        return self.auto_adjust_status()
+
+    def patch_readout(self, width: int = 640) -> dict:
+        """Live measurement of the reference patch on a fresh preview frame (nothing saved)."""
+        img, md = self.camera.preview_image(width)
+        g = md.get("ColourGains")
+        gains = [float(g[0]), float(g[1])] if isinstance(g, (list, tuple)) and len(g) >= 2 else \
+            list(self.cfg["camera"]["white_balance"]["colour_gains"])
+        with self._aa_lock:
+            st = self._aa.measure_patch(img, gains)
+            roi = self._aa.cfg["reference_roi"]
+        return {"patch": st, "roi": roi, "colour_gains": [round(x, 4) for x in gains],
+                "timestamp_utc": _utc_iso(time.time())}
+
+    def recalibrate_now(self) -> dict:
+        """'Recalibrate now': re-run the daily calibration immediately (daily modes) and restart
+        the reference / bounded loops. Logged."""
+        with self._aa_lock:
+            self._aa.recalibrate_now()
+            parts = self._aa.daily_parts()
+        ran = False
+        if parts:
+            with self._capture_lock:
+                ran = self._run_daily(parts, "manual")
+        else:
+            self.log_event("auto_adjust_recalibrate", {"note": "reference/bounded loops restarted"})
+        return dict(self.auto_adjust_status(), ran=ran, parts=list(parts))
+
+    def auto_adjust_status(self) -> dict:
+        cfg = self.cfg
+        cam = cfg["camera"]
+        with self._aa_lock:
+            st = self._aa.status(time.time())
+            last = copy.deepcopy(self._aa.last_sidecar)
+        af = st["af_capable"]
+        return dict(st, config=cam["auto_adjust"], hints=autoadjust.MODE_HINTS,
+                    recommended=autoadjust.recommended_modes(af), raw_note=autoadjust.RAW_NOTE,
+                    raw_enabled=cam["raw"]["enabled"], last_daily=self._aa_last_daily,
+                    current={"white_balance": cam["white_balance"], "exposure": cam["exposure"],
+                             "focus": cam["focus"]},
+                    last_frame=last)
+
     def update_config(self, patch: dict) -> dict:
         self._apply_config(patch)
         return self.cfg
@@ -1733,14 +2000,41 @@ class CaptureService:
             self.log_event(event, dict(details, changes=diff))
         elif diff:
             self.log_event(event, {"changes": diff})
+        self._auto_adjust_config_changed(old, new)
         return diff
 
-    def calibrate(self, parts=None) -> dict:
+    def calibrate(self, parts=None, event: str = "calibrate", extra=None) -> dict:
         """Run AE / AWB / AF once (all, or only the given ``parts``), then lock the measured
         values as manual settings. Returns the new config plus a ``calibration`` report
-        (``settled`` is False if AE/AWB were still changing when the values were taken)."""
+        (``settled`` is False if AE/AWB were still changing when the values were taken).
+        ``event`` / ``extra``: events.csv event name and extra details (auto_adjust daily runs)."""
         parts = normalize_parts(parts)
         res = self.camera.calibrate(parts=parts)
+        cam_patch = self._calibration_patch(parts, res)
+        if not cam_patch:
+            raise RuntimeError("calibration returned no usable values")
+        log.info("calibration result: %s", res)
+        report = {
+            "parts": list(parts),
+            "settled": res.get("settled"),
+            "settle_s": res.get("settle_s"),
+            "af_success": res.get("af_success"),
+            "focus_fom": res.get("focus_fom"),
+            "locked": cam_patch,
+        }
+        if extra:
+            report.update(extra)
+        self._apply_config({"camera": cam_patch}, event=event, details=report)
+        if "white_balance" in parts and event == "calibrate":
+            with self._aa_lock:
+                self._aa.set_wb_lock(time.time(), "awb", {"colour_gains": cam_patch.get("white_balance", {}).get("colour_gains"),
+                                                          "note": "Calibrate & lock (camera AWB)"})
+            self._save_aa_state()
+        return dict(self.cfg, calibration=report)
+
+    @staticmethod
+    def _calibration_patch(parts, res: dict) -> dict:
+        """camera-config patch locking the values a camera.calibrate() run measured."""
         cam_patch = {}
         if "exposure" in parts and res.get("exposure_time_us") is not None and res.get("analogue_gain") is not None:
             cam_patch["exposure"] = {
@@ -1754,19 +2048,7 @@ class CaptureService:
                                                                              round(float(gains[1]), 4)]}
         if "focus" in parts and res.get("lens_position") is not None:
             cam_patch["focus"] = {"mode": "manual", "lens_position": round(float(res["lens_position"]), 4)}
-        if not cam_patch:
-            raise RuntimeError("calibration returned no usable values")
-        log.info("calibration result: %s", res)
-        report = {
-            "parts": list(parts),
-            "settled": res.get("settled"),
-            "settle_s": res.get("settle_s"),
-            "af_success": res.get("af_success"),
-            "focus_fom": res.get("focus_fom"),
-            "locked": cam_patch,
-        }
-        self._apply_config({"camera": cam_patch}, event="calibrate", details=report)
-        return dict(self.cfg, calibration=report)
+        return cam_patch
 
     # -- exposure check / settings transfer ---------------------------------------
     def preview_stats(self, width: int = STATS_WIDTH) -> dict:
@@ -1894,4 +2176,18 @@ class CaptureService:
             "storage": storage,
             "storage_medium": storage["active"],
             "storage_warning": storage["warning"] or storage["raw_warning"],
+            # automatic camera-setting adjustment (additive)
+            "auto_adjust": self._auto_adjust_brief(),
         }
+
+    def _auto_adjust_brief(self) -> dict:
+        try:
+            with self._aa_lock:
+                st = self._aa.status(time.time())
+                lock = st.get("wb_lock")
+            return {k: st.get(k) for k in ("modes", "af_capable", "patch_error_pct", "patch_valid", "patch_reason",
+                                           "daily_last_done", "lights_on_since", "warnings", "reference_roi")} | {
+                "wb_referenced": (lock or {}).get("referenced"), "last_daily": self._aa_last_daily}
+        except Exception:
+            log.exception("auto_adjust status failed")
+            return {}

@@ -126,13 +126,14 @@ def detect_scale_bar(img: np.ndarray) -> Optional[dict]:
     # cross-check: the 20 mm square should sit just past the last (or first) block
     sq = None
     exp_side = SQUARE_MM * px_per_mm
-    for c in comps:
+    big = _dark_mask(gray, int(4 * exp_side))  # a block size that fits the whole square
+    for c in _rect_components(cv2.morphologyEx(big, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))):
         if c["aspect"] < 1.15 and 0.7 < c["long"] / exp_side < 1.3 and c["fill"] > 0.85:
             # square centre: 33 mm past the last black block's centre along the bar, 6 mm below
             for end in (p1, p0):
                 if abs(np.linalg.norm(c["c"] - end) - math.hypot(33, 6) * px_per_mm) < 0.3 * exp_side:
                     sq = math.sqrt(c["area"]) / SQUARE_MM
-    return {"px_per_mm": px_per_mm, "points": [p0.tolist(), p1.tolist()],
+    return {"px_per_mm": px_per_mm, "points": [p0.tolist(), p1.tolist()], "centres": pts.tolist(),
             "length_mm": BLOCK_PITCH_MM * (len(pts) - 1), "n_blocks": len(pts), "residual_px": round(resid, 3),
             "square_px_per_mm": None if sq is None else round(sq, 4), "method": "auto"}
 

@@ -46,7 +46,7 @@ CASE_SCAD = CASE_DIR / "trellis_case.scad"
 ANIM_SCAD = HERE / "assembly_anim.scad"
 CACHE = HERE / "cache"
 OUT_MP4 = HERE / "trellis_cam_assembly.mp4"
-LOGO_SVG = Path(r"C:\Users\jason\ai_adventures\trellis\genome-browser\static\trellis\trellis.svg")
+LOGO_SVG = Path(os.environ.get("TRELLIS_LOGO_SVG", str(HERE / "assets" / "trellis.svg")))  # brand logo copy; override with TRELLIS_LOGO_SVG
 OPENSCAD_CANDIDATES = [r"C:\Program Files\OpenSCAD\openscad.exe", "openscad"]
 EDGE_CANDIDATES = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]

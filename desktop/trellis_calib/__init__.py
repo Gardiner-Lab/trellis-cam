@@ -17,4 +17,4 @@ from __future__ import annotations
 __version__ = "0.1.0"
 
 from .profile import (STEP_NAMES, Profile, apply, check_validity, find_profiles,  # noqa: E402,F401
-                      load_profile)
+                      lens_check, lens_check_dataset, load_profile)

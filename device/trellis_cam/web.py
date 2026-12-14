@@ -271,11 +271,17 @@ def create_app(service) -> Flask:
     from .setup_wizard import make_blueprint as _setup_blueprint, should_redirect as _setup_redirect
 
     app.register_blueprint(_setup_blueprint(service))
+    # Measurement-calibration wizard: /calibrate page + /api/calib/* (calib_capture.py).
+    from .calib_capture import make_blueprint as _calib_blueprint
+
+    app.register_blueprint(_calib_blueprint(service))
 
     @app.get("/")
     def index():
-        if not request.args.get("nosetup"):
-            try:  # first boot: open the setup wizard (never blocks the page on errors)
+        # First boot: a browser opening the page goes to the setup wizard (API clients and
+        # scripts, which don't ask for text/html, get the page as before).
+        if not request.args.get("nosetup") and "text/html" in request.headers.get("Accept", ""):
+            try:  # never blocks the page on errors
                 if _setup_redirect(service.cfg, service.status()):
                     return redirect("/setup", code=302)
             except Exception:
@@ -724,6 +730,52 @@ def create_app(service) -> Flask:
         if request.path.startswith("/api/"):
             return _json_error("Not found", 404)
         return Response("Not found", status=404, mimetype="text/plain")
+
+    # ------------------------------------------------------------- automatic camera adjustment
+    # (autoadjust.py; every change is logged to events.csv by the service)
+
+    def _aa_call(fn, *args, **kw):
+        try:
+            out = fn(*args, **kw)
+        except ValueError as exc:
+            return _json_error(str(exc), 400)
+        except Exception as exc:
+            app.logger.exception("auto_adjust call failed")
+            return _json_error(f"Auto-adjust failed: {exc}", 500)
+        resp = jsonify(out)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.get("/api/auto_adjust")
+    def api_auto_adjust():
+        """Modes, hints, recommendation, last patch reading, warnings, last daily run."""
+        return _aa_call(service.auto_adjust_status)
+
+    @app.post("/api/auto_adjust/roi")
+    def api_auto_adjust_roi():
+        """{"roi": [x0, y0, x1, y1] fractions of the live view} or {"roi": null} to clear."""
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or "roi" not in body:
+            return _json_error('body must be {"roi": [x0, y0, x1, y1]} (fractions 0-1) or {"roi": null}', 400)
+        return _aa_call(service.set_reference_roi, body["roi"])
+
+    @app.get("/api/auto_adjust/patch")
+    def api_auto_adjust_patch():
+        """Live reference-patch reading on a fresh preview frame (nothing is saved)."""
+        return _aa_call(service.patch_readout)
+
+    @app.post("/api/auto_adjust/recalibrate")
+    def api_auto_adjust_recalibrate():
+        return _aa_call(service.recalibrate_now)
+
+    @app.post("/api/auto_adjust/set_colour_lock")
+    def api_auto_adjust_set_colour_lock():
+        """One-tap "Set colour & lock". Body (optional): {"card": true} if a grey/white card is
+        held in view, {"exposure": false} to lock only the colour."""
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        return _aa_call(service.set_colour_and_lock, card=bool(body.get("card")),
+                        exposure=body.get("exposure", True) is not False)
 
     return app
 

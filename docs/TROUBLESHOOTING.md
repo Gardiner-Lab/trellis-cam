@@ -1,142 +1,246 @@
 # Trellis Cam: troubleshooting guide
 
-This is the full troubleshooting reference for the Trellis camera (Raspberry Pi Zero 2 W + Camera Module 3, Raspberry Pi OS Bookworm), the phone web UI, the Bluetooth hotspot toggle and the Windows desktop tools. The short table in [`BUILD.md` section 9](BUILD.md#9-troubleshooting) covers the most common problems. This guide covers the same ones in more depth, plus many more.
+This is the full troubleshooting reference for the Trellis camera: a **Raspberry Pi 5** (1 GB) with a **Camera Module 3** (Wide in the prototype) running Raspberry Pi OS Bookworm Lite (64-bit). It also covers the phone web UI, the setup and calibration wizards, the USB-stick storage, the Bluetooth hotspot toggle and the Windows desktop tools (renderer, dashboard, calibration, SAM 3.1 segmentation). The older **Pi Zero 2 W** build is still covered where it behaves differently; those places are labelled *Zero 2 W*.
 
-Most sections follow the same pattern: **symptom → likely cause → how to check → fix**. Error messages are quoted exactly as the software prints them, so you can search this page (Ctrl+F) for the text you see.
+The short table in [`BUILD.md` section 9](BUILD.md#9-troubleshooting) covers the most common problems. This guide covers the same ones in more depth, plus many more.
 
-Some behaviour on the Pi hasn't been tested on every phone, OS version or hardware revision. Those places are marked **(unverified)**.
+**How to use this guide**
+
+1. Start with the [quick triage](#quick-triage) flowchart. Work down it and stop at the first "no".
+2. Run the health check, `sudo bash /opt/trellis-cam/diagnose.sh` ([§13](#diagnose)). Every WARN and FAIL line it prints is mapped to a section in [§13.3](#diagnose-checks).
+3. Search this page (Ctrl+F) for the exact message you see. Messages are quoted exactly as the software prints them; `<N>` or `…` stands for a value that changes.
+
+Most entries follow the same pattern: **Symptom → Likely causes (most likely first) → Checks → Fix → When to escalate.** "Escalate" means: stop, collect a support bundle ([§12](#bug-report)) and hand it to the person who maintains the cameras in your lab.
+
+**Labels used in this guide**
+
+- **(unverified)**: written from documentation or code, not yet tested on the prototype hardware.
+- **(being finalised — verify against the device)**: the feature was still being finished when this guide was written. The text follows the design; check the wording on your camera.
+- **Secrets.** This guide never asks you to print, paste or share a password or PIN. The hotspot password and the Bluetooth PIN live in the **lab password store**. Before you share any log or screenshot, check it for secrets ([§13.2](#diagnose-bundle)).
 
 **Contents**
 
-- [0. First steps: get a shell and look around](#0-first-steps-get-a-shell-and-look-around)
-- [0.5 Locked out: recovering access to the Pi](#05-locked-out-recovering-access-to-the-pi)
-- [1. Power and boot](#1-power-and-boot)
-- [2. Camera](#2-camera)
-- [3. Hotspot and phone connection](#3-hotspot-and-phone-connection)
-- [4. Bluetooth hotspot toggle](#4-bluetooth-hotspot-toggle)
-- [5. Web UI and live view](#5-web-ui-and-live-view)
-- [6. Capture and schedule](#6-capture-and-schedule)
-- [7. Time and timestamps](#7-time-and-timestamps)
-- [8. Storage and copying photos](#8-storage-and-copying-photos)
-- [9. Desktop rendering (`trellis_render`)](#9-desktop-rendering-trellis_render)
-- [10. Review dashboard (`trellis_dashboard`)](#10-review-dashboard-trellis_dashboard)
-- [11. Case and hardware](#11-case-and-hardware)
-- [12. Collecting diagnostics for a bug report](#12-collecting-diagnostics-for-a-bug-report)
+- [Quick triage](#quick-triage)
+- [0. First steps: get a shell and look around](#ts-first-steps)
+- [0.5 Locked out: recovering access to the Pi](#lockout-recovery)
+- [1. Power and boot](#power-boot) (Pi 5 status LED and power button: [§1.3](#led-patterns))
+- [2. Camera](#camera)
+- [3. Hotspot and phone connection](#hotspot)
+- [4. Bluetooth hotspot toggle](#bluetooth)
+- [5. Web UI and live view](#web-ui)
+- [6. Capture and schedule](#capture-schedule)
+- [7. Time and timestamps](#time)
+- [8. Storage and copying photos (SD card)](#sd-storage)
+- [9. Desktop rendering (`trellis_render`)](#render)
+- [10. Review dashboard (`trellis_dashboard`)](#dashboard)
+- [11. Case and hardware](#case-hardware)
+- [12. Collecting diagnostics for a bug report](#bug-report)
+- [13. `diagnose.sh`: health check and support bundle](#diagnose)
+- [14. USB stick storage](#usb-stick)
+- [15. RAW (DNG) and frame averaging](#raw-averaging)
+- [16. Automatic adjustment (auto-adjust)](#auto-adjust)
+- [17. Setup wizard and calibration wizard](#wizards)
+- [18. SAM 3.1 segmentation on the desktop (`trellis_segment`)](#sam3)
+- [19. Reading the logs](#reading-logs)
+- [20. Research data integrity](#data-integrity)
+- [Appendix: anchors and moved sections](#anchors)
 
 **Where things live on the Pi** (`<user>` is the username you chose in Raspberry Pi Imager):
 
 | What | Where |
 |---|---|
 | Installed application (a copy, not the git checkout) | `/opt/trellis-cam/trellis_cam/` |
-| Hotspot script (installed copy) | `/opt/trellis-cam/hotspot.sh` |
-| Health check / support bundle script | `/opt/trellis-cam/diagnose.sh` (see 0.1) |
+| Hotspot script, health check, USB helper source (installed copies) | `/opt/trellis-cam/hotspot.sh`, `/opt/trellis-cam/diagnose.sh`, `/opt/trellis-cam/usb_storage.sh` |
 | Capture service unit | `/etc/systemd/system/trellis-cam.service` (runs `python3 -m trellis_cam --config /home/<user>/trellis/config.yaml --port 80`) |
 | Configuration | `/home/<user>/trellis/config.yaml` |
-| Photos, sidecars, `captures.csv`, `skipped.csv` | `/home/<user>/trellis-data/` (or whatever `data_dir` says) |
+| Photos on the SD card: day folders, sidecars, `captures.csv`, `skipped.csv`, `events.csv` | `/home/<user>/trellis-data/` (or whatever `data_dir` says) |
+| Photos on the USB stick (with `install.sh --usb-storage`) | `/media/trellis-usb/trellis-data/<camera_id>/` (same layout, its own CSVs) |
+| USB mount helper, its config, unit, udev rule, sudoers rule | `/usr/local/sbin/trellis-usb`, `/etc/trellis/usb.conf`, `/etc/systemd/system/trellis-usb-mount.service`, `/etc/udev/rules.d/99-trellis-usb.rules`, `/etc/sudoers.d/trellis-usb` |
+| Setup wizard report; auto-adjust state | `setup_report.json` in the data folder; `.auto_adjust_state.json` in `data_dir` (SD card) |
+| Calibration-wizard sessions | `_calibration/<session_id>/` on the active medium (USB stick or SD card) |
 | Clock-setting helper and its sudoers rule | `/usr/local/sbin/trellis-set-clock`, `/etc/sudoers.d/trellis-cam` |
-| Bluetooth toggle code, config (with PIN), unit | `/opt/trellis-cam/ble/`, `/etc/trellis/ble.conf`, `/etc/systemd/system/trellis-ble.service` |
+| Bluetooth toggle code, config (holds the PIN, root-only), unit | `/opt/trellis-cam/ble/`, `/etc/trellis/ble.conf`, `/etc/systemd/system/trellis-ble.service` |
 | Hotspot NetworkManager connection | `trellis-hotspot` (file: `/etc/NetworkManager/system-connections/trellis-hotspot.nmconnection`) |
 | Captive-portal DNS rule | `/etc/NetworkManager/dnsmasq-shared.d/trellis-captive.conf` |
 | Boot configuration | `/boot/firmware/config.txt` |
 
-> **Remember:** `install.sh` *copies* the code to `/opt/trellis-cam`. If you edit or `git pull` the checkout, nothing changes until you re-run `sudo bash device/install.sh`. Editing files in `/opt/trellis-cam` by hand works, but the next install run overwrites them.
+**Remember:** `install.sh` *copies* the code to `/opt/trellis-cam`. If you edit or `git pull` the checkout, nothing changes until you re-run `sudo bash device/install.sh` (add `--usb-storage` again if you use a stick; the options are not remembered). Editing files in `/opt/trellis-cam` by hand works, but the next install run overwrites them.
 
 ---
 
+<a id="quick-triage"></a>
+## Quick triage
+
+Work down the chart. At the first **no**, go to the sections on the right. Start at the top even if you think you know the problem: a camera that reboots from under-voltage (step 1) can look like a hotspot problem (step 2) or missing photos (step 5).
+
+![Quick triage flowchart](troubleshooting/triage.svg)
+
+The same chart as text:
+
+| # | Question | If **no** |
+|---|---|---|
+| 1 | **Power:** is the status LED lit? (Pi 5: green while running; red means powered but halted. Zero 2 W: green flickers.) | [§1.1](#undervoltage) power supply, [§1.3](#led-patterns) LED, flash codes and power button, [§1.2](#sd-corruption) SD card |
+| 2 | **Hotspot:** does the camera's Wi-Fi (`Trellis-<camera_id>`) show on the phone? Wait 2 minutes after power-on. | [§3.1](#hotspot-not-visible), [§4](#bluetooth) Bluetooth toggle, [§0.5](#lockout-recovery) locked out |
+| 3 | **Page:** after joining, does `http://10.42.0.1/` open? | [§3.2–3.5](#captive-portal), [§5.1](#cannot-reach-service), [§2.1](#camera-not-detected) (the service crashes before the web server starts if the camera is missing) |
+| 4 | **Live view:** does **Start live view** show a picture? | [§5.2](#live-view), [§2.1–2.2](#camera-not-detected), [§5.3](#preview-errors) |
+| 5 | **Photos:** does **Status → Last capture** show a recent photo? | [§6](#capture-schedule), [§19.3](#skipped-csv) skip reasons, [§14.6](#usb-photos-on-sd) |
+| 6 | **Image:** are the photos sharp, correctly coloured and exposed? | [§2.3–2.7](#colour-swap), [§15](#raw-averaging), [§16](#auto-adjust) |
+| 7 | **Storage:** is the stick mounted, is there space, are the files where you expect them? | [§14](#usb-stick), [§6.4](#low-disk), [§8](#sd-storage) |
+| 8 | **Desktop:** do the renderer, dashboard, calibration and segmentation run? | [§9](#render), [§10](#dashboard), [§17.3](#desktop-calibration), [§18](#sam3) |
+| – | All yes, but something is still odd | `diagnose.sh` ([§13](#diagnose)), dataset check ([§20](#data-integrity)), bundle ([§12](#bug-report)) |
+
+---
+
+<a id="ts-first-steps"></a>
 ## 0. First steps: get a shell and look around
 
+<a id="ts-health-check"></a>
 ### 0.1 Run the health check first
 
 `install.sh` installs the health-check script as `/opt/trellis-cam/diagnose.sh`. Run it before anything else:
 
 ```bash
 sudo bash /opt/trellis-cam/diagnose.sh            # full check + support bundle
-sudo bash /opt/trellis-cam/diagnose.sh --quick    # faster, fewer checks
-sudo bash /opt/trellis-cam/diagnose.sh --no-logs  # leave journal excerpts out of the bundle
-sudo bash /opt/trellis-cam/diagnose.sh --out /tmp # write the bundle somewhere else
+sudo bash /opt/trellis-cam/diagnose.sh --quick    # skips the camera listing and journal scans
+sudo bash /opt/trellis-cam/diagnose.sh --no-logs  # leaves journal excerpts out of the bundle
+sudo bash /opt/trellis-cam/diagnose.sh --out /tmp # writes the bundle somewhere else
 ```
 
-It prints a **PASS / WARN / FAIL** summary covering power and throttling, camera, the service and `/api/status`, data and captures, time and RTC, hotspot, Bluetooth and install integrity. It also writes a redacted support bundle, `trellis-diag-<hostname>-<UTC timestamp>.tar.gz`, to your home folder (the invoking user's home when run with `sudo`). The script is read-only: it never restarts or reconfigures anything. It also runs without `sudo`, with fewer checks. It exits with code 0 if nothing FAILed, 1 otherwise. Start with the FAIL lines, then look up the matching section below.
+It prints a **PASS / WARN / FAIL** summary and writes a redacted support bundle. It exits with code 0 if nothing FAILed, 1 otherwise. Start with the FAIL lines, then look each one up in the table in [§13.3](#diagnose-checks).
 
-If `/opt/trellis-cam/diagnose.sh` doesn't exist, your install is older than the script. Run it from the checkout instead (`sudo bash ~/trellis-plant-cam/device/diagnose.sh`), or re-run `install.sh` to update. The manual commands in 0.3 give you the same information.
+If `/opt/trellis-cam/diagnose.sh` doesn't exist, your install is older than the script. Run it from the checkout instead (`sudo bash ~/trellis-plant-cam/device/diagnose.sh`), or re-run `install.sh` to update. The manual commands in [§0.3](#ts-basic-checks) give you the same information.
 
+<a id="ts-shell"></a>
 ### 0.2 Getting a shell on the Pi
 
+On the Pi 5 build all the ports except USB-C power are **inside the case**: the USB and Ethernet stack faces the lid top, and the micro-HDMI ports face a side wall. So the network is the normal way in.
+
 **Option A: over the camera's hotspot (normal field case).**
-1. Join the camera's Wi-Fi (default name `Trellis-<camera_id>`) from a laptop.
+1. Join the camera's Wi-Fi (default name `Trellis-<camera_id>`) from a laptop. The password is in the lab password store.
 2. In PowerShell (Windows) or Terminal (macOS/Linux):
    ```powershell
    ssh <user>@10.42.0.1
    ```
    In hotspot mode the Pi is **always** `10.42.0.1`. `<hostname>.local` usually doesn't resolve over the hotspot, so use the IP.
-3. If SSH reports `REMOTE HOST IDENTIFICATION HAS CHANGED` (for example after re-flashing, or because several cameras all use 10.42.0.1), remove the old key and retry:
+3. If SSH reports `REMOTE HOST IDENTIFICATION HAS CHANGED` (after re-flashing, or because several cameras all use 10.42.0.1), remove the old key and retry:
    ```powershell
    ssh-keygen -R 10.42.0.1
    ```
-   Several cameras sharing 10.42.0.1 is normal. Every camera's hotspot uses the same address.
+   Several cameras sharing 10.42.0.1 is normal.
 
 **Option B: on your normal network** (before the hotspot is enabled, or after `hotspot.sh down`): `ssh <user>@<hostname>.local`, or use the IP address from your router's client list.
 
-**Option C: keyboard and screen.** The Pi Zero 2 W needs a **mini-HDMI** cable or adapter and a **USB OTG adapter** (micro-USB to USB-A) for the keyboard. The keyboard goes in the port marked **USB**, not PWR IN. Raspberry Pi OS Lite boots to a text login. This works even when every network is broken.
+**Option C: Ethernet, keyboard or screen (open the case).** The Pi 5 has Ethernet, USB-A and micro-HDMI, but you can only reach them with the case open. See [§0.5, "SSH and console access with the ports inside the case"](#lockout-ports). Ethernet works alongside the hotspot.
 
-**Option D: USB Ethernet.** A USB-Ethernet adapter on the **USB** port (via an OTG adapter), plugged into your router. The Ethernet connection works alongside the hotspot. Find the Pi's IP in your router's client list.
+**Option D: the microSD card in a PC.** Push the card out through the floor slot ([§8.1](#sd-card-windows)). Good for reading data; useless for fixing a running system.
 
+*Zero 2 W:* keyboard and screen need a mini-HDMI cable and a micro-USB OTG adapter on the port marked **USB** (not PWR IN). A USB-Ethernet adapter on the same port also works.
+
+<a id="ts-basic-checks"></a>
 ### 0.3 The basic checks
 
 Run these on the Pi. Add `sudo` to the `journalctl` commands if you see "No journal files were opened due to insufficient permissions".
 
 | Command | What it tells you |
 |---|---|
-| `systemctl status trellis-cam` | Should say `active (running)`. `activating (auto-restart)` means the service is crashing and systemd restarts it every 5 s (see 2.1 and 5.1). |
-| `journalctl -u trellis-cam -n 100 --no-pager` | The last 100 log lines of the capture service. Errors include `capture failed`, `scheduled capture failed: ...`, `Low disk space: ...` and `skipping slot ...`. |
+| `systemctl status trellis-cam` | Should say `active (running)`. `activating (auto-restart)` means the service is crashing and systemd restarts it every 5 s (see [§2.1](#camera-not-detected) and [§5.1](#cannot-reach-service)). |
+| `journalctl -u trellis-cam -n 100 --no-pager` | The last 100 log lines of the capture service. How to read them: [§19.1](#journal). |
 | `journalctl -u trellis-cam -f` | Follow the log live (Ctrl+C to stop). Useful while you press buttons in the web UI. |
 | `journalctl -u trellis-cam -b -1` | Log from the **previous** boot, for example after an unexpected reboot. Only works if the journal is persistent (`journalctl --list-boots` shows more than one boot). |
 | `systemctl status trellis-ble` / `journalctl -u trellis-ble -n 100 --no-pager` | Bluetooth toggle service and its log. |
-| `rpicam-hello --list-cameras` | Should list `imx708` (the Camera Module 3 sensor). See 2.1. |
+| `rpicam-hello --list-cameras` | Should list `imx708_wide` (CM3 Wide) or `imx708` (CM3 standard). Usually works while the service runs, because it only lists. |
 | `nmcli device status` / `nmcli connection show --active` | Is `wlan0` connected, and to `trellis-hotspot` (hotspot) or your normal Wi-Fi? |
-| `sudo /opt/trellis-cam/hotspot.sh status` | Hotspot active yes/no, autoconnect, SSID, **password** (only shown with `sudo`), captive DNS, connected phones. |
-| `vcgencmd get_throttled` | `throttled=0x0` is healthy. Anything else means under-voltage or overheating, now or since boot (see 1.1). |
+| `sudo /opt/trellis-cam/hotspot.sh status \| grep -v Password` | Hotspot active yes/no, autoconnect, SSID, captive DNS, connected phones, without putting the password on the screen. |
+| `vcgencmd get_throttled` | `throttled=0x0` is healthy. Anything else: [§1.1](#undervoltage) and [§11.1](#overheating). |
 | `vcgencmd measure_temp` | SoC temperature. |
-| `df -h ~/trellis-data` | Free space on the SD card. |
-| `timedatectl` | Local time, time zone, `System clock synchronized: yes/no`, and `RTC time` if an RTC is fitted. |
-| `curl -s http://127.0.0.1/api/status` | The same status JSON the web UI shows, fetched on the Pi itself. If this works but your phone can't load the page, the problem is the network, not the service. |
+| `vcgencmd pmic_read_adc EXT5V_V` | *Pi 5 only:* the 5 V input voltage measured by the power-management chip. Below about 4.8 V under load is marginal. |
+| `df -h ~/trellis-data /media/trellis-usb` | Free space on the SD card and on the USB stick. |
+| `trellis-usb status` | USB stick: label, device, mounted or not, free space ([§14](#usb-stick)). |
+| `timedatectl` | Local time, time zone, `System clock synchronized: yes/no`, and `RTC time`. |
+| `curl -s http://127.0.0.1/api/status` | The status JSON the web UI shows, fetched on the Pi itself. If this works but the phone can't load the page, the problem is the network, not the service. |
 
+<a id="ts-restart"></a>
 ### 0.4 Restarting things
 
 ```bash
 sudo systemctl restart trellis-cam     # capture service + web UI (safe; the schedule resumes)
 sudo systemctl restart trellis-ble     # Bluetooth toggle (also clears a PIN lockout)
 sudo reboot                            # whole Pi
-sudo shutdown -h now                   # before unplugging; wait until the green LED stays off
+sudo shutdown -h now                   # before unplugging
 ```
+
+Without a shell: press the **power button** once through the pin hole in the case floor with a paper clip. That is a clean shutdown on Raspberry Pi OS Lite ([§1.3.2](#power-button-pi5)). Unplug only when the status LED shows the halted state (Pi 5: steady red; Zero 2 W: green off for 10 s). Restarting the service writes `service_stop` and `service_start` rows to `events.csv` ([§19.2](#events-csv)).
 
 ---
 
+<a id="lockout-recovery"></a>
 ## 0.5 Locked out: recovering access to the Pi
 
-### The hotspot is on, but you forgot the password
+Work through these in order. Each one is less convenient than the one before.
 
-- **If you can still reach a shell** (keyboard/HDMI, USB Ethernet, or a laptop that's still joined):
-  ```bash
-  sudo /opt/trellis-cam/hotspot.sh status
-  ```
-  This prints the password. Without `sudo` it shows "(run with sudo to show)". You can also get it with `sudo nmcli -s -g 802-11-wireless-security.psk connection show trellis-hotspot`.
-- **To set a new password**, run `hotspot.sh up` with the SSID **and** the new password (8–63 characters):
-  ```bash
-  sudo /opt/trellis-cam/hotspot.sh up Trellis-trellis-01 my-new-password
-  ```
-  Don't pass an empty SSID to keep the old one: an empty SSID resets it to the default `Trellis-<camera_id>`.
-- **Using the Bluetooth toggle**: write `<PIN>:off` (section 4). The Pi takes the hotspot down (`nmcli connection down trellis-hotspot`), and NetworkManager can then join a known Wi-Fi network. If the Wi-Fi network you configured in Imager is in range, you can then SSH in at `<hostname>.local` and read the password. The hotspot stays enabled for autoconnect, so it comes back at the next boot. The BLE status never shows the Wi-Fi password.
-- **Reading it from the SD card on another computer**: shut down, take out the card, and open the Linux (ext4) partition on a Linux machine or with WSL (see 8.1). The password is the `psk=` line in `etc/NetworkManager/system-connections/trellis-hotspot.nmconnection` (needs root to read). Windows Explorer can't open this partition.
+<a id="lockout-hotspot-down"></a><a id="you-cant-reach-the-pi-on-any-network"></a>
+### Hotspot down: you can't reach the Pi on any network
 
-### You can't reach the Pi on any network
+**Symptom:** no `Trellis-…` network on any phone; SSH to `10.42.0.1` times out.
 
-Typical cause: the hotspot is off (switched off over Bluetooth, or by the Bluetooth auto-off, see 4.3) and the Pi's normal Wi-Fi network isn't in range.
+**Likely causes:** the hotspot was switched off over Bluetooth, or by the Bluetooth **auto-off** 30 minutes after a Bluetooth-started session with no phone joined ([§4.3](#ble-auto-off)); `hotspot.sh down` was run; the Pi is not booted ([§1](#power-boot)); no Wi-Fi country ([§3.1](#hotspot-not-visible)).
 
-1. Use the Bluetooth toggle to turn the hotspot **on** (section 4).
-2. Or **power-cycle the camera**. Bluetooth only takes the hotspot down until the next boot; it never disables it, so a hotspot that was set up with `hotspot.sh up` (or `install.sh --hotspot`) comes back after a reboot. This does not apply after `hotspot.sh down`, which disables autoconnect.
-3. Otherwise use a keyboard and screen, or USB Ethernet (0.2, options C and D).
-4. As a last resort, re-flash. Copy the photos off the card first (section 8), then repeat BUILD.md sections 4 and 5.
+**Fix, in order:**
+1. Turn the hotspot **on** over Bluetooth ([§4](#bluetooth); the PIN is in the lab password store).
+2. **Power-cycle the camera** (power button, wait for the halted LED, unplug, plug in). A Bluetooth "off" only lasts until the next boot; it never disables the hotspot. This does **not** help after `hotspot.sh down`, which turns off autoconnect.
+3. If the Pi's normal Wi-Fi network (set in Imager) is in range, the Pi joins it while the hotspot is down: SSH in at `<hostname>.local`.
+4. Ethernet or a screen and keyboard ([below](#lockout-ports)).
+5. Last resort: re-flash. Copy the photos off first ([§8.1](#sd-card-windows), [§14](#usb-stick)), then repeat BUILD.md sections 4 and 5.
+
+**Escalate** if the hotspot never comes up after a power cycle and `journalctl -u NetworkManager -b` shows errors for `trellis-hotspot`.
+
+<a id="lockout-ble"></a>
+### Bluetooth lockout: `err:pin, locked …` or `err:locked …`
+
+**Symptom:** the Bluetooth result reads `err:pin, locked 61s` or `err:locked 57s`, and every command is refused, even with the right PIN.
+
+**Cause:** 5 wrong PINs in a row. The first lockout lasts 60 s and each further lockout doubles it (120 s, 240 s, …) up to 1 hour. A correct PIN resets the counter. The lockout is for the whole camera, not per phone, because phones change their Bluetooth address.
+
+**Fix:**
+- Wait the number of seconds shown, then write the correct PIN once. Don't retry blindly: each wrong PIN during the next window doubles the lockout again.
+- With a shell, clear it at once: `sudo systemctl restart trellis-ble`.
+- Check the PIN in the lab password store. Typical mistakes: writing as "Byte Array" instead of text ([§4.2](#ble-pin-lockout)), a trailing space, the wrong camera.
+- **Forgotten PIN:** don't read it off the camera. Set a new one with `sudo bash device/ble/install_ble.sh --new-pin` (prints the new PIN once) or `--pin <your-PIN>` (4–16 letters or digits), and store it in the lab password store straight away.
+
+**Escalate** if lockouts keep happening when nobody is using the camera: someone in Bluetooth range may be guessing PINs. Disable Bluetooth on that camera (`sudo systemctl disable --now trellis-ble`) and report it.
+
+<a id="lockout-password"></a><a id="the-hotspot-is-on-but-you-forgot-the-password"></a>
+### Forgotten hotspot password
+
+The hotspot password lives in the **lab password store**. Look there first.
+
+If it's not there, or doesn't work, **set a new password** rather than recovering the old one. You need a shell (hotspot from a laptop that is still joined, normal Wi-Fi, Ethernet or a screen):
+
+```bash
+sudo /opt/trellis-cam/hotspot.sh up Trellis-trellis-01 '<new-password>'
+```
+
+- The password must be 8–63 characters (`error: WPA2 password must be 8-63 characters` otherwise).
+- Give the SSID too. An empty SSID resets the name to the default `Trellis-<camera_id>`, and a changed name no longer matches the printed label.
+- `up` restarts the hotspot, so every joined device (including your SSH session over it) drops. Reconnect with the new password.
+- Put the new password in the lab password store. Never write it on the camera label ([§11.10](#labels)).
+
+The Bluetooth status never shows the Wi-Fi password. If you have no shell at all, use the [hotspot-down](#lockout-hotspot-down) steps to get onto the Pi's normal Wi-Fi, or open the case for Ethernet.
+
+<a id="lockout-ports"></a>
+### SSH and console access with the ports inside the case (Pi 5)
+
+**(unverified on the prototype: try it on a bench unit first)**
+
+The Pi 5 stands on the lid's back wall with its USB/Ethernet stack facing the lid top and its micro-HDMI ports facing the USB-C side wall. None of them can be reached with the case closed.
+
+1. Shut down (power button), wait for the halted LED, unplug USB-C.
+2. Undo the **3 × M3 × 8** screws under the floor and lift the lid off the body. The Pi comes with the lid; the camera stays on the body.
+   - **Folded 200 mm cable:** the cable is long enough to lay the lid next to the body.
+   - **38 mm stub cable:** the lid can only move a few centimetres. Disconnect the ribbon at the Pi (power off) if you need more room, and re-test the camera afterwards ([§2.1](#camera-not-detected)).
+3. To reach Ethernet, USB-A or micro-HDMI, undo the 4 × M2.5 × 6 screws holding the Pi to the lid standoffs and tilt the board out.
+4. Connect Ethernet (the Pi gets an address from your router alongside the hotspot), or a USB keyboard plus a micro-HDMI screen (the port next to USB-C is HDMI0). Plug in USB-C power with the boards lying on an insulating surface.
+5. Reassemble in the reverse order; re-dress the folded cable as in [§11.6](#folded-cable).
 
 ### Going back to normal Wi-Fi (client mode)
 
@@ -144,794 +248,1762 @@ Typical cause: the hotspot is off (switched off over Bluetooth, or by the Blueto
 sudo /opt/trellis-cam/hotspot.sh down
 ```
 
-This disables the hotspot's autoconnect, removes the captive-portal DNS rule, and asks NetworkManager to reconnect `wlan0` to a known Wi-Fi network. **Your SSH session over the hotspot drops.** Reconnect at `<hostname>.local` on that network. To check which Wi-Fi networks the Pi knows: `nmcli connection show`. To add one: `sudo nmcli device wifi connect "<SSID>" password "<password>"`.
+This disables the hotspot's autoconnect, removes the captive-portal DNS rule, and asks NetworkManager to reconnect `wlan0` to a known Wi-Fi network. **Your SSH session over the hotspot drops.** Reconnect at `<hostname>.local` on that network. To see which Wi-Fi networks the Pi knows: `nmcli connection show`. To add one: `sudo nmcli device wifi connect "<SSID>" password "<password>"`.
 
 To bring the hotspot back: `sudo /opt/trellis-cam/hotspot.sh up` (the password is kept; the SSID is reset to the default `Trellis-<camera_id>` unless you pass it as the first argument). The hotspot has autoconnect priority 100, so while it is enabled it wins over any known Wi-Fi network at boot.
 
 ---
 
+<a id="power-boot"></a>
 ## 1. Power and boot
 
+<a id="undervoltage"></a>
 ### 1.1 Under-voltage (lightning bolt), throttling, random reboots
 
-**Symptom:** a lightning-bolt icon on an HDMI screen; random reboots; the hotspot disappears and reappears; captures stop for a while; SD-card errors.
+**Symptom:** random reboots; the hotspot disappears and reappears; captures stop for a while; SD-card or USB-stick errors; `diagnose.sh` shows `[FAIL] Power/throttling: …: undervoltage-now` or `[WARN] … undervoltage-occurred`.
 
-**Likely cause:** a weak power supply, a thin or long USB cable, or a bad micro-USB contact. The Zero 2 W draws more current during 12 MP captures and while streaming live view.
+**Likely causes (most likely first):**
+1. A phone charger or a USB-C supply that can't hold 5 V under load. The Pi 5 needs a supply that talks to it properly; the official 15 W (5.1 V 3 A) or 27 W (5.1 V 5 A) supply is expected.
+2. A thin or long USB-C cable, an extension, or a hub in the path.
+3. A USB stick plus the 15 W supply on a marginal mains socket ([§14.8](#usb-power)).
+4. Heat, not power: the same bits are set by the temperature limit ([§11.1](#overheating)).
 
-**How to check:**
+**Checks:**
 ```bash
 vcgencmd get_throttled
+vcgencmd pmic_read_adc EXT5V_V          # Pi 5: input voltage
 journalctl -k | grep -i -E "voltage|throttl"
 ```
-The kernel logs `Undervoltage detected!` (and `Voltage normalised` when it recovers). `get_throttled` returns a bit field:
+The kernel logs `Undervoltage detected!` (and `Voltage normalised` when it recovers). `get_throttled` returns a bit field. `diagnose.sh` decodes it into the names in the last column:
 
-| Bit (hex) | Meaning |
-|---|---|
-| `0x1` | Under-voltage **now** |
-| `0x2` | ARM frequency capped **now** |
-| `0x4` | Throttled **now** |
-| `0x8` | Soft temperature limit active **now** |
-| `0x10000` | Under-voltage has occurred since boot |
-| `0x20000` | Frequency capping has occurred since boot |
-| `0x40000` | Throttling has occurred since boot |
-| `0x80000` | Soft temperature limit has occurred since boot |
+| Bit (hex) | Meaning | `diagnose.sh` name |
+|---|---|---|
+| `0x1` | Under-voltage **now** | `undervoltage-now` |
+| `0x2` | ARM frequency capped **now** | `freq-capped-now` |
+| `0x4` | Throttled **now** | `throttled-now` |
+| `0x8` | Soft temperature limit active **now** | `temp-limit-now` |
+| `0x10000` | Under-voltage has occurred since boot | `undervoltage-occurred` |
+| `0x20000` | Frequency capping has occurred since boot | `freq-capped-occurred` |
+| `0x40000` | Throttling has occurred since boot | `throttled-occurred` |
+| `0x80000` | Soft temperature limit has occurred since boot | `temp-limit-occurred` |
 
-For example, `0x50000` means under-voltage and throttling have both happened since boot. A non-zero low digit (`0x...1`–`0x...f`) means the problem is happening right now.
+For example, `0x50000` means under-voltage and throttling have both happened since boot. A non-zero last hex digit (`0x…1` to `0x…f`) means the problem is happening right now.
 
-**Fix:** use the official 5.1 V 2.5 A micro-USB supply (`hardware/BOM.md`), with its fixed cable and no extension. Plug it into **PWR IN**. Avoid phone chargers and USB hubs. If the bits point to temperature rather than voltage, see 11.1.
+**Fix:** use the official Raspberry Pi USB-C supply with its fixed cable, no extension, plugged straight into the wall. If you add a USB stick or other USB devices, prefer the **27 W** supply. If the bits point to temperature rather than voltage, see [§11.1](#overheating).
 
+**When to escalate:** under-voltage with the official 27 W supply and nothing else plugged in. Swap the supply first; if it persists, the board or the USB-C plug fit ([§11.7](#usb-c-plug)) is suspect.
+
+*Zero 2 W:* use the official 5.1 V 2.5 A micro-USB supply in **PWR IN**.
+
+<a id="sd-corruption"></a>
 ### 1.2 SD card corruption after a power cut
 
-**Symptom:** the Pi doesn't boot, or boots to an emergency shell; the service fails with `Read-only file system`; files in `trellis-data` are zero bytes or unreadable; the last line of `captures.csv` is cut short.
+**Symptom:** the Pi doesn't boot, or boots to an emergency shell; the service fails with `Read-only file system`; `diagnose.sh` shows `[FAIL] Filesystem: mounted READ-ONLY`; files in `trellis-data` are zero bytes or unreadable; the last line of `captures.csv` is cut short.
 
-**Likely cause:** power was removed while the card was being written. The capture service writes each JPEG and JSON to a temporary `.part` file and renames it into place, so you shouldn't get a *half-written file under the final name*. Photos and sidecars are also `fsync`'ed before the rename, so a file that has its final name survives a power cut. A power cut can still hit `captures.csv` mid-line or the thumbnail of the latest photo, and repeated power cuts can damage the filesystem itself.
+**Likely causes:** power was removed while the card was being written; repeated power cuts; a worn-out or fake card ([§8.3](#card-wear)).
 
-**How to check:**
+How the camera protects data: each JPEG and sidecar is written to a temporary file, `fsync`'ed, then renamed into place, and the folder is `fsync`'ed after the rename. A file that has its final name therefore survives a power cut. A power cut can still cut the last line of a CSV, leave a temporary file behind, or damage the filesystem itself. See [§20.1](#integrity-power-cut).
+
+**Checks:**
 ```bash
 journalctl -k | grep -i -E "mmc|ext4|i/o error"
-mount | grep " / "            # look for "ro," = mounted read-only after errors
+mount | grep " / "            # "ro," = mounted read-only after errors
 find ~/trellis-data -name "*.jpg" -size 0
 ```
 
 **Fix:**
+- **Copy the data off first** if you can ([§8.1](#sd-card-windows)).
 - Raspberry Pi OS checks and repairs the root filesystem at boot. If it keeps failing, shut down, put the card in a Linux machine and run `sudo fsck.ext4 -f /dev/sdX2` (replace `sdX2` with the card's second partition; **double-check the device name**).
-- Copy the data off **first** if you can (section 8).
-- Delete zero-byte JPEGs together with their `.json` sidecars. The renderer reports unreadable images as `dropped:unreadable` in its report.
-- Leftover `.capture-tmp.jpg` or `*.part` files in `trellis-data` come from an interrupted capture. They're safe to delete. The renderer ignores hidden files.
-- Prevention: always `sudo shutdown -h now` and wait for the LED to go off before you unplug (BUILD.md 7). Use a high-endurance card. For sites with unreliable mains, consider the UPS option in `hardware/BOM.md`.
+- Delete zero-byte JPEGs together with their `.json` sidecars. The renderer reports unreadable images as `dropped:unreadable`.
+- Leftover `.capture-tmp.jpg`, `.capture-tmp.dng` or `*.part` files come from an interrupted capture. They're safe to delete.
+- Prevention: shut down with the power button or `sudo shutdown -h now` before unplugging; use a high-endurance card; save photos to a USB stick so the system card is written less ([§14](#usb-stick)); fit the RTC battery so the clock survives ([§7.3](#rtc)).
 
-### 1.3 Green LED patterns
+**When to escalate:** the card goes read-only again within days of a re-flash: replace the card and report the model.
 
-The Pi Zero 2 W has a single green ACT LED and no red power LED.
+<a id="led-patterns"></a><a id="13-green-led-patterns"></a>
+### 1.3 Status LED and power button
+
+*Moved here: the old "1.3 Green LED patterns" (Zero 2 W only) is now [§1.3.3](#led-zero2w).*
+
+In the Pi 5 case the status LED and the power button are both in the **floor**: the LED shines down through a small hole next to the microSD slot, and the button is pressed through a pin hole next to it, with a paper clip.
+
+<a id="led-pi5"></a>
+#### 1.3.1 Raspberry Pi 5: the status LED
+
+The Pi 5 has **one bi-colour (red/green) status LED**. According to the Raspberry Pi documentation it lights **red at power-on**, turns **green** as the firmware starts, **stays green while running**, and **flashes off briefly during microSD activity**.
+
+| What you see | Meaning | What to do |
+|---|---|---|
+| No light at all | No power reaches the board: supply off, plug not seated ([§11.7](#usb-c-plug)), cable broken. | Check the supply and the USB-C plug. Try another official supply. |
+| Steady **red**, does not turn green | The board is powered but halted: after a clean shutdown (power button or `shutdown`), or it never started. **(unverified: confirm the halted colour on the prototype, TEST_PLAN PWR-04)** | After a shutdown this is the "safe to unplug" state. To start it again, press the power button once. |
+| Red, then green; green with brief flickers off | Normal. The flickers are SD card activity, so a burst every capture interval is expected. | – |
+| Green, steady, but no hotspot or SSH after 3 minutes | The OS probably hung during boot, or the hotspot failed. | [§3.1](#hotspot-not-visible). Connect a screen if you can ([§0.5](#lockout-ports)). |
+| Green **flashes in a repeating pattern** of long and short flashes | A firmware or bootloader error code. | Count the long, then the short flashes and look them up in [§1.3.4](#led-flash-codes). |
+
+<a id="power-button-pi5"></a>
+#### 1.3.2 Raspberry Pi 5: the power button
+
+Behaviour on Raspberry Pi OS Bookworm, from the Raspberry Pi documentation:
+
+| Action | Raspberry Pi OS **Lite** (the camera's OS) | With a desktop (not used on the camera) |
+|---|---|---|
+| **One short press** while running | Starts a **clean shutdown**. | Shows a shutdown/reboot/logout menu. |
+| **Two quick presses** while running | – | Shuts down. |
+| **One press** while shut down but still powered | **Starts the Pi** again. | Same. |
+| **Press and hold** | **Hard power-off** (like pulling the plug). **Don't**: it can corrupt the SD card or the USB stick. | Same. |
+
+The camera service turns the shutdown signal into a clean stop, so a clean shutdown writes a `service_stop` row to `events.csv` ([§19.2](#events-csv)).
+
+**The button does nothing:**
+- **Likely causes:** the paper clip doesn't reach the button through the pin hole (print or position issue, case README open issue 7 for the `flex` variant); the OS is hung (then only a hold, or unplugging, works); you're holding instead of pressing.
+- **Checks:** look through the pin hole with a torch; after a press, run `journalctl -b -1 | tail -20` on the next boot to see whether a shutdown started.
+- **Fix:** clean stringing out of the pin hole ([§11.8](#print-fit)); use a straight paper clip; press once, briefly. If the OS is hung, unplug and check [§1.2](#sd-corruption) afterwards.
+
+**One press shut it down, but you meant to restart:** press once more while the LED shows halted. The Pi starts again.
+
+<a id="led-zero2w"></a>
+#### 1.3.3 Raspberry Pi Zero 2 W: the green ACT LED
+
+The Pi Zero 2 W has a single green LED for power and SD activity, and no power button.
 
 | What you see | Meaning |
 |---|---|
-| LED never lights, nothing happens | No power (check PWR IN, the supply and the cable), or the card has no readable boot partition. |
-| Irregular flicker, then mostly off | Normal: the LED shows SD card activity. A burst every capture interval is normal. |
-| Repeating pattern of long and short flashes | Firmware boot error code. Count the long, then the short flashes. Common codes: **0 long + 3 short** = generic boot failure; **0 + 4** / **0 + 7** = start file or kernel not found (bad or incomplete image: re-flash); **2 + x** = partition or boot-file read problems (bad card or reader); **4 + 6 / 4 + 7** = power failure. See the official *LED warning flash codes* table in the Raspberry Pi documentation for the full list. |
-| Steady on, no hotspot, no SSH after several minutes | The OS probably hung during boot. Connect a screen (0.2, option C) to see where. |
+| LED never lights | No power (check PWR IN, the supply and the cable), or the card has no readable boot partition. |
+| Irregular flicker, then mostly on | Normal: by default the LED flashes off briefly during SD card activity. |
+| Repeating pattern of long and short flashes | Firmware error code: [§1.3.4](#led-flash-codes). |
+| Steady, no hotspot or SSH after several minutes | The OS probably hung during boot. Connect a screen (mini-HDMI) to see where. |
 
-The first boot after flashing takes 2–3 minutes. Later boots take about 1 minute before the hotspot appears.
+On the Zero 2 W, wait until the LED has stopped flickering for 10 s after `sudo shutdown -h now` before unplugging.
+
+<a id="led-flash-codes"></a>
+#### 1.3.4 LED warning flash codes (all models)
+
+Count the **long** flashes, then the **short** ones. Long flashes always come first; sometimes there are none. The pattern repeats after a pause. From the Raspberry Pi documentation (*LED warning flash codes*):
+
+| Long | Short | Meaning | Likely fix for Trellis |
+|---|---|---|---|
+| 0 | 3 | Generic failure to boot | Re-flash the card. |
+| 0 | 4 | `start*.elf` not found | Bad or incomplete image: re-flash. |
+| 0 | 7 | Kernel image not found | Bad or incomplete image: re-flash. |
+| 0 | 8 | SDRAM failure | Hardware: escalate. |
+| 0 | 9 | Insufficient SDRAM | Wrong image or hardware: escalate. |
+| 0 | 10 | In HALT state | The board halted. Press the power button (Pi 5). |
+| 1 | 2 | SD card overcurrent | Bad card: try another. |
+| 2 | 1 | Partition not FAT | Card not flashed with Raspberry Pi Imager: re-flash. |
+| 2 | 2 | Failed to read from the partition | Bad card or bad contact: reseat or replace the card. |
+| 2 | 3 | Extended partition not FAT | Re-flash. |
+| 2 | 4 | File signature or hash mismatch (Pi 4 and 5) | Re-flash. |
+| 3 | 1 | SPI EEPROM error (Pi 4 and 5) | Bootloader EEPROM: escalate (recovery image). |
+| 3 | 2 | SPI EEPROM write-protected (Pi 4 and 5) | Escalate. |
+| 3 | 3 | I2C error (Pi 4 and 5) | Escalate. |
+| 3 | 4 | Invalid secure-boot configuration | Escalate. |
+| 4 | 3 | RP1 not found (Pi 5) | Hardware: escalate. |
+| 4 | 4 | Unsupported board type | **Image too old for a Pi 5**: flash a current Bookworm (64-bit) image. |
+| 4 | 5 | Fatal firmware error | Re-flash; then escalate. |
+| 4 | 6 | Power failure type A | Supply: [§1.1](#undervoltage). |
+| 4 | 7 | Power failure type B | Supply: [§1.1](#undervoltage). |
+
+<a id="slow-boot"></a>
+### 1.4 Slow boot, or the web page takes minutes to appear
+
+**Symptom:** the hotspot appears, but `http://10.42.0.1/` doesn't answer for several minutes after power-on.
+
+**Likely causes:**
+1. **First boot after flashing:** 2–3 minutes. Later boots take about 1 minute.
+2. **A dirty USB stick being repaired.** `trellis-usb-mount.service` runs `fsck.exfat` on the stick before mounting it, and the capture service waits for it (up to 6 minutes for a large stick that was pulled out without **Eject**).
+3. The service is crash-looping ([§2.1](#camera-not-detected), [§5.1](#cannot-reach-service)).
+
+**Checks:** `systemctl status trellis-usb-mount trellis-cam`; `journalctl -u trellis-usb-mount -b`.
+
+**Fix:** wait for the stick check to finish. Always **Eject** the stick before pulling it ([§14](#usb-stick)). If the stick check fails every boot, take the stick out and repair it on a PC ([§14.5](#usb-repair-drive)).
 
 ---
 
+<a id="camera"></a>
 ## 2. Camera
 
-> Only one program can use the camera at a time. While `trellis-cam` is running, `rpicam-still`, `rpicam-hello` (preview) or your own Picamera2 scripts will fail with "camera in use" or "pipeline handler in use" errors, and the service may fail if you start them first. Stop the service before testing by hand, then start it again:
-> ```bash
-> sudo systemctl stop trellis-cam
-> rpicam-still -o test.jpg
-> sudo systemctl start trellis-cam
-> ```
-> `rpicam-hello --list-cameras` only lists the cameras, so it usually works even while the service is running.
+**Only one program can use the camera at a time.** While `trellis-cam` is running, `rpicam-still`, `rpicam-hello` (preview) or your own Picamera2 scripts fail with "camera in use" or "pipeline handler in use" errors. Stop the service before testing by hand, then start it again:
+```bash
+sudo systemctl stop trellis-cam
+rpicam-still -o test.jpg --rotation 180
+sudo systemctl start trellis-cam
+```
+`rpicam-hello --list-cameras` only lists the cameras, so it usually works while the service runs. `diagnose.sh` reports `Camera owner` / `Other camera users` if something else holds the camera.
 
+<a id="camera-not-detected"></a>
 ### 2.1 Camera not detected / service crash-loops at start-up
 
-**Symptom:** `rpicam-hello --list-cameras` says **No cameras available!**; `systemctl status trellis-cam` shows `activating (auto-restart)`; the hotspot is visible but `http://10.42.0.1/` never loads.
+**Symptom:** `rpicam-hello --list-cameras` says **No cameras available!**; `systemctl status trellis-cam` shows `activating (auto-restart)`; the hotspot is visible but `http://10.42.0.1/` never loads; `diagnose.sh` shows `[FAIL] Camera detection: no camera found`.
 
-The last point matters: the service opens the camera **before** it starts the web server. If the camera can't be opened, there is **no web UI at all**. Only the log shows the reason.
+The last point matters: the service opens the camera **before** it starts the web server. If the camera can't be opened, there is **no web UI at all**. Only the log shows the reason (`could not configure camera: …`).
 
-**Likely causes:**
-1. Ribbon reversed or not fully seated at either end, or a latch left open.
-2. Wrong cable. The Pi Zero has a **22-pin "mini"** connector, so it needs a 22-pin to 15-pin cable. The 15-to-15 cable that comes with some camera boxes doesn't fit.
-3. Ribbon creased or damaged, or the camera connector damaged.
-4. `camera_auto_detect=1` removed from `/boot/firmware/config.txt`, or a wrong `dtoverlay=` for another sensor.
-5. An old OS image. Camera Module 3 needs a current Bookworm image.
+**Likely causes (most likely first):**
+1. Ribbon not fully seated at one end, or a latch not closed.
+2. Contacts on the wrong side. At the **Pi 5** end: contacts **away from the flap** (toward the Ethernet jack in this case). At the **camera** end: contacts **toward the camera PCB**.
+3. **Folded 200 mm cable:** disturbed while folding or closing the lid, or creased ([§11.6](#folded-cable)).
+4. Wrong cable: the Pi 5 (like the Zero) has the narrow **22-pin** connector, so it needs a 22-pin to 15-pin "Standard–Mini" cable. The 15-to-15 cable in some camera boxes doesn't fit.
+5. Ribbon or connector damaged; a sharp crease ([§11.5](#ribbon-stub)).
+6. `camera_auto_detect=1` removed from `/boot/firmware/config.txt`, or a wrong `dtoverlay=` for another sensor.
+7. An old OS image.
 
-**How to check:**
+**Checks:**
 ```bash
 rpicam-hello --list-cameras
-journalctl -u trellis-cam -n 50 --no-pager      # Picamera2's exception text; wording varies by version
-dmesg | grep -i -E "imx708|unicam|csi"
+journalctl -u trellis-cam -n 50 --no-pager
+dmesg | grep -i -E "imx708|rp1-cfe|csi|unicam"
 grep -E "camera_auto_detect|dtoverlay" /boot/firmware/config.txt
 ```
+`diagnose.sh` collects the same kernel lines under `Camera kernel messages`.
 
 **Fix:**
-- **Power off first.** Reseat both ends (BUILD.md 3.2). On the Pi Zero end the contacts face **down, towards the board**. On the camera end they face the camera PCB. Both latches must be fully closed. Check that the cable is straight and no bare contacts show.
-- Make sure `camera_auto_detect=1` is in `/boot/firmware/config.txt` (it is by default). If you need a manual overlay, use `dtoverlay=imx708` (add `camera_auto_detect=0` in that case).
+- **Power off first** (never plug or unplug the ribbon with power on). Reseat both ends: lift the latch, push the cable in square and fully, close the latch until it clicks, tug gently. No gold should show at the edge of the latch on the contact side.
+- Either CAM/DISP connector works on the Pi 5; the case is designed for the one **nearer the Ethernet jack**, and the software auto-detects it.
+- Make sure `camera_auto_detect=1` is in `/boot/firmware/config.txt` (the default). For a manual overlay use `dtoverlay=imx708` (and `camera_auto_detect=0`).
 - `sudo apt update && sudo apt full-upgrade -y && sudo reboot`.
-- Try a different cable. The mini cables are cheap and fragile.
+- Try another cable. If both ends are seated correctly and it still fails, the cable may have **opposite-side** contacts ([§11.6](#folded-cable), case README open issue 1).
 
-### 2.2 `could not configure camera` / CMA memory errors (Pi Zero 2 W)
+**When to escalate:** two known-good cables fail on the same board, or `dmesg` shows repeated `timeout` errors on a correctly seated cable.
 
-**Background:** the service configures the camera once with a full-resolution 4608×2592 RGB stream (about 36 MB per buffer) plus a small 1280×720 YUV stream for live view. These buffers come from the kernel's contiguous memory pool (CMA), which is tight on the 512 MB Zero 2 W. The code tries **2 buffers** first (smoother live view) and falls back to **1 buffer** if that fails.
+<a id="camera-config-memory"></a><a id="22-could-not-configure-camera--cma-memory-errors-pi-zero-2-w"></a>
+### 2.2 `could not configure camera`, memory errors and automatic fallbacks
 
-**What the log shows:**
-- `camera configuration with buffer_count=2 failed: ...` followed by `camera configured: main=(4608, 2592) lores=(1280, 720) ... buffers=1`. This is **fine**. The fallback worked. Live view may be a little less smooth during captures.
-- `camera configuration with buffer_count=1 failed: ...` and then `could not configure camera: ...`. The service crash-loops (as in 2.1, no web UI). The underlying error usually mentions memory allocation or `Cannot allocate memory`.
-- The kernel log (`dmesg | grep -i cma`) may show CMA allocation failures.
-- Separately, ordinary RAM can run out: each capture copies the frame into normal memory and encodes it with Pillow. Look for `Out of memory: Killed process ... (python3)` in `journalctl -k`.
+*Renamed from "`could not configure camera` / CMA memory errors (Pi Zero 2 W)"; it now covers the Pi 5 fallbacks too.*
+
+**Background:** the service configures the camera once with a full-resolution RGB stream (4608×2592, about 36 MB per buffer) plus a small YUV stream for live view, and a raw stream when RAW is on. These buffers come from the kernel's contiguous memory (CMA). When something doesn't fit, the code tries simpler configurations in this order and logs each failure:
+
+1. With RAW on: the raw stream in the Pi 5's unpacked format, then the sensor's default raw format, then Picamera2's default; **then without a raw stream**.
+2. For each of those: **2 buffers** (smoother live view), then **1 buffer**.
+
+**What the log shows, and what it means:**
+
+| Log line (`journalctl -u trellis-cam`) | Meaning |
+|---|---|
+| `resolution 4608x2592 exceeds the imx477 sensor (4056x3040); using full sensor resolution` | The configured resolution is bigger than the connected sensor (typically the HQ Camera with the CM3 default). Harmless: the full sensor size is used. |
+| `camera configuration (raw=…, buffer_count=2) failed: …` followed by `camera configured: main=(4608, 2592) lores=(…) raw=… hflip=True vflip=True buffers=1` | Fine. The fallback worked. Live view may be a little less smooth during captures. |
+| `RAW capture requested but no raw stream could be configured; saving JPEG only` | RAW is on, but no raw stream fitted. JPEGs continue; every sidecar gets `"RawError": "raw stream not configured"`. See [§15.1](#raw-not-written). |
+| `could not configure camera: …` | Every configuration failed. The service crash-loops and there is no web UI. The error usually mentions memory allocation (`Cannot allocate memory`) or the camera itself ([§2.1](#camera-not-detected)). |
+| `Out of memory: Killed process … (python3)` (in `journalctl -k`) | Ordinary RAM ran out during a capture. See [§15.2](#raw-memory). |
+
+**Checks:** `grep -i cma /proc/meminfo`; `dmesg | grep -i cma`; `free -m`. `diagnose.sh` reports `CMA` and `CMA allocation`.
 
 **Fix (try in order):**
 1. Reboot. Fragmented CMA after a long uptime or a crashed camera process is a common cause.
-2. Make sure nothing else is using the camera or GPU memory (no `rpicam-*` running, no desktop session).
-3. Lower the still resolution in `~/trellis/config.yaml`, for example the 2×2-binned mode, then `sudo systemctl restart trellis-cam`:
-   ```yaml
-   camera:
-     resolution: [2304, 1296]
-   ```
-   This costs detail, so only do it if nothing else works.
-4. **(unverified for this project)** Increase the CMA pool via the display overlay in `/boot/firmware/config.txt`, for example `dtoverlay=vc4-kms-v3d,cma-256`, then reboot. Check the current size with `grep -i cma /proc/meminfo`. A bigger CMA pool leaves less RAM for everything else, so don't overdo it on a 512 MB board.
+2. Make sure nothing else uses the camera (no `rpicam-*` running).
+3. Turn RAW off, or averaging down, if the failures started after you turned them on ([§15](#raw-averaging)).
+4. Increase the CMA pool: `dtoverlay=vc4-kms-v3d,cma-256` in `/boot/firmware/config.txt`, then reboot **(unverified for this project)**. A bigger pool leaves less RAM for everything else.
+5. As a last resort lower `camera.resolution` in `~/trellis/config.yaml` (for example `[2304, 1296]`) and `sudo systemctl restart trellis-cam`. This costs detail.
 
-If a settings change in the web UI triggers this (changing flips or live-view size reconfigures the camera), the UI shows `camera rejected the new settings: ...` and the service restores the previous settings.
+If a settings change in the web UI triggers this (changing flips, live-view size or RAW reconfigures the camera), the UI shows `Not saved: camera rejected the new settings: …` and the service restores the previous settings.
 
+*Zero 2 W:* with 512 MB the CMA pool is tight; 1 buffer is normal there, and RAW is refused ([§15.1](#raw-not-written)).
+
+<a id="colour-swap"></a>
 ### 2.3 Blue tint or red/blue swapped
 
-**Symptom:** green plants look teal or blue, skin or terracotta looks blue, a red object appears blue.
+**Symptom:** green plants look teal or blue, terracotta looks blue, a red object appears blue.
 
-**Likely causes, from most to least likely:**
-1. **White balance**, not a swap. Purple or magenta horticultural LEDs, a manual WB locked under different light, or wrong manual `colour_gains`. Colours are *shifted*, but red stays reddish.
-2. **NoIR camera variant**. This gives a pink or magenta cast in daylight, not a swap (see `hardware/BOM.md`).
-3. **Channel order.** The capture code configures the full-resolution stream as Picamera2 format `BGR888` and hands the array to Pillow as RGB. That relies on Picamera2's documented convention that `BGR888` is stored as `[R, G, B]` in memory. If a Picamera2/libcamera version behaved differently, red and blue in **saved photos** would be swapped.
+**Likely causes (most likely first):**
+1. **White balance**, not a swap: purple or magenta horticultural LEDs, a white balance locked under different light, wrong manual gains, or auto-adjust changing the colour ([§16.1](#aa-colour-changed)). Colours are *shifted*, but red stays reddish.
+2. **NoIR camera variant**: a pink or magenta cast in daylight, not a swap.
+3. **Channel order.** The capture code configures the full-resolution stream as Picamera2 format `BGR888` and hands the array to Pillow as RGB. That relies on Picamera2 storing `BGR888` as `[R, G, B]` in memory. If a Picamera2 or libcamera version behaved differently, red and blue would be swapped in **saved photos** (TEST_PLAN CAM-02).
 
-**How to tell them apart:** the **live view** uses a different path (the YUV stream through a JPEG encoder), so it isn't affected by the channel-order issue. Saved photos, the single-snapshot preview and thumbnails **are** affected. Put something clearly red in front of the camera:
-- Red in live view **and** in a captured photo, but with an overall tint → white balance. Fix it with **Calibrate & lock** under the real lighting, or set WB to auto. Use white or high-CRI light where possible.
-- Red in live view but **blue** in the captured photo → a genuine channel swap. Please report it with the Picamera2 version (`dpkg -l python3-picamera2`) and a sample JPEG (section 12). There is no config switch for it. Captures made in this state can be fixed afterwards by swapping the R and B channels.
+**How to tell them apart:** the **live view** uses a different path (the YUV stream through a JPEG encoder), so it isn't affected by the channel-order issue. Saved photos, snapshots and thumbnails are. Put something clearly red in front of the camera:
+- Red in live view **and** in a captured photo, but with an overall tint → white balance. Use **Set colour & lock** (Status tab) under the real lighting, ideally with a grey card ([§5.6](#calibrate-lock)). Use white or high-CRI light where possible.
+- Red in live view but **blue** in the captured photo → a genuine channel swap. Report it with the Picamera2 version (`dpkg -l python3-picamera2`) and a sample JPEG ([§12](#bug-report)). There is no config switch for it. Captures made in this state can be fixed afterwards by swapping the R and B channels; with RAW on, the DNGs are unaffected.
 
+<a id="blurry"></a>
 ### 2.4 Blurry or soft photos
 
-**Likely causes:** the protective lens film is still on (everything looks hazy); focus locked at the wrong distance; plants grew towards or away from the camera; condensation on the lens or window (11.2); the camera was bumped.
+**Likely causes (most likely first):** the protective lens film is still on (everything hazy); focus locked at the wrong distance; plants grew towards the camera; condensation on the lens or window ([§11.2](#fogging)); the camera was bumped or the mount sagged ([§11.3](#gopro-mount)); averaging while plants moved ([§15.2](#raw-memory)).
 
-**How to check:** open a full-resolution photo from the Gallery and zoom in. In the sidecar `.json` of a sharp and a blurry frame, compare `metadata.LensPosition` (dioptres = 1 / distance in metres, so 2.0 = 50 cm) and, with focus mode auto, `metadata.AfCycleSuccess`. A `false` value means autofocus failed for that frame (the log also shows `autofocus cycle failed: ...`).
+**Checks:**
+- Open a full-resolution photo from the **Gallery** and zoom in, or use **Focus check** on the Live tab (a 1:1 centre crop with a focus score).
+- In the sidecars of a sharp and a blurry frame, compare `metadata.LensPosition` (dioptres = 1 / distance in metres, so 2.0 = 50 cm) and, with focus mode auto, `metadata.AfCycleSuccess`. `false` means autofocus failed for that frame (the log shows `autofocus cycle failed: …`).
+- With auto-adjust, a `focus_drift` row in `events.csv` and the `sharpness_drop_pct` column of `captures.csv` show when the sharpness fell ([§16.4](#aa-focus-drift)).
 
 **Fix:**
 - Peel off the lens film.
-- For research use, **lock focus**: aim with live view, then press **Calibrate & lock** with the plants in place. This sets focus to `manual` at the measured lens position. You can also set *Focus → manual* and type a **Lens position** in Settings. The hint shows the equivalent distance in cm.
-- Focus `auto` runs an autofocus cycle before every photo. Over weeks it can hunt onto a leaf in the foreground or onto the background, which makes frames inconsistent. `continuous` behaves similarly.
-- If the plants will grow a lot towards the camera, focus slightly closer than the current canopy, or use a smaller aperture equivalent (more distance between camera and plants).
+- For research use, **lock focus** with the plants in place: the setup wizard's **Autofocus & lock** step ([§17.1](#setup-wizard)), **Calibrate & lock**, or *Focus → manual* with a **Lens position** in Settings. The −0.1 / +0.1 buttons in **Focus check** move the lens by 0.1 dioptre and switch focus to manual.
+- Focus `auto` runs an autofocus cycle before every photo. Over weeks it can hunt onto a leaf or the background, making frames inconsistent. `continuous` behaves similarly. The auto-adjust focus mode `daily` runs autofocus once per day after lights-on instead ([§16](#auto-adjust)).
+- If the plants will grow a lot towards the camera, focus slightly closer than the current canopy, or mount the camera higher. CALIBRATION.md §3.4 explains where to focus.
+- *HQ Camera:* refocus by hand and tighten the ring's lock screw.
 
+<a id="noisy-dark"></a>
 ### 2.5 Noisy, grainy or dark images
 
 **Likely cause:** low light with auto exposure raises the analogue gain (noise), or manual exposure was locked when the scene was darker than during the experiment.
 
-**How to check:** sidecar `metadata.AnalogueGain` and `metadata.ExposureTime` (µs). Gain above about 4 means visible noise. The **Status** tab shows "Light (last frame)", which is the mean brightness (0–255) and the lux estimate.
+**Checks:** sidecar `metadata.AnalogueGain` and `metadata.ExposureTime` (µs). Gain above about 4 means visible noise. The **Status** tab shows **Light (last frame)**: mean brightness (0–255) and the lux estimate. **Check exposure** (Live tab) shows a histogram and warns `Shadows clipped (N% of pixels black) - raise the exposure or add light`.
 
 **Fix:**
 - Add light. That's the best fix.
-- In manual exposure, use a longer exposure and lower gain (for example gain 1.0–2.0). Plants don't move fast, so exposures of 50–100 ms are fine for most timelapses.
-- Under mains-powered or PWM LED lighting, horizontal bands or frame-to-frame brightness flicker can appear at short exposures. Use an exposure time that is a multiple of the mains half-period: **10 000 µs** steps for 50 Hz mains, **8 333 µs** steps for 60 Hz.
-- Re-run **Calibrate & lock** under the real experiment lighting.
+- **Noise reduction: average N frames** (Settings → *Noise reduction & RAW*): 4 frames halve the noise. Lock the exposure first ([§15.3](#averaging-auto-exposure)).
+- In manual exposure, use a longer exposure and lower gain (gain 1.0–2.0). Plants don't move fast, so 50–100 ms exposures are fine.
+- Under mains-powered or PWM LED lighting, bands or frame-to-frame flicker can appear at short exposures. Use an exposure time that is a multiple of **10 000 µs** for 50 Hz mains or **8 333 µs** for 60 Hz **(unverified advice, TEST_PLAN IMG-08)**. With auto-adjust `bounded` exposure, set `bounded_exposure.flicker_period_us` to the same value.
+- Re-run **Calibrate & lock** or **Set colour & lock** under the real experiment lighting.
 
+<a id="slow-captures"></a>
 ### 2.6 Slow captures
 
-**Expected:** a 12 MP capture on a Zero 2 W takes a few seconds. After a capture request, the code lets settings settle by dropping frames (15 frames after a camera restart, 6 after a settings change). With focus `auto` it also runs an autofocus cycle. It then copies the frame and encodes a quality-93 JPEG in software with Pillow, plus a thumbnail.
+**Expected on a Pi 5:** about 1–3 s per photo. After a capture request the code drops frames so settings settle (15 frames after a camera restart, 6 after a settings change), runs an autofocus cycle if focus is `auto`, grabs 1 frame (or N with averaging), then encodes a quality-93 JPEG **in software** (the Pi 5 has no hardware JPEG encoder) plus a thumbnail. A DNG adds about 24 MB of writing.
 
-**Slower than usual?**
+**Slower than usual? Likely causes:**
+- **Averaging** adds about one frame time per extra frame ([§15.2](#raw-memory)).
+- **RAW** on a slow SD card or cheap USB stick ([§15.2](#raw-memory)).
 - Focus `auto` adds an autofocus cycle to **every** photo. Locked (`manual`) focus is faster and more consistent.
-- Live view running at the same time competes for CPU and memory bandwidth.
-- Throttling (1.1, 11.1) slows everything.
-- A nearly worn-out or slow SD card. Check `journalctl -k` for `mmc` errors.
+- Live view running at the same time: on the Pi 5 the live stream is also encoded in software and competes for CPU.
+- Throttling ([§1.1](#undervoltage), [§11.1](#overheating)).
+- A slow or worn card or stick: `journalctl -k` for `mmc` or `usb` errors.
 
-Captures never overlap: the service waits until the previous one is finished. Filenames have a 1-second resolution, and the service always waits at least until the next whole second between two captures.
+Captures never overlap: the service waits until the previous one is stored. File names have 1-second resolution, and the service always waits at least until the next whole second between two captures.
 
+<a id="image-orientation"></a>
 ### 2.7 Image upside down or mirrored
 
-**Cause:** the Trellis Cam case mounts the camera upside down (ribbon connector at the top), so the software rotates every image 180° **by default** (`camera.hflip: true` and `camera.vflip: true`). A camera that isn't in the case (bench test, other enclosure) therefore gives upside-down photos, and a camera in the case gives upside-down photos if both flips were turned off.
+**Cause:** the Trellis case mounts the camera upside down (connector edge up), so the software rotates every image 180° **by default** (`camera.hflip: true` and `camera.vflip: true`). A camera outside the case (bench test) gives upside-down photos; a camera in the case gives upside-down photos if both flips were turned off.
 
-**Fix:** in **Settings**, set **Flip horizontally** and **Flip vertically** to match your mounting: both on for the case, both off for an upright camera. Only one of them on gives a mirror image. Photos already taken keep their orientation; the renderer doesn't rotate them.
+**Fix:** in **Settings → Image**, set **Flip horizontally** and **Flip vertically** to match your mounting: both on for the case, both off for an upright camera. Only one of them on gives a mirror image. The setup wizard's **Framing** step has a **Turn picture 180°** button that does the same. Photos already taken keep their orientation; the renderer doesn't rotate them.
+
+Changing the flips **clears a drawn auto-adjust reference patch** (it pointed at the old image position): `events.csv` gets an `auto_adjust_roi` row with the reason `image flip changed: reference patch cleared, draw it again`. Draw it again ([§16.3](#aa-patch)). It also invalidates a measurement calibration ([§17.4](#profile-invalidated)).
+
+For manual tests with `rpicam-still`, add `--rotation 180`.
 
 ---
 
+<a id="hotspot"></a>
 ## 3. Hotspot and phone connection
 
+<a id="hotspot-not-visible"></a>
 ### 3.1 Hotspot SSID not visible
 
-**Likely causes and checks:**
-
-| Cause | How to check | Fix |
+| Likely cause (most likely first) | Check | Fix |
 |---|---|---|
-| Pi still booting | Wait 1–2 minutes after power-on. | — |
-| Hotspot not set up, switched off with `hotspot.sh down`, or switched off over Bluetooth (manually, or by the **auto-off** 30 min after it was switched on over Bluetooth with no phone connected, see 4.3) | `sudo /opt/trellis-cam/hotspot.sh status` → `Hotspot active: no`. `Autoconnect: no` means `hotspot.sh down` was used; after a Bluetooth off it stays `yes`. `journalctl -u trellis-ble \| grep -E "auto-off\|command"` | Turn it on over Bluetooth, power-cycle the camera (after a Bluetooth off), or `sudo /opt/trellis-cam/hotspot.sh up`. |
-| **Wi-Fi country not set**. An access point won't start (or only uses a restricted channel set) without a regulatory country. `hotspot.sh up` warns: `warning: Wi-Fi country is not set (iw reg: '00'). If the hotspot does not appear, run: sudo raspi-config nonint do_wifi_country <CC> ...` | `iw reg get` (look for `country 00` or none) | `sudo raspi-config nonint do_wifi_country NL` (your two-letter code), or `HOTSPOT_COUNTRY=NL /opt/trellis-cam/hotspot.sh up`. Run it **without** `sudo`, because the script re-runs itself with sudo and passes `HOTSPOT_COUNTRY` through. Then reboot. |
-| Wi-Fi blocked | `rfkill list` shows `Soft blocked: yes` for wlan | `sudo rfkill unblock wifi` (`hotspot.sh up` also does this). |
-| Phone set to 5 GHz only, or an old or odd Wi-Fi setting | The hotspot is **2.4 GHz only** (band bg, channel 6, WPA2-PSK/CCMP). | Let the phone use 2.4 GHz. Test with another phone or laptop. |
-| Under-voltage reboot loop | 1.1 | Better supply. |
-| NetworkManager failed to start the AP | `journalctl -u NetworkManager -b \| grep -i -E "trellis-hotspot\|ap\|fail"` and `nmcli connection up trellis-hotspot` (prints the reason) | Re-run `sudo /opt/trellis-cam/hotspot.sh up`. It re-applies every setting. |
+| Pi still booting | Wait 2 minutes after power-on (3 on the first boot). | – |
+| Hotspot switched off over Bluetooth (manually, or by the **auto-off** 30 min after a Bluetooth-started session with no phone, [§4.3](#ble-auto-off)), or with `hotspot.sh down` | `sudo /opt/trellis-cam/hotspot.sh status \| grep -v Password` → `Hotspot active: no`. `Autoconnect: no` means `hotspot.sh down` was used; after a Bluetooth off it stays `yes`. `journalctl -u trellis-ble \| grep -E "auto-off\|command"` | Turn it on over Bluetooth, power-cycle the camera (after a Bluetooth off), or `sudo /opt/trellis-cam/hotspot.sh up`. |
+| **Wi-Fi country not set.** An access point won't start (or only uses a restricted channel set) without one. `hotspot.sh up` warns: `warning: Wi-Fi country is not set (iw reg: '00'). If the hotspot does not appear, run: sudo raspi-config nonint do_wifi_country <CC> …`; `diagnose.sh`: `[WARN] Wi-Fi country: not set` | `iw reg get` (look for `country 00` or none) | `sudo raspi-config nonint do_wifi_country NL` (your two-letter code), or `HOTSPOT_COUNTRY=NL /opt/trellis-cam/hotspot.sh up`. Run the second one **without** `sudo`: the script re-runs itself with sudo and passes `HOTSPOT_COUNTRY` through. Then reboot. |
+| Wi-Fi blocked | `rfkill list` shows `Soft blocked: yes` for wlan; `diagnose.sh`: `[WARN] Wi-Fi radio: soft-blocked (rfkill)` | `sudo rfkill unblock wifi` (`hotspot.sh up` also does this). |
+| Phone set to 5 GHz only, or an odd Wi-Fi setting | The hotspot is **2.4 GHz only** (band bg, channel 6, WPA2-PSK/CCMP), even on the Pi 5. | Let the phone use 2.4 GHz. Test with another phone or laptop. |
+| Under-voltage reboot loop | [§1.1](#undervoltage) | Better supply. |
+| Case on a metal bracket next to the antenna corner | The Pi 5's only antenna is at the bottom GPIO-side corner of the case. | Mount with plastic there (case README, *Wi-Fi*). |
+| NetworkManager failed to start the AP | `journalctl -u NetworkManager -b \| grep -i -E "trellis-hotspot\|ap\|fail"` and `nmcli connection up trellis-hotspot` (prints the reason); `diagnose.sh`: `Hotspot … configured … but NOT active` | Re-run `sudo /opt/trellis-cam/hotspot.sh up`. It re-applies every setting. |
 
+<a id="captive-portal"></a>
 ### 3.2 Joined the hotspot, but the captive-portal page doesn't pop up
 
-**How it works:** the hotspot's DNS answers **every** name with 10.42.0.1. Phones check for internet by fetching a known URL (Apple `/hotspot-detect.html`, Android `/generate_204`, Windows `/connecttest.txt`, and so on). The camera's web server redirects these to `http://10.42.0.1/`, so the phone shows its "sign in to network" sheet with the camera page. Requests from the hotspot for any other host name are redirected to the UI as well.
+**How it works:** the hotspot's DNS answers **every** name with 10.42.0.1. Phones check for internet by fetching a known URL (Apple `/hotspot-detect.html`, Android `/generate_204`, Windows `/connecttest.txt`, and so on). The camera's web server redirects these to `http://10.42.0.1/`, so the phone shows its "sign in to network" sheet with the camera page.
 
 **Why it might not pop up (unverified: behaviour varies by OS version and vendor):**
 - The phone already remembers this network as "no internet" or "don't check".
-- Android **Private DNS** (DNS-over-TLS) set to a specific provider bypasses the Pi's DNS. Set it to *Automatic* or *Off* while setting up.
+- Android **Private DNS** set to a specific provider bypasses the Pi's DNS. Set it to *Automatic* or *Off* while setting up.
 - A VPN app or iCloud Private Relay is active.
 - The phone checks over HTTPS. The camera only serves HTTP, so the check simply fails.
-- The trellis-cam service isn't running (2.1). The captive check then gets no answer at all.
+- The trellis-cam service isn't running ([§2.1](#camera-not-detected)).
+- The captive-portal DNS rule is missing (`diagnose.sh`: `[WARN] Captive-portal DNS: missing`): re-run `sudo /opt/trellis-cam/hotspot.sh up`.
 
-**Fix:** open a browser and type **`http://10.42.0.1/`** in full, including `http://`. Some browsers upgrade to `https://` on their own ("HTTPS-Only" / "Always use secure connections"), which fails because nothing listens on HTTPS. Allow the HTTP page when the browser asks, or turn that setting off for this site.
+**Fix:** open a browser and type **`http://10.42.0.1/`** in full, including `http://`. Some browsers upgrade to `https://` on their own ("HTTPS-Only" / "Always use secure connections"), which fails. Allow the HTTP page when the browser asks, or turn that setting off for this site.
 
+<a id="android-no-internet"></a>
 ### 3.3 Android: "No internet", page won't load, or it uses mobile data
 
-**Symptom:** Android shows "Wi-Fi has no internet access" or "Connected, no internet", and the page times out or loads something from the internet instead.
+**Symptom:** Android shows "Connected, no internet", and the page times out or loads something from the internet instead.
 
-**Cause:** the hotspot has no internet by design. Android may prefer mobile data for traffic, or disconnect from a network without internet.
+**Cause:** the hotspot has no internet by design. Android may prefer mobile data, or disconnect from a network without internet.
 
-**Fix:** when Android asks, choose **keep the Wi-Fi connection / use this network without internet** (wording varies by vendor). If it doesn't ask, **turn mobile data off** while you use the camera. Use `http://10.42.0.1/`, not a host name.
+**Fix:** when Android asks, choose **keep the Wi-Fi connection / use this network without internet** (wording varies). If it doesn't ask, **turn mobile data off** while you use the camera. Use `http://10.42.0.1/`, not a host name.
 
+<a id="ios-captive-sheet"></a>
 ### 3.4 iPhone / iPad: "No Internet Connection" and the captive sheet
 
 The iOS captive-portal sheet is a limited mini-browser:
-- **Downloads** (ZIP, captures.csv, full-size images) generally don't work inside it.
-- The MJPEG live stream may not display. The UI then switches to refreshed snapshots automatically (5.2).
-- If you tap **Cancel** in the sheet, iOS may offer to use the network without internet. Choose that option to stay joined (wording varies by iOS version) (unverified on all iOS versions).
+- **Downloads** (ZIP, CSV, full-size images) generally don't work inside it.
+- The live stream may not display. The page then switches to refreshed snapshots automatically ([§5.2](#live-view)).
+- If you tap **Cancel** in the sheet, iOS may offer to use the network without internet. Choose that to stay joined (wording varies by iOS version, unverified on all versions).
 
-**Fix:** after joining, open **Safari** and go to `http://10.42.0.1/` for full functionality.
+**Fix:** after joining, open **Safari** and go to `http://10.42.0.1/`. Use Safari for the setup wizard (`http://10.42.0.1/setup`) too.
 
+<a id="page-wont-load"></a>
 ### 3.5 Page won't load at 10.42.0.1
 
 Work through this list:
-1. Are you actually on the camera's Wi-Fi? Check the phone's Wi-Fi settings. Phones often silently rejoin a known network that has internet.
-2. Is the address exactly `http://10.42.0.1/`? Not https, and no `:8080`. The service is started with `--port 80`. The `web.port: 8080` in `config.example.yaml` only applies when you run `python3 -m trellis_cam` by hand without `--port`.
-3. Is the service running? Over SSH run `systemctl status trellis-cam` and `curl -s http://127.0.0.1/api/status`. If the service is crash-looping, read the log (2.1, 2.2, 5.1).
-4. Did the phone get an address? `sudo /opt/trellis-cam/hotspot.sh status` lists DHCP leases under "Connected clients". The phone's Wi-Fi details should show an IP of `10.42.0.x`.
-5. Mobile data or VPN interference (3.3).
-6. Is something else on port 80? `sudo ss -ltnp | grep ':80 '`. Only `python3` (trellis_cam) should be listening. Another web server (nginx, lighttpd) blocks the service with `Address already in use`.
+1. Are you actually on the camera's Wi-Fi? Phones often silently rejoin a known network with internet.
+2. Is the address exactly `http://10.42.0.1/`? Not https, and no `:8080`. The service is started with `--port 80`; the `web.port: 8080` in `config.example.yaml` only applies when you run `python3 -m trellis_cam` by hand.
+3. Is the service running? Over SSH: `systemctl status trellis-cam` and `curl -s http://127.0.0.1/api/status`. If it's crash-looping, read the log ([§2.1](#camera-not-detected), [§2.2](#camera-config-memory), [§5.1](#cannot-reach-service)).
+4. Is the service still waiting for a USB stick check ([§1.4](#slow-boot))?
+5. Did the phone get an address? `sudo /opt/trellis-cam/hotspot.sh status | grep -v Password` lists DHCP leases under "Connected clients". The phone's Wi-Fi details should show `10.42.0.x`.
+6. Mobile data or VPN interference ([§3.3](#android-no-internet)).
+7. Is something else on port 80? `sudo ss -ltnp | grep ':80 '`. Only `python3` should be listening. `diagnose.sh`: `[FAIL] Port 80: nothing listening` means the web server failed to bind.
 
+<a id="hotspot-and-wifi"></a>
 ### 3.6 Hotspot and normal Wi-Fi at the same time
 
-**Not supported on the Pi Zero 2 W.** It has one Wi-Fi radio (`wlan0`), and running an access point plus a client connection on it isn't reliable. Hotspot mode **replaces** client mode. While the hotspot is up the Pi has **no internet and no NTP time sync** (which is why the web UI sets the clock from your phone, section 7).
+**Not supported.** The Pi has one Wi-Fi radio (`wlan0`), and running an access point plus a client connection on it isn't reliable. Hotspot mode **replaces** client mode. While the hotspot is up the Pi has **no internet and no NTP** (which is why the web UI sets the clock from your phone, [§7](#time)).
 
-To get internet temporarily (for `apt` updates or `git pull`): `sudo /opt/trellis-cam/hotspot.sh down` → do the update over your normal Wi-Fi → `sudo /opt/trellis-cam/hotspot.sh up`. Alternatively, a USB-Ethernet adapter on the OTG port works alongside the hotspot.
+To get internet temporarily (for `apt` updates or `git pull`): `sudo /opt/trellis-cam/hotspot.sh down` → update over your normal Wi-Fi → `sudo /opt/trellis-cam/hotspot.sh up`. Ethernet works alongside the hotspot, but on the Pi 5 build the port is inside the case ([§0.5](#lockout-ports)).
 
+<a id="slow-hotspot"></a>
 ### 3.7 Live view or downloads are slow over the hotspot
 
-The hotspot is 2.4 GHz with a small on-board antenna inside a plastic case. Expect a few MB/s at best. Stand close to the camera, keep the case out of metal enclosures, stop live view while downloading, and disconnect any BLE connection once the hotspot is up (4.6).
+The hotspot is 2.4 GHz with a small on-board antenna inside a plastic case. Expect a few MB/s at best. Stand close to the camera, keep the case away from metal, stop live view while downloading, and disconnect any Bluetooth connection once the hotspot is up ([§4.6](#ble-wifi-coexistence)). For weeks of data, use the USB stick instead ([§14](#usb-stick)).
 
 ---
 
+<a id="bluetooth"></a>
 ## 4. Bluetooth hotspot toggle
 
 The `trellis-ble` service (installed by default; `install.sh --no-ble` skips it) lets a phone turn the hotspot on and off over Bluetooth Low Energy. Full protocol details are in [`device/ble/README.md`](../device/ble/README.md).
 
+<a id="ble-not-advertising"></a>
 ### 4.1 The camera isn't advertising / nRF Connect can't find it
 
-**How to check:**
+**Checks:**
 ```bash
 systemctl status trellis-ble
 journalctl -u trellis-ble -n 100 --no-pager
-sudo bluetoothctl show                     # Controller present? "Powered: yes"?
+sudo bluetoothctl show                     # controller present? "Powered: yes"?
 rfkill list                                 # Bluetooth soft/hard blocked?
-dmesg | grep -i blue
 sudo python3 /opt/trellis-cam/ble/trellis_ble.py --config /etc/trellis/ble.conf --check-config
 ```
 
-**Log messages and what they mean:**
-
 | Log line | Meaning / fix |
 |---|---|
-| `advertising as 'Trellis-...', service a5520001-...` | Working. Look for that name, possibly shortened, for example `Trellis-` (see below). |
-| `no BLE adapter with GattManager1 + LEAdvertisingManager1 found` | No Bluetooth controller. Check `sudo bluetoothctl show`, make sure `/boot/firmware/config.txt` has **no** `dtoverlay=disable-bt`, and run `sudo systemctl enable --now hciuart bluetooth`. Then `sudo systemctl restart trellis-ble`. |
-| `RegisterAdvertisement failed (...); retrying without LocalName` | BlueZ rejected the name, and the advertisement is retried without it. The device then shows as an unnamed device with service `a5520001-...`. In nRF Connect, filter by that UUID. |
-| `RegisterAdvertisement failed: ...` / `RegisterApplication failed: ...` | BlueZ refused. Try `sudo systemctl restart bluetooth trellis-ble`, and check that no other program registered too many advertisements. |
+| `advertising as 'Trellis-...', service a5520001-...` | Working. Look for that name, possibly shortened (see below). |
+| `no BLE adapter with GattManager1 + LEAdvertisingManager1 found` | No Bluetooth controller. Check `sudo bluetoothctl show`, make sure `/boot/firmware/config.txt` has **no** `dtoverlay=disable-bt`, run `sudo systemctl enable --now bluetooth`, then `sudo systemctl restart trellis-ble`. |
+| `RegisterAdvertisement failed (...); retrying without LocalName` | BlueZ rejected the name; the device shows as unnamed with service `a5520001-...`. In nRF Connect, filter by that UUID. |
+| `RegisterAdvertisement failed: ...` / `RegisterApplication failed: ...` | BlueZ refused. Try `sudo systemctl restart bluetooth trellis-ble`. |
 | `bluetoothd went away; exiting so systemd restarts us` | Bluetooth restarted. The service restarts on its own after 5 s. |
-| `config error: ...` (for example `pin must be 4-16 letters/digits`, `missing [ble] section`) | Fix `/etc/trellis/ble.conf`, then `sudo systemctl restart trellis-ble`. |
+| `config error: ...` (for example `pin must be 4-16 letters/digits`, `missing [ble] section`) | Fix `/etc/trellis/ble.conf` (root-only), then `sudo systemctl restart trellis-ble`. |
 | `missing D-Bus bindings (...); run: sudo apt install python3-dbus python3-gi` | Re-run `sudo bash device/ble/install_ble.sh`. |
 
-**The name looks wrong:** a BLE advertisement only has 31 bytes. The 128-bit service UUID uses most of them, so BlueZ shortens the name, for example to `Trellis-` or `Trellis-t`. The full name (`Trellis-<hostname>`, or just the hostname if it already starts with "trellis") appears after you connect. In nRF Connect, filter the scanner by name "Trellis".
+**The name looks wrong:** a BLE advertisement only has 31 bytes. The 128-bit service UUID uses most of them, so BlueZ shortens the name, for example to `Trellis-`. The full name (`Trellis-<hostname>`, or the hostname if it already starts with "trellis") appears after you connect.
 
-**Phone-side:** Android needs Bluetooth **and** Location / "Nearby devices" permission for the app or Chrome. Stand within a few metres. If the phone was paired before a re-flash (only with `encryption = yes`), "forget" the device on the phone.
+**Phone side:** Android needs Bluetooth **and** Location / "Nearby devices" permission for the app or Chrome. Stand within a few metres.
 
-### 4.2 Wrong PIN, lockout, and finding the PIN
+<a id="ble-pin-lockout"></a><a id="42-wrong-pin-lockout-and-finding-the-pin"></a>
+### 4.2 Wrong PIN, lockout, and the result codes
 
-- The PIN is in `/etc/trellis/ble.conf` (root-only): `sudo grep '^pin' /etc/trellis/ble.conf`. It's also printed at the end of `install.sh` / `install_ble.sh`. It is deliberately **not** in `config.yaml`, because the web UI serves that file to every hotspot client.
-- New random PIN: `sudo bash device/ble/install_ble.sh --new-pin`. Your own PIN: `--pin 4711` (4–16 letters/digits).
-- Write format: `<PIN>:on`, `<PIN>:off` or `<PIN>:toggle`, as **UTF-8 text**, to characteristic `a5520002-27c6-44ee-8979-b973bc7a8973`. In nRF Connect choose **TEXT** (Android) or **UTF8** (iOS), not "Byte Array".
-- Read the **Result** characteristic `a5520004-...` to see what happened. The write itself only returns a generic error.
+- The PIN is in the **lab password store**. On the camera it is only in `/etc/trellis/ble.conf` (root-only), never in `config.yaml`, because the web UI serves that file to every hotspot client. Forgotten PIN: set a new one ([§0.5](#lockout-ble)).
+- Write format: `<PIN>:on`, `<PIN>:off` or `<PIN>:toggle`, as **UTF-8 text**, to characteristic `a5520002-27c6-44ee-8979-b973bc7a8973`. In nRF Connect choose **TEXT** (Android) or **UTF8** (iOS), not "Byte Array". At most 64 bytes.
+- Read the **Result** characteristic `a5520004-...` to see what happened. Every result fits in 64 bytes. The write itself only returns a generic error.
 
 | Result | Meaning |
 |---|---|
 | `pending:on` → `ok:on` | Accepted. The hotspot starts within about 5–15 s. |
 | `err:pin (4 left)` | Wrong PIN, 4 tries left before a lockout. |
-| `err:pin, locked 61s` / `err:locked 57s` | Locked out. **All** writes are refused, even with the right PIN, until the time runs out. |
+| `err:pin, locked 61s` / `err:locked 57s` | Locked out ([§0.5](#lockout-ble)). |
 | `err:format` | Not `<PIN>:on/off/toggle`, or not UTF-8 text. |
 | `err:busy` | A previous command is still running. Wait about 15 s. |
-| `err:hotspot not set up (run hotspot.sh up)` | The `trellis-hotspot` connection doesn't exist yet. Bluetooth only switches an existing hotspot on and off; it never creates one. Set it up once over SSH (4.5). |
-| `err:still off` / `err:<message>` | `nmcli connection up/down trellis-hotspot` failed. See `journalctl -u trellis-ble` (`hotspot on failed: ...`) and section 3.1. |
-| `auto-ok:off` | The auto-off timer turned the hotspot off (4.3). |
+| `err:hotspot not set up (run hotspot.sh up)` | The `trellis-hotspot` connection doesn't exist. Bluetooth only switches an existing hotspot on and off ([§4.5](#ble-on-fails)). |
+| `err:still off` / `err:still on` / `err:<message>` | `nmcli connection up/down trellis-hotspot` failed. See `journalctl -u trellis-ble` (`hotspot on failed: ...`) and [§3.1](#hotspot-not-visible). |
+| `auto-ok:off` | The auto-off timer turned the hotspot off ([§4.3](#ble-auto-off)). |
 
-**Lockout timing (defaults):** after **5** wrong PINs, all writes are refused for **60 s**. Each further lockout doubles the time (120 s, 240 s, ...) up to **1 hour**. A correct PIN resets the counter. The lockout is global, not per phone, because phones rotate their BLE addresses. Someone in range can therefore lock you out by spamming wrong PINs. To clear a lockout immediately: `sudo systemctl restart trellis-ble` (needs a shell).
-
+<a id="ble-auto-off"></a>
 ### 4.3 The hotspot turns itself off ("auto-off")
 
-**This is by design.** With the default `auto_off_minutes = 30` in `/etc/trellis/ble.conf`, the BLE service turns the hotspot off after **30 minutes with no Wi-Fi client connected**, but **only if the hotspot was switched on over Bluetooth**. A hotspot that is on at boot (`install.sh --hotspot` or `hotspot.sh up`) is never switched off automatically. Auto-off runs `nmcli connection down trellis-hotspot`, the same as a manual `off`. It does **not** disable autoconnect, so the next boot (or a power cycle) brings the hotspot back (unless autoconnect was already turned off with `hotspot.sh down`). Until then NetworkManager may join a known Wi-Fi network in range.
+**This is by design.** With the default `auto_off_minutes = 30` in `/etc/trellis/ble.conf`, the Bluetooth service turns the hotspot off after **30 minutes with no Wi-Fi client**, but **only if the hotspot was switched on over Bluetooth**. A hotspot that is on at boot is never switched off automatically. Auto-off does **not** disable autoconnect, so the next boot brings the hotspot back.
 
-**How to check:** `journalctl -u trellis-ble | grep -E "auto-off|command"` shows lines such as `auto-off: no Wi-Fi clients for 30 min` and `command off -> ok:off`.
+**Check:** `journalctl -u trellis-ble | grep -E "auto-off|command"` shows lines such as `auto-off: no Wi-Fi clients for 30 min` and `command off -> ok:off`.
 
-**Fix:**
-- Turn the hotspot on again over BLE, or power-cycle the camera.
-- To stop Bluetooth-started hotspots from switching off, set `auto_off_minutes = 0` in `/etc/trellis/ble.conf` and run `sudo systemctl restart trellis-ble`.
-- If you don't use BLE at all: `sudo systemctl disable --now trellis-ble` (or install with `install.sh --no-ble`).
+**Fix:** turn it on again over Bluetooth, or power-cycle. To stop Bluetooth-started hotspots switching off, set `auto_off_minutes = 0` in `/etc/trellis/ble.conf` and `sudo systemctl restart trellis-ble`. Capturing isn't affected: photos are taken whether the hotspot is on or off.
 
-Capturing isn't affected: photos are taken whether the hotspot is on or off.
-
+<a id="ble-toggle-page"></a>
 ### 4.4 Web Bluetooth page (`toggle.html`) doesn't work
 
 | Symptom | Cause / fix |
 |---|---|
-| "**Web Bluetooth is not available in this browser.**" | iOS Safari (and Firefox) don't support Web Bluetooth. On iPhone use the *Bluefy* browser or nRF Connect. On Android and desktop use Chrome or Edge. |
-| Same message in Chrome on Android, or the Connect button does nothing | Web Bluetooth needs a **secure context**: `https://`, `http://localhost`, or a local file on desktop. A downloaded file opened on Android often goes through `content://`, which may not count. Host `toggle.html` on any HTTPS static host and bookmark it. |
-| Can't load the page in the field | The page isn't an offline app. It needs mobile data or an already-open tab. The camera's own `http://10.42.0.1/` can't host it: that isn't HTTPS, and it's unreachable while the hotspot is off. |
+| "**Web Bluetooth is not available in this browser.**" | iOS Safari and Firefox don't support Web Bluetooth. On iPhone use nRF Connect (or the *Bluefy* browser). On Android and desktop use Chrome or Edge. |
+| Same message in Chrome on Android, or **Connect** does nothing | Web Bluetooth needs a **secure context**: `https://`, `http://localhost`, or a local file on desktop. Host `toggle.html` on an HTTPS static host and bookmark it. |
+| Can't load the page in the field | It isn't an offline app. It needs mobile data or an already-open tab. The camera's own `http://10.42.0.1/` can't host it. |
 | "No camera selected." | You closed Chrome's device chooser. Tap Connect again and pick `Trellis-...`. |
-| "Connection failed: ..." | Out of range, Bluetooth off, missing Location / Nearby-devices permission, or another phone is already connected. Disconnect the other phone and retry. |
-| "Enter the PIN first (printed by install_ble.sh)." | The PIN field is empty or not 4–16 letters/digits. |
+| "Connection failed: ..." | Out of range, Bluetooth off, missing permission, or another phone is connected. |
+| "Enter the PIN first (printed by install_ble.sh)." | The PIN field is empty or not 4–16 letters/digits. Take the PIN from the lab password store. |
 
-### 4.5 BLE "on" fails, or you don't know the hotspot password
+<a id="ble-on-fails"></a><a id="45-ble-on-fails-or-you-dont-know-the-hotspot-password"></a>
+### 4.5 Bluetooth "on" fails because the hotspot was never set up
 
-Bluetooth never creates the hotspot or changes its password: it only starts the existing `trellis-hotspot` connection. If the hotspot was never set up (for example `install.sh` without `--hotspot`), `on` fails with `err:hotspot not set up (run hotspot.sh up)`. Set it up once over SSH or a keyboard with `sudo /opt/trellis-cam/hotspot.sh up <ssid> <password>` before you go into the field (note: this turns the hotspot on and replaces normal Wi-Fi straight away). If you've forgotten the password, read it with `sudo /opt/trellis-cam/hotspot.sh status` or set a new one (0.5).
+Bluetooth never creates the hotspot or changes its password: it only starts the existing `trellis-hotspot` connection. If it was never set up (`install.sh` without `--hotspot`), `on` fails with `err:hotspot not set up (run hotspot.sh up)`. Set it up once over SSH with `sudo /opt/trellis-cam/hotspot.sh up <ssid> '<password>'` before going into the field (this turns the hotspot on and replaces normal Wi-Fi straight away), and store the password in the lab password store.
 
+<a id="ble-wifi-coexistence"></a>
 ### 4.6 Bluetooth and Wi-Fi share one radio
 
-On the Zero 2 W, Wi-Fi and Bluetooth share a single 2.4 GHz chip and antenna. They work together, but an active BLE connection can reduce Wi-Fi throughput (live view) and make both links flakier at range. **Disconnect BLE once the hotspot is on**, and stand near the camera. If the phone drops the BLE link while the hotspot switches, just reconnect. The command still completes on the Pi.
+On the Pi 5 (and the Zero 2 W), Wi-Fi and Bluetooth share one 2.4 GHz chip and antenna. An active Bluetooth connection can reduce Wi-Fi throughput and make both links flakier at range. **Disconnect Bluetooth once the hotspot is on.** If the phone drops the Bluetooth link while the hotspot switches, just reconnect: the command still completes on the Pi.
 
 ---
 
+<a id="web-ui"></a>
 ## 5. Web UI and live view
 
-### 5.1 "Cannot reach the camera: ..." / service won't start
+<a id="cannot-reach-service"></a>
+### 5.1 "Cannot reach the camera: …" / service won't start
 
-- `Cannot reach the camera: ...` in the UI means the phone can't reach the web server at all. See 3.5.
-- The service refuses to start with a bad config. The log shows `invalid configuration in /home/<user>/trellis/config.yaml: <reason>` (the reasons are the same validation messages as in 5.4), or a YAML parse error if you broke the syntax while editing by hand. Fix the file (indentation uses spaces, not tabs), or move it aside to get defaults back: `mv ~/trellis/config.yaml ~/trellis/config.yaml.bad && sudo systemctl restart trellis-cam`. A missing config is recreated from defaults. Your photos aren't touched.
-- `Camera error: <message>` (red banner) / the **Error** line on the Status tab shows the **last** capture error, for example `Capture failed: ...`, `Saving capture failed: ...` or `Low disk space: ...`. It clears after the next successful capture.
+- `Cannot reach the camera: …` in the UI (or in the setup wizard) means the phone can't reach the web server at all. See [§3.5](#page-wont-load).
+- **The service refuses to start with a bad config.** The log shows `invalid configuration in /home/<user>/trellis/config.yaml: <reason>` (the same messages as in [§5.4](#settings-rejected)), or a YAML parse error after a hand edit. Fix the file (spaces, not tabs), or move it aside to get defaults back: `mv ~/trellis/config.yaml ~/trellis/config.yaml.bad && sudo systemctl restart trellis-cam`. A missing config is recreated from defaults (you lose your settings, not your photos; `storage.usb` must be re-enabled with `install.sh --usb-storage` or by hand).
+- **Camera error: …** (red banner) / the **Error** line on the Status tab shows the **last** capture error, for example `Capture failed: …`, `Saving capture failed: …`, `Low disk space on SD card: …` or `USB stick required but missing`. It clears after the next successful capture.
+- `diagnose.sh`: `[FAIL] Active`, `[WARN] Restarts`, `[FAIL] Web API: no response from …`.
 
+**Escalate** if the service restarts in a loop with a Python traceback that doesn't mention the camera or the config: attach the log ([§12](#bug-report)).
+
+<a id="live-view"></a>
 ### 5.2 Live view: frozen, slow, or stops
 
 | Symptom | Cause / fix |
 |---|---|
-| "**Live view stopped after 10 minutes.** Tap Start live view to continue." | Deliberate. The page stops the stream after 10 minutes so a forgotten phone doesn't keep the camera busy and the Pi warm. The server also cuts any stream after 15 minutes. Tap the button again. |
+| "**Live view stopped after 10 minutes.** Tap Start live view to continue." | Deliberate: a forgotten phone shouldn't keep the camera busy and the Pi warm. The server also cuts any stream after 15 minutes. Tap the button again. |
 | Stops when you switch tabs or lock the phone | Deliberate. It resumes when you come back to the Live tab. |
-| "Live stream unavailable in this browser — showing refreshed snapshots instead." | The browser (often the captive-portal sheet or an in-app browser) can't show the MJPEG stream, so the page polls single full-sensor snapshots. These are slower (each one waits for settling frames on the camera). Open the page in a normal browser (3.4). |
-| Very low frame rate or long lag | 2.4 GHz link at range, BLE connected at the same time (4.6), the phone far away, or a capture in progress. Live view pauses briefly while a 12 MP frame is captured. If the log says `live encoder mjpeg failed to start: ...` and then `live view started (jpeg encoder ...)`, the hardware MJPEG encoder couldn't start and the much slower software JPEG encoder is in use. A service restart or reboot usually restores the hardware encoder. |
-| Image freezes on one frame | When no new frame arrives for 2 s, the server repeats the last one to keep the connection alive. A frozen picture therefore means the camera stopped delivering frames. Check `journalctl -u trellis-cam` for camera errors. If needed, `sudo systemctl restart trellis-cam`. |
-| Live view and photo framing differ slightly | Live view is a 1280×720 scaled stream of the same 16:9 field of view. It should match. If it doesn't, report it. |
+| "Live stream unavailable in this browser — showing refreshed snapshots instead." | The browser (often the iOS captive sheet or an in-app browser) can't show the MJPEG stream, so the page polls single snapshots. Open the page in a normal browser ([§3.4](#ios-captive-sheet)). |
+| Very low frame rate or long lag | 2.4 GHz link at range, Bluetooth connected at the same time ([§4.6](#ble-wifi-coexistence)), a capture in progress (live view pauses briefly while a full frame is captured, longer with averaging), or CPU load: on the **Pi 5** the stream is always encoded in software (log: `live view started (jpeg encoder on lores …)`). *Zero 2 W:* `live encoder mjpeg failed to start: …` followed by the jpeg encoder means the hardware encoder failed; a restart usually fixes it. |
+| `could not start live view encoder: …` | Both encoders failed. `sudo systemctl restart trellis-cam`; if it repeats, [§2.2](#camera-config-memory). |
+| Image freezes on one frame | When no new frame arrives for 2 s, the server repeats the last one. A frozen picture means the camera stopped delivering frames. Check `journalctl -u trellis-cam`, then `sudo systemctl restart trellis-cam`. |
+| Live view and photo framing differ slightly | Live view is a scaled stream of the same field of view, at the photo's aspect ratio (16:9 on the CM3, 4:3 on the HQ Camera). If it doesn't match, report it. |
 
 Live view doesn't stop scheduled captures. They still run while you watch.
 
-### 5.3 Preview errors
+<a id="preview-errors"></a><a id="53-preview-errors"></a>
+### 5.3 Preview, exposure-check and focus-check errors
 
-`Preview failed: <message>` (HTTP 503) comes from `/api/preview.jpg` (the snapshot fallback). `camera not configured` means the camera failed to start (2.1, 2.2). Other messages come from Picamera2. Check the log.
+*Renamed from "Preview errors".*
 
+| Message | Where | Cause / fix |
+|---|---|---|
+| `Preview failed: <message>` (HTTP 503) | Snapshot fallback of the live view (`/api/preview.jpg`) | `camera not configured` means the camera failed to start ([§2.1](#camera-not-detected), [§2.2](#camera-config-memory)). Other messages come from Picamera2: check the log. |
+| `Exposure check failed: <message>` | **Check exposure** | Same causes as above. |
+| `Focus crop failed: <message>` | **Focus check** (Live tab) and the wizard's focus step | Same causes. The crop is a 1:1 centre crop of a full-resolution frame, so it is slower than live view; wait for it. |
+| `Highlights clipped (N% of pixels) - lower the exposure` / `Shadows clipped (N% of pixels black) - raise the exposure or add light` | Exposure check result | Not an error: more than 1% of pixels white, or more than 5% black. Adjust exposure or light ([§2.5](#noisy-dark)). |
+
+The exposure check in Settings checks the **saved** settings: save first.
+
+<a id="settings-rejected"></a>
 ### 5.4 Settings rejected
 
-The settings page shows **"Not saved: <message>"**. The messages come from the service's validation. Common ones:
+The settings page shows **"Not saved: <message>"**. The messages come from the service's validation and are the same ones the log shows at start-up ([§5.1](#cannot-reach-service)). Common ones:
 
 | Message | Fix |
 |---|---|
 | `Please fill in: <field>` | A number field is empty (checked in the browser). |
-| `camera_id must be 1-64 characters of letters, digits, '.', '_' or '-' (it is used in file names); got '...'` | No spaces or other special characters, and it can't start with `.`, `_` or `-`. |
+| `camera_id must be 1-64 characters of letters, digits, '.', '_' or '-' (it is used in file names); got '...'` | No spaces or other special characters; it can't start with `.`, `_` or `-`. Keep it ≤ 17 characters so it fits the label ([§17.1](#setup-wizard)). |
 | `schedule.interval_seconds must be >= 10, got 5` | Minimum interval is 10 s. |
 | `schedule.active_hours: invalid time '...', expected HH:MM` | Use 24-hour `HH:MM`. |
 | `camera.jpeg_quality must be <= 100, got ...` | Range 1–100. |
-| `camera.exposure.analogue_gain must be >= 1.0, got ...` | Range 1.0–64 (the IMX708 sensor itself tops out around 16; higher values are digital gain). |
+| `camera.exposure.analogue_gain must be >= 1.0, got ...` | Range 1.0–64 (the IMX708 sensor itself tops out around 16). |
 | `camera.white_balance.colour_gains must be > 0` | Both gains must be positive. |
 | `camera.focus.lens_position must be <= 32.0, got ...` | Dioptres, 0 = infinity. Realistic values are 0–10. |
-| `unknown setting '...'` | Only happens with hand-written API calls or a stale page. Reload the page. |
-| `camera rejected the new settings: ...` | The camera couldn't apply them (often CMA memory after a resolution or flip change, see 2.2). The old settings are restored. |
-| `Calibration failed: calibration returned no usable values` | The camera returned no exposure, WB or focus data. Check the log. Try again after the camera has been running for a few seconds. |
+| `camera.averaging.frames must be <= 16, got 20 (number of frames to average: 1 = off, up to 16; 4-8 recommended)` | Use 1–16 ([§15](#raw-averaging)). |
+| `camera.raw.enabled: RAW (DNG) capture needs a board with at least 1 GB RAM (this one has N MB); …` | Only on a board with less than about 700 MB (Zero 2 W). Turn RAW off. |
+| `camera.raw.every_n must be >= 1, got 0` | 1 = a DNG with every photo. |
+| `storage.usb.label must be 1-11 letters, digits, '_' or '-' (exFAT volume label); got '...'` | Use `TRELLIS` unless you changed the label everywhere ([§14.3](#usb-wrong-fs)). |
+| `storage.usb.fallback must be one of sd, skip; got '...'` | `sd` (default) or `skip`. |
+| `unknown setting '...'` | A hand-written API call, a stale page, or an auto-adjust key that doesn't exist (`unknown setting 'camera.auto_adjust.…'`). Reload the page. |
+| `camera rejected the new settings: ...` | The camera couldn't apply them (often memory after a resolution, flip or RAW change, [§2.2](#camera-config-memory)). The old settings are restored. |
 
-Settings saved from the UI are written to `~/trellis/config.yaml`. Comments you added to that file by hand are **lost** when the UI saves it, because the file is rewritten.
+Settings saved from the UI are written to `~/trellis/config.yaml`. Comments you added to that file by hand are **lost** when the UI saves it. Every change is logged as a `config_change` row in `events.csv` ([§19.2](#events-csv)).
 
+<a id="zip-download"></a>
 ### 5.5 ZIP download problems
 
-The **ZIP** button streams the day's photos and sidecars as an uncompressed (stored) ZIP named `<camera_id>_<YYYY-MM-DD>.zip`. It's built on the fly, so:
-- **There's no total size or progress percentage** in the browser. A full day can be several hundred MB and take minutes over the hotspot.
-- **If the download is interrupted** (phone sleeps, you walk out of range), the file is truncated and won't open ("invalid" / "unexpected end of archive"). Download it again and keep the phone awake and close to the camera. For many days of data, use `scp` or the SD card instead (section 8).
-- **It doesn't work inside the iOS captive-portal sheet.** Use Safari (3.4).
-- **macOS Archive Utility** (double-clicking the ZIP) sometimes fails on streamed ZIP files like these, especially large ones that use ZIP64 extensions (unverified: depends on macOS version and archive size). If it reports an error, extract in Terminal with `unzip <file>.zip` or use a third-party extractor. Windows Explorer and 7-Zip handle these files.
-- The ZIP contains the `.jpg` and `.json` files of that day only. `captures.csv` is a separate download on the Status tab. `skipped.csv` and the thumbnails aren't included.
+The **ZIP** button on a day in the **Gallery** streams that day's photos and sidecars as an uncompressed ZIP named `<camera_id>_<YYYY-MM-DD>.zip`, with the logs (`captures.csv`, `skipped.csv`, `events.csv`) under `_meta/`. With RAW on, **ZIP + RAW** includes the DNGs. It's built on the fly, so:
+- **There's no total size or progress percentage.** A full day can be several hundred MB (several GB with DNGs) and take minutes over the hotspot.
+- **If the download is interrupted** (phone sleeps, you walk out of range), the file is truncated and won't open. Download it again and keep the phone awake and close. For many days of data, use the USB stick ([§14](#usb-stick)) or `scp` ([§8.1](#sd-card-windows)).
+- **It doesn't work inside the iOS captive sheet.** Use Safari ([§3.4](#ios-captive-sheet)).
+- **macOS Archive Utility** sometimes fails on large streamed ZIPs (unverified). Use `unzip <file>.zip` in Terminal. Windows Explorer and 7-Zip handle them.
+- The ZIP serves the day from the **active medium**. Photos that are still on the other medium (for example on the SD card during a fallback) are not in it: move them first ([§14.6](#usb-photos-on-sd)).
+
+<a id="calibrate-lock"></a>
+### 5.6 Calibrate & lock and Set colour & lock problems
+
+*New section. TEST_PLAN CAM-07 should point here (it currently says §5.2).*
+
+**Calibrate & lock** (Status → *Actions*) lets the camera auto-adjust once, then copies the measured exposure, white balance and focus into manual settings. **Lock only** re-measures one of them. **Set colour & lock** (Status → *Automatic adjustment*, Settings, and the setup wizard's colour step) measures colour and brightness and locks them, using a grey or white card if one is in view.
+
+| Message | Cause / fix |
+|---|---|
+| `Locked, but the camera was still adjusting after N s (flickering or changing light?). Check the light is steady and calibrate again.` | The automatic exposure or white balance didn't settle within 5 s. The values are locked anyway. Wait for the lights to warm up, stop flicker ([§2.5](#noisy-dark)), keep people and shadows out of the frame, and repeat. |
+| `Locked, but the camera was still adjusting (flickering or changing light?). Try again with steady light.` | The same for **Set colour & lock**. |
+| `No grey/white card was recognised in the frame: the camera's own white balance was locked instead. Hold the card flat, filling the middle of the picture, and try again - or keep this result.` | You ticked "a grey or white card is under the camera" but none was found. Hold it flat, at plant height, in the middle of the picture, without glare. |
+| `Calibration failed: calibration returned no usable values` | The camera returned no exposure, white balance or focus data. Check the log; try again after the camera has been running for a few seconds. |
+| `Setting colour failed: white balance calibration returned no colour gains` | The same for **Set colour & lock**. |
+| `Calibration failed: <message>` (other) | Usually a camera error: [§2.1](#camera-not-detected), [§2.2](#camera-config-memory). |
+
+Each successful run writes a row to `events.csv` (`calibrate` or `set_colour_lock`), with the locked values and whether they settled. **A recalibration is a discontinuity in the data:** note it, and see [§17.4](#profile-invalidated) for its effect on a measurement calibration.
+
+<a id="settings-import"></a>
+### 5.7 Copying settings to another camera (export / import)
+
+- **Export settings** (Settings tab) downloads the camera and schedule settings as YAML (or JSON).
+- **Import** applies only the camera and schedule sections. The camera ID, storage and network settings are **not** changed.
+- Errors: `Settings file too large`, `Empty settings file`, `Cannot read settings file: …`, `settings file must contain a mapping (JSON object / YAML document)`, `no 'camera' or 'schedule' section found in the settings file`, plus any validation message from [§5.4](#settings-rejected).
+- The import is logged as `config_import` in `events.csv`. White balance and exposure values are camera-specific: run **Set colour & lock** on the new camera afterwards.
 
 ---
 
+<a id="capture-schedule"></a>
 ## 6. Capture and schedule
 
+<a id="no-photos"></a>
 ### 6.1 No photos are being taken
 
 Open the **Status** tab and check these in order:
 
 | Status line | What to look for |
 |---|---|
-| **Schedule** | `PAUSED` → press **Resume schedule** (the button says "Pause schedule" when it's running). In config: `schedule.enabled: true`. |
-| **Active hours** | `06:00–22:00 (outside window)` → no captures until the window opens. Active hours use the **Pi's local time zone** (7.4). `start == end` means "always". |
-| **Next capture** | Should be at most one interval away. If it is much further away than one interval, see 6.3. |
-| **Skipped (dark)** | A rising count means frames were taken but **discarded as dark** (6.2). |
-| **Disk free** | Captures stop below `storage.min_free_mb` (default 500 MB) (6.4). |
-| **Error** | The last capture error (5.1). |
+| **Schedule** | `PAUSED` → press **Resume schedule** (the button says "Pause schedule" when it's running). The setup wizard may have paused it ([§17.1](#setup-wizard)). In config: `schedule.enabled: true`. |
+| **Active hours** | `06:00–22:00 (outside window)` → no captures until the window opens. Active hours use the **Pi's local time zone** ([§7.4](#timezone)). |
+| **Next capture** | At most one interval away. Much further: [§6.3](#clock-jump-slots). |
+| **Skipped (dark)** | A rising count means frames were **discarded as dark** ([§6.2](#dark-skip)). |
+| **Saving to** | `nowhere (skipping)` means the USB stick is missing and the fallback is `skip` ([§14.6](#usb-photos-on-sd)). |
+| **Disk free** | Captures stop below `storage.min_free_mb` (default 500 MB) on the active medium ([§6.4](#low-disk)). |
+| **Error** | The last capture error ([§5.1](#cannot-reach-service)). |
 
-Also check the log: `journalctl -u trellis-cam -n 100 --no-pager | grep -E "captured|skipped|failed|skipping"`.
+Also check the log: `journalctl -u trellis-cam -n 100 --no-pager | grep -E "captured|skipped|failed|skipping|slot"`.
 
-Scheduled times are aligned to the clock: with a 600 s interval, photos are taken at hh:00, hh:10, hh:20 and so on. Alignment counts from the Unix epoch in UTC, so intervals that don't divide evenly into an hour or a day (for example 7 minutes) give irregular-looking clock times. That's expected.
+Scheduled times are aligned to the clock: with a 600 s interval, photos are taken at hh:00, hh:10, hh:20 and so on. Alignment counts from the Unix epoch in UTC, so intervals that don't divide an hour evenly give irregular-looking clock times. That's expected.
 
+<a id="dark-skip"></a>
 ### 6.2 Dark-frame skipping too aggressive (or not aggressive enough)
 
-**How it works:** for every **scheduled** shot (never for **Capture now**), the camera takes the photo, then measures its mean brightness (0–255) and reads the camera's lux estimate. The frame is **thrown away** if brightness < `min_brightness` (default 10) **or** lux < `min_lux` (default 5). The skip is logged in `trellis-data/skipped.csv` (columns `timestamp_utc, timestamp_local, reason, brightness, lux, exposure_time_us, analogue_gain`) and in the journal as `skipped dark frame (lux 3.20 < 5)`.
+**How it works:** for every **scheduled** shot (never for **Capture now**), the camera looks at the **first** frame before anything is written. The slot is **skipped** if the mean brightness (0–255) is below `min_brightness` (default 10) **or** the camera's lux estimate is below `min_lux` (default 5). With averaging, the final averaged image is checked again (the lights may go off mid-capture). Nothing is stored; the skip goes to `skipped.csv` ([§19.3](#skipped-csv)) and the journal as `skipped dark frame (lux 3.20 < 5)`.
 
-**Symptom:** frames missing while the lights were on; gaps in the timeline; the **Skipped (dark)** counter rising during the day.
+**Symptom:** frames missing while the lights were on; gaps in the timeline; **Skipped (dark)** rising during the day; the wizard's test photo shows `The test photo would count as DARK and be skipped: check the lights / thresholds`.
 
-**How to check:**
-- Status tab → **Light (last frame)**: for example `brightness 42.5, 3.1 lux`. Compare it with the thresholds. The Settings page shows the same hint under the dark-skip fields: "*A photo counts as dark if it is below EITHER threshold.*"
-- `tail ~/trellis-data/skipped.csv` and look at the `reason` column: was it brightness or lux?
-- Take a **Capture now** with the lights on and with them off, and compare the brightness and lux values for each.
+**Checks:**
+- Status → **Light (last frame)**: for example `brightness 42.5, 3.1 lux`. Compare with the thresholds.
+- `tail ~/trellis-data/skipped.csv` (or on the stick): was the `reason` brightness or lux?
+- **Capture now** with the lights on and off; compare the values.
 
-**Fix (Settings → "Skip scheduled photos when it's dark"):**
-- Dim scene where the **lux** test fires while the lights are on: set **Min. light (lux)** to `0` (disables the lux test) and rely on brightness. The lux figure is the camera's estimate and isn't calibrated against a real lux meter.
-- A deliberately dark scene (black background, locked low exposure): lower **Min. brightness**.
-- Night frames still being kept: raise the thresholds slightly. Under **auto** exposure the camera brightens a dark scene, so the **lux** test is the one that catches darkness there.
-- Don't want any skipping: untick the checkbox. You can still drop dark frames later on the desktop with `--min-brightness`.
+**Fix:**
+- Easiest: the setup wizard's **Lights & dark-skip** step measures lights ON and OFF and sets thresholds between them ([§17.1](#setup-wizard)).
+- By hand (Settings → *Skip scheduled photos when it's dark (lights off)*): a dim scene where **lux** fires with the lights on → set **Min. light (lux)** to `0` and rely on brightness. The lux figure is the camera's estimate, not a calibrated meter.
+- A deliberately dark scene: lower **Min. brightness**.
+- Night frames still kept: raise the thresholds slightly. Under **auto** exposure the camera brightens a dark scene, so the lux test is the one that catches darkness there.
+- No skipping at all: untick the checkbox. You can still drop dark frames later with `--min-brightness`.
 
-The **Skipped (dark)** counter shown in the UI resets when the service restarts. `skipped.csv` is the permanent record.
+The dark-skip thresholds also drive the **lights-on detection** of auto-adjust's daily mode ([§16.2](#aa-daily)). The **Skipped (dark)** counter resets when the service restarts; `skipped.csv` is the permanent record.
 
+<a id="clock-jump-slots"></a>
 ### 6.3 Missed slots after a clock jump
 
 **Symptom:** the log shows `skipping slot 2026-05-01T07:10:00Z: 312 s late (clock jump?)`.
 
-**Cause:** the system clock jumped **forward** while the scheduler was waiting. This is typical when the phone sets the clock (7.2) or NTP syncs after boot. A slot that is more than 60 s late is skipped rather than taken at the wrong moment. Normal capturing resumes at the next slot. This is expected and harmless.
+**Cause:** the system clock jumped **forward** while the scheduler was waiting, typically when the phone sets the clock ([§7.2](#phone-time-sync)) or NTP syncs after boot. A slot more than 60 s late is skipped rather than taken at the wrong moment. Capturing resumes at the next slot. Expected and harmless; it is not written to `skipped.csv`.
 
-**The opposite case: the clock jumps *backwards*** (the Pi was ahead and gets corrected). The scheduler notices this (log: `clock moved backwards by N s; rescheduling` or `clock moved backwards while waiting; rescheduling`) and plans the next slot from the new time, so capturing carries on without a restart. Photos taken in the repeated period can collide with existing names (6.5).
+**The clock jumps backwards** (the Pi was ahead and gets corrected): the log shows `clock moved backwards by N s; rescheduling` or `clock moved backwards while waiting; rescheduling`, and the scheduler plans the next slot from the new time. Photos taken in the repeated period can collide with existing names ([§6.5](#duplicate-suffix)). See also [§20.2](#integrity-clock).
 
+<a id="low-disk"></a>
 ### 6.4 Low disk space
 
-- At under 1 GB free, the UI shows a yellow warning: **"Low disk space: N MB free on the SD card."** Captures continue.
-- Below `storage.min_free_mb` (default 500 MB), every capture is refused with **"Low disk space: N MB free (minimum 500 MB) - capture skipped"** (UI error banner and journal). **Nothing is deleted automatically.**
-- Fix: copy the data off (section 8), then delete old day folders on the Pi, for example `rm -r ~/trellis-data/2026-05-0[1-9] ~/trellis-data/.thumbs/2026-05-0[1-9]` after you've **checked the copy**. Longer term: a larger card, a longer interval, active hours, or a lower JPEG quality. See the storage table in `hardware/BOM.md`.
+These limits apply to the **active medium** (the USB stick when it is in use, otherwise the SD card):
 
+- At under 1 GB free, the UI shows **"Low disk space: N MB free on the SD card."** (or "…on the USB stick."). Captures continue.
+- With RAW on, DNGs stop first: **"RAW (DNG) paused: N MB free on the SD card (DNGs need more than M MB); JPEGs continue down to K MB"** ([§15.1](#raw-not-written)).
+- Below `storage.min_free_mb` (default 500 MB) every capture is refused with **"Low disk space on SD card: N MB free (minimum 500 MB) - capture skipped"** (or `on USB stick TRELLIS`). **Nothing is deleted automatically.**
+- While the camera **falls back** from a missing stick to the SD card, it keeps `storage.usb.sd_reserve_mb` (default 2048 MB) **more** free on the SD card, because the OS runs from it. So SD-card captures stop at 2.5 GB free in that case.
+
+**Fix:** copy the data off ([§8.1](#sd-card-windows), [§14](#usb-stick)), check the copy ([§20.3](#integrity-verify)), then delete old day folders, for example `rm -r ~/trellis-data/2026-05-0[1-9] ~/trellis-data/.thumbs/2026-05-0[1-9]`. Longer term: a USB stick, a larger card, a longer interval, active hours, a lower JPEG quality, or RAW less often. `diagnose.sh` estimates the days left (`Disk days left (RAW on)`, `Stick free space`).
+
+<a id="duplicate-suffix"></a>
 ### 6.5 What `_2` at the end of a filename means
 
-Files are named `<camera_id>_YYYYMMDDTHHMMSSZ.jpg` (UTC time). Because the service never takes two frames in the same second, a name only exists already if the **clock went backwards**, for example after a power cut without an RTC (the clock restarts from the last saved time, see 7.1). The new photo is then saved as `..._2.jpg` (`_3`, ...) instead of overwriting, and the log shows `file <name> exists; using suffix _2`.
+Files are named `<camera_id>_YYYYMMDDTHHMMSSZ.jpg` (UTC). Because the service never takes two frames in the same second, a name only exists already if the **clock went backwards**, for example after a power cut without the RTC battery ([§7.1](#wrong-time-power-cut)). The new photo is saved as `…_2.jpg` (`_3`, …) instead of overwriting, and the log shows `file <name> exists; using suffix _2`. `diagnose.sh` reports `[WARN] Duplicate timestamps`.
 
-`_2` files therefore mark a period when the **timestamps are wrong**. Note the period in your lab notebook. The renderer sorts by the sidecar timestamp, so such frames can end up in the wrong position in a video.
+`_2` files mark a period when the **timestamps are wrong**. Note it in your lab notebook and see [§20.2](#integrity-clock).
 
+<a id="storage-layout"></a>
 ### 6.6 Where things are stored
 
 ```
-trellis-data/
+trellis-data/                                   # SD card: ~/trellis-data
+                                                # USB stick: /media/trellis-usb/trellis-data/<camera_id>/
   2026-05-01/                                   # folder = Pi's LOCAL date
     trellis-01_20260501T070000Z.jpg             # name = UTC time
-    trellis-01_20260501T070000Z.json            # sidecar: timestamps, ntp_synced, settings, camera metadata
+    trellis-01_20260501T070000Z.json            # sidecar (section 19.5)
+    trellis-01_20260501T070000Z.dng             # RAW, if on (section 15)
   .thumbs/2026-05-01/...                        # web-UI thumbnails
-  captures.csv                                  # one row per kept photo
-  skipped.csv                                   # one row per dark-skipped slot
+  captures.csv                                  # one row per kept photo ON THIS MEDIUM
+  skipped.csv                                   # one row per skipped slot (dark / no_storage)
+  events.csv                                    # calibrations, settings changes, USB events ...
+  setup_report.json                             # last setup-wizard report
+  _calibration/<session>/...                    # calibration-wizard shots (not in the gallery)
+  _analysis/segment/...                         # desktop segmentation results (after copying)
 ```
 
 Because the folder uses the local date and the name uses UTC, a photo taken at 00:30 local time in UTC+2 sits in the `05-01` folder but has `20260430T223000Z` in its name. That's expected.
 
+Each medium keeps **its own** CSVs next to its photos. **Move photos from SD to USB** moves the photos and their CSV rows to the stick ([§14.7](#usb-migration)).
+
 ---
 
+<a id="time"></a>
 ## 7. Time and timestamps
 
-### 7.1 Wrong dates or times after a power cut (no RTC)
+<a id="wrong-time-power-cut"></a><a id="71-wrong-dates-or-times-after-a-power-cut-no-rtc"></a>
+### 7.1 Wrong dates or times after a power cut
 
-**Cause:** the Pi Zero 2 W has no clock battery. In hotspot mode it also has no internet for NTP. After a power cut it restarts from the time `fake-hwclock` last saved (roughly hourly and at a clean shutdown). The clock is then **behind** by about the length of the outage, until someone opens the web UI from a phone or the Pi gets NTP.
+**Cause:** in hotspot mode the Pi has no internet for NTP. The Pi 5 has a built-in real-time clock, but **without the RTC battery** it loses the time when power is cut, and restarts from the time `fake-hwclock` last saved (roughly hourly and at a clean shutdown). The clock is then **behind** by about the length of the outage until someone opens the web UI from a phone.
 
-**How to check:**
-- Status tab → **Pi clock**: `... (not NTP synced)` with a time that doesn't match your phone.
-- On the Pi: `timedatectl`, `date`.
-- Afterwards: sidecars have `"ntp_synced": false`. In hotspot mode that's **always** the case, so on its own it doesn't prove the time was wrong. Look for jumps in `captures.csv` timestamps, and for `_2` filenames (6.5).
+**Checks:**
+- Status → **Pi clock**: `… (not NTP synced)` with a time that doesn't match your phone. **Real-time clock** shows whether an RTC is present.
+- On the Pi: `timedatectl`, `date`, `sudo hwclock -r`.
+- Afterwards: sidecars have `"ntp_synced": false`. In hotspot mode that's **always** the case, so on its own it doesn't prove the time was wrong. Look for jumps in `captures.csv` and for `_2` filenames ([§6.5](#duplicate-suffix)), and `clock_set` rows in `events.csv`.
 
-**Fix:** open the web UI from a phone whose own clock is correct. It sets the Pi clock automatically (7.2). For unattended experiments, fit the **DS3231 RTC** (7.3). Frames taken while the clock was wrong **keep** their wrong timestamps. Write down the affected period.
+**Fix:** open the web UI (or the setup wizard's first step) from a phone whose clock is correct. It sets the Pi clock ([§7.2](#phone-time-sync)). For unattended experiments, fit the **RTC battery** ([§7.3](#rtc)). Frames taken while the clock was wrong **keep** their wrong timestamps: see [§20.2](#integrity-clock).
 
+<a id="phone-time-sync"></a>
 ### 7.2 Phone time sync didn't apply
 
-Each time the page loads, it compares the Pi's clock with the phone's clock once. It only tries to set the Pi's clock if the Pi is **not NTP-synced** and differs by **more than 5 s**. Possible notices:
+When the page loads (and every 5 minutes while it stays open), it compares the Pi's clock with the phone's. It only sets the Pi's clock if the Pi is **not NTP-synced** and differs by **more than 5 s**. Possible notices:
 
 | Notice | Meaning |
 |---|---|
-| "The Pi clock was off by N s and has been set from this phone's clock. Check your phone shows the correct time." | Worked. |
+| "The Pi clock was off by N s and has been set from this phone's clock. Check your phone shows the correct time." | Worked. `events.csv` gets a `clock_set` row. |
 | "The Pi clock is not NTP-synced, but it agrees with this phone (within 5 s)." | Nothing to do. |
-| "Pi clock is not NTP-synced and differs from this phone by N s. Clock is NTP-synchronised; not changed." | NTP synced between the status check and the request. The NTP time is used. |
-| "... Clock setting skipped (mock camera or non-Linux host)." | You're running the service in `--mock` mode or not on a Pi. |
-| "Pi clock is off by N s and could not be corrected: Phone clock looks wrong; refusing to set.. Photo timestamps will be wrong." | The phone's clock is before 2024-01-01. Fix the phone's date. |
-| "... could not be corrected: Could not set clock: sudo: a password is required ..." | The sudoers rule is missing. `install.sh` printed `warning: sudoers rule failed validation; clock setting from the UI will not work`, or the service runs as a different user than the rule allows. Re-run `sudo bash device/install.sh`, then check `sudo cat /etc/sudoers.d/trellis-cam`. |
-| "... could not be corrected: Could not set clock: clock is NTP-synchronised; not changing it" | The helper refuses to override NTP. That's correct behaviour. |
-| "... could not be corrected: Could not set clock: implausible epoch" / "epoch must be an integer" | The helper's input check. Shouldn't happen from the UI. Report it. |
+| "Pi clock is not NTP-synced and differs from this phone by N s. Clock is NTP-synchronised; not changed." | NTP synced in between. The NTP time is used. |
+| "… Clock setting skipped (mock camera or non-Linux host)." | You're running the service in `--mock` mode or not on a Pi. |
+| "Pi clock is off by N s and could not be corrected: Phone clock looks wrong; refusing to set. Photo timestamps will be wrong." | The phone's clock is before 2024-01-01. Fix the phone's date. |
+| "… could not be corrected: Could not set clock: sudo: a password is required …" | The sudoers rule is missing (`install.sh` printed `warning: sudoers rule failed validation; clock setting from the UI will not work`; `diagnose.sh`: `sudoers rule` / `Clock helper`). Re-run `sudo bash device/install.sh`, then `sudo visudo -cf /etc/sudoers.d/trellis-cam`. |
+| "… could not be corrected: Could not set clock: clock is NTP-synchronised; not changing it" | The helper refuses to override NTP. Correct behaviour. |
+| "… could not be corrected: Could not set clock: implausible epoch" / "epoch must be an integer" | The helper's input check. Shouldn't happen from the UI. Report it. |
 
-The check only runs **once per page load**. Reload the page to retry. Don't add `NoNewPrivileges=` to `trellis-cam.service`: that would block the `sudo` call.
+In the setup wizard the same check is the **Welcome & clock** step: `Camera clock differs from this phone by N s and could not be set: <msg>`, with a **Set camera clock from this phone** button. Don't add `NoNewPrivileges=` to `trellis-cam.service`: that blocks the `sudo` call.
 
-**Set the clock by hand from a Windows PC** joined to the hotspot (PowerShell; the `$(...)` part runs on the PC and inserts the PC's current time):
+**Set the clock by hand from a Windows PC** joined to the hotspot (PowerShell; the `$(...)` part runs on the PC):
 ```powershell
 ssh <user>@10.42.0.1 "sudo /usr/local/sbin/trellis-set-clock $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
 ```
 
-### 7.3 RTC (DS3231) not detected or not used
+<a id="rtc"></a><a id="73-rtc-ds3231-not-detected-or-not-used"></a>
+### 7.3 RTC battery (Pi 5) or DS3231 (Zero 2 W) not keeping time
 
-**Setup:** `sudo bash device/install.sh --rtc` adds `dtparam=i2c_arm=on` and `dtoverlay=i2c-rtc,ds3231` to `/boot/firmware/config.txt` and installs `hwclock`. **A reboot is needed.** Wiring: 3.3 V (pin 1), SDA (pin 3), SCL (pin 5), GND (pin 6), see BUILD.md 3.6.
+*Renamed from "RTC (DS3231) not detected or not used". The DS3231 part is now [7.3.2](#rtc-ds3231).*
 
-**How to check:**
+<a id="rtc-pi5"></a>
+#### 7.3.1 Pi 5: built-in RTC with the official battery
+
+**Setup:** plug the official **rechargeable** RTC battery (ML-2020) into **J5 "BAT"** and run `sudo bash device/install.sh --rtc`. On a Pi 5 this adds `dtparam=rtc_bbat_vchg=3000000` to `/boot/firmware/config.txt` (trickle charging, off by default) and installs `hwclock`. **A reboot is needed.** Never use `--rtc` with a non-rechargeable cell such as a CR2032.
+
+**Symptom:** the time is still wrong after a power cut, although the battery is fitted.
+
+**Likely causes (most likely first):** the RTC was never set after the battery was fitted; charging not enabled, so the cell ran flat; the battery lead isn't plugged into J5; the cell is a fresh, uncharged one (it needs some hours on power).
+
+**Checks:**
+```bash
+cat /sys/devices/platform/soc/soc:rpi_rtc/rtc/rtc0/charging_voltage   # expect 3000000
+grep rtc_bbat_vchg /boot/firmware/config.txt
+sudo hwclock -r
+timedatectl                                                           # "RTC time"
+```
+`diagnose.sh` reports `RTC` and `fake-hwclock`.
+
+**Fix:** set the correct time once (phone sync or NTP), then `sudo hwclock -w`. Afterwards every phone sync writes the RTC too. If `charging_voltage` is `0`, re-run `install.sh --rtc` and reboot. Test it: power off for a few minutes, boot without network, compare `date` with your phone (TEST_PLAN PWR-02).
+
+<a id="rtc-ds3231"></a>
+#### 7.3.2 Zero 2 W: DS3231 add-on
+
+**Setup:** `sudo bash device/install.sh --rtc` adds `dtparam=i2c_arm=on` and `dtoverlay=i2c-rtc,ds3231` to `/boot/firmware/config.txt` and installs `hwclock`. **Reboot.** Wiring: 3.3 V (pin 1), SDA (pin 3), SCL (pin 5), GND (pin 6).
+
 ```bash
 ls /dev/rtc*                               # expect /dev/rtc0
-dmesg | grep -i rtc                        # expect "rtc-ds1307 1-0068: registered as rtc0" (DS3231 uses the ds1307 driver)
-sudo hwclock -r                            # read the RTC
-timedatectl                                # shows "RTC time"
-sudo apt install -y i2c-tools && sudo i2cdetect -y 1   # 68 = chip found, UU = chip found and claimed by the driver
+dmesg | grep -i rtc                        # expect "rtc-ds1307 1-0068: registered as rtc0"
+sudo apt install -y i2c-tools && sudo i2cdetect -y 1   # 68 = chip found, UU = claimed by the driver
 ```
 
 | Finding | Fix |
 |---|---|
-| No `/dev/rtc0`, nothing at 0x68 | Wiring (SDA and SCL swapped, loose header contact), or the module is unpowered. Power off and check. Use 3.3 V, not 5 V. |
-| `0x68` shown but not `UU`, no `/dev/rtc0` | Overlay not loaded. Check that both lines are in `/boot/firmware/config.txt` and that you rebooted. |
-| `hwclock -r` gives an error or a date in 2000 | RTC never set, or the coin cell is flat or missing. Set the time (phone sync or NTP), then `sudo hwclock -w`. |
-| RTC correct, but the system time after a power cut is still wrong | With the overlay loaded, the kernel RTC driver sets the system clock from the DS3231 at boot. `install.sh --rtc` leaves `fake-hwclock` installed as a fallback; it normally only moves the clock forward to its last saved time, so it shouldn't override a correct RTC **(unverified on this hardware)**. Test it: power off without network for a few minutes, boot, compare `date` with `sudo hwclock -r`. If they differ, `sudo hwclock -s` copies RTC → system; if it keeps happening, `sudo apt purge fake-hwclock` and test again. |
+| No `/dev/rtc0`, nothing at 0x68 | Wiring (SDA and SCL swapped, loose header), or the module is unpowered. Use 3.3 V. |
+| `0x68` but not `UU`, no `/dev/rtc0` | Overlay not loaded. Check both lines and reboot. (`diagnose.sh`: `… is configured but /dev/rtc0 is missing`.) |
+| `hwclock -r` gives an error or a date in 2000 | RTC never set, or the coin cell is flat. Set the time, then `sudo hwclock -w`. |
 
-The phone sync writes the corrected time to the RTC too (`hwclock -w`), so the RTC stays right. An RTC-backed clock still counts as **not NTP-synced**, so the web UI keeps checking it against the phone. That's harmless: within 5 s it does nothing.
+An RTC-backed clock still counts as **not NTP-synced**, so the web UI keeps checking it against the phone. That's harmless: within 5 s it does nothing.
 
+<a id="timezone"></a>
 ### 7.4 Times are off by whole hours
 
-**Cause:** the Pi's **time zone** is wrong (often UTC because it wasn't set in Imager). Filenames are always UTC, so they're fine. But active hours, day-folder names, `timestamp_local` in sidecars and the renderer's `--hours` all use the Pi's local time.
+**Cause:** the Pi's **time zone** is wrong (often UTC because it wasn't set in Imager). File names are always UTC, so they're fine. But active hours, day-folder names, `timestamp_local` and the desktop tools' `--hours` use the Pi's local time. The setup wizard warns `The camera and this phone are in different time zones (UTC+1 vs UTC+2). Folder dates use the camera's zone.`
 
-**Fix:** `sudo timedatectl set-timezone Europe/Amsterdam` (your zone; list them with `timedatectl list-timezones`), then `sudo systemctl restart trellis-cam` so the service picks it up. Frames taken before the change keep their old local times.
+**Fix:** `sudo timedatectl set-timezone Europe/Amsterdam` (your zone; list them with `timedatectl list-timezones`), then `sudo systemctl restart trellis-cam`. Frames taken before the change keep their old local times.
 
 ---
 
-## 8. Storage and copying photos
+<a id="sd-storage"></a><a id="8-storage-and-copying-photos"></a>
+## 8. Storage and copying photos (SD card)
 
+For the USB stick, see [§14](#usb-stick). With a stick you rarely need to touch the SD card.
+
+<a id="sd-card-windows"></a>
 ### 8.1 Windows can't read the SD card
 
 **Symptom:** Windows only shows a small `bootfs` drive, or offers to **format** the card. **Click Cancel. Never format it.**
 
-**Cause:** the photos are on the Linux **ext4** partition, which Windows can't read natively.
+**Cause:** the photos are on the Linux **ext4** partition, which Windows can't read natively. (The USB stick is exFAT precisely so that Windows *can* read it.)
 
 **Options (best first):**
-1. **Don't remove the card.** Copy over the hotspot from a laptop:
+1. **Use a USB stick** for photo storage ([§14](#usb-stick)), and move the SD-card photos to it with **Move photos from SD to USB**.
+2. **Don't remove the card.** Copy over the hotspot from a laptop:
    ```powershell
    scp -r <user>@10.42.0.1:trellis-data "D:\plantcam\exp-07"
    ```
-   This includes `.thumbs`, `captures.csv` and `skipped.csv`. Over 2.4 GHz this can take a long time for weeks of data. Alternatively, run `hotspot.sh down` and copy over your faster normal network, using `<hostname>.local` instead of 10.42.0.1.
-2. **Web UI ZIP per day** (5.5): fine for a few days.
-3. **WSL on Windows 11:** `wsl --mount \\.\PHYSICALDRIVE<N> --partition 2` (find N with `wmic diskdrive list brief` or `Get-Disk` in an admin PowerShell), then copy from `/mnt/wsl/PHYSICALDRIVE<N>p2/home/<user>/trellis-data`. Some USB card readers can't be attached this way (unverified for specific readers). Unmount with `wsl --unmount` before removing the card.
-4. Any Linux machine (or a Linux live USB) mounts the card directly.
+   This includes `.thumbs` and the CSVs. Over 2.4 GHz it can take a long time.
+3. **Web UI ZIP per day** ([§5.5](#zip-download)): fine for a few days.
+4. **WSL on Windows 11:** `wsl --mount \\.\PHYSICALDRIVE<N> --partition 2` (find N with `Get-Disk` in an admin PowerShell), then copy from `/mnt/wsl/PHYSICALDRIVE<N>p2/home/<user>/trellis-data`. Some USB card readers can't be attached this way (unverified). `wsl --unmount` before removing the card.
+5. Any Linux machine (or a Linux live USB) mounts the card directly.
 
+**Removing the card from the case:** shut down first. Push the card in through the floor slot until it seats; to remove it, grip its tail in the scoop around the slot and pull (case README open issue 3: unverified on a real socket).
+
+<a id="card-full"></a>
 ### 8.2 Card full
 
-See 6.4. Plan capacity with the storage table in `hardware/BOM.md` (roughly 0.5 GB/day at 10-minute intervals for 14 h/day).
+See [§6.4](#low-disk). Roughly 0.5 GB/day at 10-minute intervals for 14 h/day without RAW; with a DNG every photo, about 2 GB/day more. The setup wizard's **Storage** step and `diagnose.sh` estimate the days left.
 
-### 8.3 Card wear and failing cards
+<a id="card-wear"></a><a id="83-card-wear-and-failing-cards"></a>
+### 8.3 Card wear, fake and failing cards
 
-**Symptoms:** I/O errors in `journalctl -k` (`mmc0: ...`, `EXT4-fs error`), the root filesystem remounted read-only, `Saving capture failed: [Errno 30] Read-only file system`, increasingly slow captures.
+**Symptoms:** I/O errors in `journalctl -k` (`mmc0: …`, `EXT4-fs error`), the root filesystem remounted read-only, `Saving capture failed: [Errno 30] Read-only file system`, increasingly slow captures; `diagnose.sh`: `[WARN] Storage errors (dmesg)`, `[FAIL] Filesystem`.
 
-**Fix:** copy the data off immediately, then replace the card with a **high-endurance** model from a reputable shop (fake cards that report more capacity than they have are common, and they corrupt data once "full"). Re-flash, then re-install. Don't keep using a card that has gone read-only.
+**Likely causes:** a worn card (DNGs and averaging write a lot); a **fake card** that reports more capacity than it has and corrupts data once "full" (TEST_PLAN INC-02).
+
+**Fix:** copy the data off immediately, then replace the card with a **high-endurance** model from a reputable shop. Check a new card with a full-capacity test (for example H2testw on Windows) before use, and return it if it fails. Re-flash and re-install. Don't keep using a card that has gone read-only. Keep the photos on a USB stick to reduce wear ([§14](#usb-stick)).
 
 ---
 
+<a id="render"></a>
 ## 9. Desktop rendering (`trellis_render`)
 
-Run all commands from the `desktop` folder, with the venv's Python, as in BUILD.md 8:
+Run all commands from the `desktop` folder with the main venv's Python (BUILD.md section 8):
 ```powershell
 cd "C:\Users\<you>\Documents\trellis plant cam\desktop"
 ..\.venv\Scripts\python.exe -m trellis_render "D:\plantcam\exp-07" -o exp07.mp4 --report exp07.csv
 ```
+Point it at the folder that **contains** the day folders: `trellis-data` from the SD card, or `trellis-data\<camera_id>` from the USB stick. The renderer only reads JPEGs; DNGs are ignored.
 
+<a id="render-python"></a>
 ### 9.1 Python, venv and PowerShell problems
 
 | Error | Cause / fix |
 |---|---|
-| `py : The term 'py' is not recognized` / `python` opens the Microsoft Store | Python isn't installed (or the Store alias is in the way). Install from python.org with **"Add python.exe to PATH"** ticked. Turn off the `python.exe` "App execution alias" under Settings → Apps → Advanced app settings. |
-| `...Activate.ps1 cannot be loaded because running scripts is disabled on this system` | PowerShell execution policy. You don't need to activate: call `..\.venv\Scripts\python.exe` directly. If you want activation: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
+| `py : The term 'py' is not recognized` / `python` opens the Microsoft Store | Python isn't installed, or the Store alias is in the way. Install from python.org with **"Add python.exe to PATH"** ticked. Turn off the `python.exe` "App execution alias" under Settings → Apps → Advanced app settings. |
+| `...Activate.ps1 cannot be loaded because running scripts is disabled on this system` | PowerShell execution policy. You don't need to activate: call `..\.venv\Scripts\python.exe` directly. Or run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | `No module named trellis_render` | You aren't in the `desktop` folder. `cd` into it first. |
-| `No module named cv2` / `numpy` / `imageio_ffmpeg` | The requirements weren't installed into **this** venv: `..\.venv\Scripts\python.exe -m pip install -r requirements.txt`. |
+| `No module named cv2` / `numpy` / `imageio_ffmpeg` | Requirements not installed into **this** venv: `..\.venv\Scripts\python.exe -m pip install -r requirements.txt`. |
+| `No module named torch` while rendering | You're using `.venv-sam`'s Python for the renderer, or the main venv for SAM. Rendering uses `.venv`; SAM uses `.venv-sam` ([§18](#sam3)). |
 | Path errors with spaces | Put paths in quotes: `"C:\Users\...\trellis plant cam"`. |
 
+<a id="render-ffmpeg"></a>
 ### 9.2 ffmpeg / encoder errors
 
 | Message | Fix |
 |---|---|
 | `error: ffmpeg not found: install imageio-ffmpeg (pip) or put ffmpeg on PATH` | `pip install imageio-ffmpeg` into the venv (it bundles ffmpeg). |
-| `error: <path>\ffmpeg... has no libx265 encoder (needed for --codec h265); use another --codec or an ffmpeg build with libx265` | Use `--codec h264` (the default), or point to a full ffmpeg build (see below). |
-| `error: <path> lacks the minterpolate filter needed for --interpolate` | Your ffmpeg build lacks the filter. Use a full build, or drop `--interpolate`. |
-| `error: ffmpeg exited early (code N): <command>` / `error: ffmpeg failed (code N): <command>` | ffmpeg crashed or rejected the options. Its own error is printed just above. Common causes: the output disk is full, the output file is open in a video player, or an invalid `--size`. |
+| `error: <path>\ffmpeg... has no libx265 encoder (needed for --codec h265); use another --codec or an ffmpeg build with libx265` | Use `--codec h264` (the default), or a full ffmpeg build (below). |
+| `error: <path> lacks the minterpolate filter needed for --interpolate` | Use a full build, or drop `--interpolate`. |
+| `error: ffmpeg exited early (code N): <command>` / `error: ffmpeg failed (code N): <command>` | ffmpeg's own error is printed just above. Common causes: output disk full, output file open in a video player, an invalid `--size`. |
+| `error: --interpolate, --every must be >= 1 and --fps > 0` | Fix the option values. |
 
-**Using a different ffmpeg:** imageio-ffmpeg uses the executable named in the environment variable `IMAGEIO_FFMPEG_EXE` if it's set:
-```powershell
-$env:IMAGEIO_FFMPEG_EXE = "C:\tools\ffmpeg\bin\ffmpeg.exe"
-```
+**Using a different ffmpeg:** imageio-ffmpeg uses the executable named in `IMAGEIO_FFMPEG_EXE` if set: `$env:IMAGEIO_FFMPEG_EXE = "C:\tools\ffmpeg\bin\ffmpeg.exe"`.
 
+<a id="render-memory"></a>
 ### 9.3 Out of memory or very slow at 4K
 
-- Every worker decodes full 12 MP photos (about 36 MB each). By default there are up to 8 workers, plus a queue of rendered 4K frames. On a PC with 8 GB of RAM or less, use `--workers 2` or `--workers 4`.
-- `--codec h265` and `--interpolate` (motion interpolation) are **much** slower than the default H.264. Try the default first.
-- `--save-frames` writes a PNG per frame: slow and very large on disk.
-- Test quickly first: `--dry-run` (no image processing), or `--every 10` / `--start` / `--end` / `--size 1920x1080` for a short preview render.
-- The **analyse** pass runs at quarter resolution and is fast. The **render** pass is the slow part. Progress shows as `analyse: i/n (x fr/s)` and `render: i/n (x fr/s)`.
+- Every worker decodes full 12 MP photos (about 36 MB each), up to 8 workers by default. On a PC with 8 GB of RAM or less, use `--workers 2` or `--workers 4`.
+- `--codec h265` and `--interpolate` are **much** slower than the default H.264.
+- `--save-frames` writes a PNG per frame: slow and very large.
+- Test first with `--dry-run` (no image processing), or with `--every 10`, `--start`/`--end`, or `--size 1920x1080`.
+- The **analyse** pass (quarter resolution) is fast; the **render** pass is slow. Progress shows as `analyse: i/n (x fr/s)` and `render: i/n (x fr/s)`.
 
+<a id="render-flicker"></a>
 ### 9.4 Flicker still visible
 
-The deflicker scales each frame's average brightness and colour (gains limited to 0.5–2×). It can't fix **partial** flicker, such as shadows moving across part of the scene, one light switching, or rolling-shutter banding.
+The deflicker scales each frame's average brightness and colour (gains limited to 0.5–2×). It can't fix **partial** flicker: moving shadows, one light switching, banding.
 
 | Mode | Use |
 |---|---|
-| `--deflicker smooth` (default) | Removes frame-to-frame jumps but keeps slow changes (day/night) via a rolling median over `--deflicker-window` frames (default 15). If flicker spans several frames, try a wider window, for example `--deflicker-window 31`. |
-| `--deflicker flat` | Every frame gets the same overall brightness and colour. Strongest effect, but it also removes real slow changes. |
+| `--deflicker smooth` (default) | Removes frame-to-frame jumps but keeps slow changes, using a rolling median over `--deflicker-window` frames (default 15). Try `--deflicker-window 31` for flicker spanning several frames. |
+| `--deflicker flat` | Every frame gets the same brightness and colour. Strongest, but removes real slow changes. |
 | `--deflicker off` | No correction. Use it to judge the raw data. |
 
-The best fix is at capture time: **Calibrate & lock** (manual exposure, white balance and focus) and constant lighting. Use `--hours` to skip dawn, dusk and lights-on/off transitions. For mains or LED banding, see 2.5. The report CSV shows `luma`, the `gain_*` values and `luma_corrected` per frame, so you can find the bad frames.
+The best fix is at capture time: locked exposure and white balance ([§5.6](#calibrate-lock)), constant lighting, averaging for noise ([§15](#raw-averaging)). If auto-adjust is on, its corrections are deliberate steps; find them in `events.csv` (`auto_adjust` rows, [§16.1](#aa-colour-changed)). Use `--hours` to skip lights-on/off transitions. The report CSV shows `luma`, the `gain_*` values and `luma_corrected` per frame.
 
+<a id="render-stabilise"></a>
 ### 9.5 Stabilisation: wobble, jumps, failures
 
-The console prints `kept N frames (D dark dropped); alignment: R re-keys, F failures`. Each frame's report row contains `dx`, `dy` (pixels, full resolution), `angle_deg`, `ecc` (match quality 0–1) and `align`:
+The console prints `kept N frames (D dark dropped); alignment: R re-keys, F failures`. Each report row has `dx`, `dy` (px, full resolution), `angle_deg`, `ecc` (match quality 0–1) and `align`:
 
 | `align` | Meaning |
 |---|---|
-| `reference` | First kept frame: the reference. |
+| `reference` | First kept frame. |
 | `key` | Matched the current keyframe well (ecc ≥ 0.85). |
-| `rekey` | Didn't match the keyframe, but matched the previous frame (ecc ≥ 0.5). The frame becomes the new keyframe. Normal as plants grow. Many re-keys in a row can slowly accumulate drift. |
-| `failed` | No good match. The previous frame's correction was reused. |
+| `rekey` | Matched the previous frame instead (ecc ≥ 0.5) and became the new keyframe. Normal as plants grow; many in a row can accumulate drift. |
+| `failed` | No good match: the previous correction was reused. |
 | `off` | `--no-stabilize`. |
 
-Alignment masks out strongly green pixels so it locks onto the static background rather than the growing plant. It works poorly when the background has **little texture** (a plain wall), when **green dominates** the frame (more than 70% green, in which case no mask is used), or when lighting changes a lot.
+Alignment masks out strongly green pixels so it locks onto the static background. It works poorly with **little texture** in the background, when **green dominates** (over 70% of the frame, then no mask is used), or when the lighting changes a lot.
 
-**Fixes:**
-- Wobble or jitter with nothing actually moving: render with `--no-stabilize`.
-- A real bump (a sudden jump in `dx`/`dy`): render before and after separately with `--start` / `--end`.
-- Give the aligner texture: a fixed scale bar or a printed target in the frame (see `docs/calibration/` and [`CALIBRATION.md`](CALIBRATION.md)).
-- Failures at night or lights-off transitions: drop those frames with `--hours` or `--min-brightness`.
+**Fixes:** wobble with nothing actually moving → `--no-stabilize`. A real bump (sudden `dx`/`dy` jump) → render before and after separately with `--start` / `--end`, and check the mount ([§11.3](#gopro-mount)). Give the aligner texture: a fixed scale bar or printed target in the frame ([CALIBRATION.md](CALIBRATION.md)). Failures at night or at transitions → drop those frames with `--hours` or `--min-brightness`. A slow, steady `dy` drift over days means the mount is sagging ([§11.3](#gopro-mount)).
 
+<a id="render-dropped"></a>
 ### 9.6 Frames dropped unexpectedly
 
-Run `--dry-run --report check.csv` (date, hour and every-N filters only) or a full render with `--report`, and read the `status` column:
+Run `--dry-run --report check.csv` (only date, hour and every-N filters) or a full render with `--report`, and read the `status` column:
 
 | `status` | Cause / fix |
 |---|---|
-| `dropped:dark` | Mean brightness (0–255) below `--min-brightness` (default 10). A dark background or a low locked exposure can trigger this in daylight. Use `--min-brightness 0` to keep everything. |
-| `dropped:hours` / `dropped:date` | Outside `--hours` / `--start` / `--end` (see 9.7). |
+| `dropped:dark` | Mean brightness below `--min-brightness` (default 10). Use `--min-brightness 0` to keep everything. |
+| `dropped:hours` / `dropped:date` | Outside `--hours` / `--start` / `--end` ([§9.7](#render-time-filter)). |
 | `dropped:every` | Thinned out by `--every N`. |
-| `dropped:unreadable` | OpenCV couldn't read the JPEG (truncated or corrupt file, see 1.2). |
+| `dropped:unreadable` | OpenCV couldn't read the JPEG (truncated or corrupt, [§20](#data-integrity)). |
 
-`error: no frames to render` means the filters removed everything. `error: all frames dropped` means every remaining frame was dark or unreadable. `error: <dir> is not a directory` means the path is wrong. Point at the folder that **contains** the `YYYY-MM-DD` folders (subfolders are searched, and `.thumbs` and other hidden folders are skipped).
+`error: no frames to render` = the filters removed everything. `error: all frames dropped` = every remaining frame was dark or unreadable. `error: <dir> is not a directory` = wrong path. Frames that were **never saved** (dark-skipped on the camera) are not in the folder at all: see `skipped.csv` ([§19.3](#skipped-csv)).
 
+<a id="render-time-filter"></a>
 ### 9.7 Time filtering is wrong (`--hours`, `--start`, `--end`)
 
-- These use the **camera's local time** from each sidecar's `timestamp_local`. If the Pi's time zone was wrong (7.4), filter in the zone the Pi *thought* it was in, or fix the times first.
-- **No sidecar** (photos only): the time is taken from the UTC filename and converted to **this PC's** time zone. Without a time in the name, the file's modification date is used. The report's `ts_source` column (`sidecar`, `filename`, `mtime`) shows which source was used. Make sure the `.json` files are copied together with the photos.
+- These use the **camera's local time** from each sidecar's `timestamp_local`. If the Pi's time zone was wrong ([§7.4](#timezone)), filter in the zone the Pi *thought* it was in.
+- **No sidecar** (photos only): the time comes from the UTC filename, converted to **this PC's** time zone; without a time in the name, from the file date. The report's `ts_source` column (`sidecar`, `filename`, `mtime`) shows which. Copy the `.json` files with the photos.
 - `--hours 20:00-06:00` wraps past midnight. The end time is exclusive.
-- Frames taken while the Pi's clock was wrong (7.1) are filtered by their wrong time.
+- Frames taken while the Pi's clock was wrong are filtered by their wrong time ([§20.2](#integrity-clock)).
 
+<a id="render-rife"></a>
 ### 9.8 RIFE interpolation (experimental)
 
-`--rife C:\path\rife-ncnn-vulkan.exe --interpolate 4` runs an external RIFE build instead of ffmpeg's minterpolate. It is **experimental**:
-- `rife-ncnn-vulkan failed (code N, M frames written)`: wrong path, no Vulkan-capable GPU or driver, or missing model files next to the exe. Run the exe by hand to see its own error.
-- `warning: RIFE wrote X frames, expected Y`: the video is still made, but its length or timing differs slightly.
-- RIFE needs temporary disk space for all intermediate frames (high-quality JPEGs in your temp folder).
+`--rife C:\path\rife-ncnn-vulkan.exe --interpolate 4` runs an external RIFE build instead of ffmpeg's minterpolate.
+- `rife-ncnn-vulkan failed (code N, M frames written)`: wrong path, no Vulkan-capable GPU or driver, or model files missing next to the exe. Run the exe by hand to see its error.
+- `warning: RIFE wrote X frames, expected Y`: the video is made, but length or timing differs slightly.
+- RIFE needs temporary disk space for all intermediate frames.
 
 ---
 
+<a id="dashboard"></a>
 ## 10. Review dashboard (`trellis_dashboard`)
 
 Start it from the `desktop` folder:
 ```powershell
 ..\.venv\Scripts\python.exe -m trellis_dashboard "D:\plantcam"     # opens http://127.0.0.1:8090/
 ```
+Options: `--port`, `--host`, `--allow-host`, `--no-browser`, `--no-warm`.
 
 | Symptom / message | Cause / fix |
 |---|---|
-| `No module named flask` | The requirements weren't installed into **this** venv (Flask is listed in `desktop/requirements.txt`): `..\.venv\Scripts\python.exe -m pip install -r requirements.txt`. |
+| `No module named flask` | Requirements not installed into this venv: `..\.venv\Scripts\python.exe -m pip install -r requirements.txt`. |
 | `error: <path> is not a directory` | Wrong library path. |
-| `... (0 dataset(s))` | A dataset is recognised by `captures.csv` or by `YYYY-MM-DD` folders containing photos, up to 4 folder levels below the library. Point at the **parent** of your experiment folders. A day folder on its own isn't a dataset. |
-| Address already in use / page shows something else | Port 8090 is taken. Use `--port 8091`. |
-| `host not allowed` (403) when opened from another computer | By default it only listens on and accepts `127.0.0.1` / `localhost`. To share it on a network (no authentication, so anyone who can reach it can browse the data and start renders): `--host 0.0.0.0 --allow-host <your-pc-name-or-ip>`. |
-| `cross-origin request rejected` | A request came from another site or host name. Open the dashboard via the URL it prints. |
-| Thumbnails slow the first time | When the device's `.thumbs` folder is present (copied with `scp`), it's used. Otherwise thumbnails and brightness values are generated in the background and cached in `<dataset>\.dashboard_cache\`. ZIP downloads don't include `.thumbs`, so ZIP-copied datasets take longer. `--no-warm` turns off background generation (thumbnails are then made on demand). If the dataset folder is read-only, thumbnails are served from memory and regenerated each time. |
-| Render job: `a render job is already running` | One render at a time. Wait, or cancel the running job. |
-| Render job: `<name>.mp4 already exists` | Choose another name, or tick overwrite. |
-| Render job: `name may only contain letters, digits, '_', '-', '.' (max 80)` / `invalid render options` / a field-specific message (for example `hours must be HH:MM-HH:MM`) | Fix the form value. |
-| Render job **failed** | The dashboard shows the last log line containing "error". These are the renderer's own messages (section 9). Failed or cancelled jobs delete their partial `.mp4`. Finished renders and their report CSVs are in `<dataset>\renders\`. |
+| `... (0 dataset(s))` | A dataset is recognised by `captures.csv` or by `YYYY-MM-DD` folders with photos, up to 4 levels below the library. Point at the **parent** of your experiment folders. |
+| Address already in use / page shows something else | Port 8090 is taken: `--port 8091`. |
+| `host not allowed` (403) from another computer | By default it only accepts `127.0.0.1` / `localhost`. To share it on a network (no authentication: anyone who can reach it can browse the data and start jobs): `--host 0.0.0.0 --allow-host <your-pc-name-or-ip>`. |
+| `cross-origin request rejected` | Open the dashboard via the URL it prints. |
+| `unknown dataset` | The library was rescanned or the folder moved. Use **Rescan** (the button titled "Rescan the library folder") or reload. |
+| Thumbnails slow the first time | Without the camera's `.thumbs` folder (ZIP downloads don't include it), thumbnails are generated in the background into `<dataset>\.dashboard_cache\`. `--no-warm` turns this off. |
+| `a render job is already running` / `a job is already running` | One job at a time. Wait, or cancel the running one. |
+| `<name> already exists` | Choose another name, or tick overwrite. |
+| `hours must be HH:MM-HH:MM`, `triggers must be …`, `backend must be color or sam3` | Fix the form value. |
+| Render or segmentation job **failed** | The dashboard shows the job's last error line; these are the renderer's ([§9](#render)) or segmenter's ([§18](#sam3)) own messages. Failed renders delete their partial `.mp4`. |
+| `no scale stored` | No `scale.json` yet. Use **Measure scale** in Review (click both ends of a scale bar, enter its length). Without it, areas are in px only ([§18.4](#sam3-wrong-area)). |
+| `no plant masks for this frame` / "No plant segmentation yet" | Segmentation hasn't run on this frame. Use **Run segmentation** on the Plants page. |
+| `the sam3 backend needs the .venv-sam environment (see trellis_segment/README.md)` | The SAM job needs `.venv-sam` at the repo root, or `TRELLIS_SAM_PYTHON` pointing to its `python.exe` ([§18.1](#sam3-install)). |
+| Calibration page (`/calib/`) errors | **(being finalised — verify against the device)** See [§17.3](#desktop-calibration). |
 
 ---
 
+<a id="case-hardware"></a>
 ## 11. Case and hardware
 
+The case README ([`hardware/case/README.md`](../hardware/case/README.md)) and the printing guide ([`hardware/case/PRINTING.md`](../hardware/case/PRINTING.md)) are the authoritative sources for dimensions, screws and print settings.
+
+<a id="overheating"></a>
 ### 11.1 Overheating in the enclosure
 
-**Symptom:** throttling bits in `vcgencmd get_throttled` (`0x8` / `0x80000` soft temperature limit, `0x4` / `0x40000` throttling), slow captures, laggy live view, random crashes in sun or in a warm greenhouse.
+**Symptom:** throttling bits in `vcgencmd get_throttled` (`0x8`/`0x80000` soft temperature limit, `0x4`/`0x40000` throttled, [§1.1](#undervoltage)); `diagnose.sh`: `[WARN] SoC temperature` (≥ 70 °C) or `[FAIL]` (≥ 80 °C); slow captures, laggy live view, crashes in sun or a warm greenhouse.
 
-**How to check:**
+**Likely causes:** sun on the case (especially behind glass); no heatsink; long live-view sessions (software JPEG encoding on the Pi 5); averaging or RAW at short intervals; blocked vents; a PLA case softening.
+
+**Checks:**
 ```bash
 vcgencmd measure_temp
 vcgencmd get_throttled
 ```
-Also look at `SensorTemperature` (the camera sensor) in the sidecars and `captures.csv`, or the *Sensor temperature* chart in the dashboard, for a history over days.
+For history: `SensorTemperature` in the sidecars and `captures.csv` (the camera sensor, which follows the case temperature), or the dashboard's sensor-temperature chart.
 
 **Fix:**
-- Shade the case. Don't point it into direct sun, especially behind greenhouse glass.
-- Fit the small stick-on heatsink on the SoC (`hardware/BOM.md`). Keep the case vents clear.
-- Print in **PETG or ASA**, not PLA (PLA softens in a hot greenhouse and the case or mount can deform).
-- Keep live-view sessions short, and stop the hotspot when you don't need it (the BLE auto-off helps).
-- A weak supply makes heat-related problems worse (1.1).
+- Shade the case; don't point it into direct sun.
+- **Passive** (default): the small stick-on heatsink on the SoC, vents clear. Enough for indoor growth rooms (case README, thermals table).
+- **Active Cooler:** for a warm greenhouse, direct sun or frequent live view, fit the official Pi 5 Active Cooler and print the case with `cooling="active"` (it adds the fan vents). The fan is controlled by the firmware; no setting in Trellis.
+- Print in **PETG or ASA**, not PLA.
+- Keep live view short; let the Bluetooth auto-off stop the hotspot.
+- A weak supply makes heat problems worse ([§1.1](#undervoltage)).
 
+**When to escalate:** above 80 °C with the Active Cooler fitted and running in shade.
+
+<a id="fogging"></a>
 ### 11.2 Lens or window fogging in humid rooms
 
-**Symptom:** hazy, low-contrast photos, often in the morning or after watering or misting. They clear up later in the day.
+**Symptom:** hazy, low-contrast photos in the morning or after watering; they clear later. With auto-adjust a `focus_drift` event may fire ([§16.4](#aa-focus-drift)).
 
-**Cause:** condensation on the lens or the protective window when the case is colder than humid air, or moisture trapped inside the case.
+**Fix:** a silica gel pack in the case (replace or regenerate it); let the camera warm up before moving it into a humid room; mount above, not inside, the spray zone; keep the protective window clean or leave it out in a dry room; for persistently condensing rooms consider conformal coating (mask lens, sensor, connectors and the microSD slot, `hardware/BOM.md`).
 
-**Fix:**
-- Put a silica gel pack in the case and replace or regenerate it periodically.
-- Don't move the camera from a cold place into a warm, humid room just before an experiment. Let it warm up first.
-- Avoid misting near the camera. Mount it above, not inside, the spray zone.
-- For persistently condensing rooms, consider conformal coating (mask the lens, sensor, connectors and SD slot; see `hardware/BOM.md`).
-- The protective window adds two surfaces that can fog and cause flare. Keep it clean, or leave it out in a dry room.
-
+<a id="gopro-mount"></a>
 ### 11.3 GoPro-style mount loosening or sagging
 
-**Symptom:** the framing slowly droops over days (visible as a steady drift of `dy` in the render report), or the camera rotates after being touched.
+**Symptom:** framing slowly droops over days (steady `dy` drift in the render report); the camera turns when touched; a crack or white stress marks at the root of a finger.
 
-**Fix:** tighten the M5 thumb screw firmly. A thin rubber or nylon washer between the fingers increases friction. Make sure the printed fingers aren't cracked. Mount the case so its weight doesn't twist the joint (pivot horizontal rather than carrying the full lever arm). PETG or ASA creeps less than PLA under constant load in the heat.
+**Likely causes (most likely first):** the thumb screw not tight enough, or loosened by vibration; the mating mount's fingers are thinner than the case's 3.2 mm gaps (GoPro fit varies by brand, case README open issue 10); creep of the plastic under constant load in the heat; a cracked finger.
 
+**Checks:** wiggle the camera gently; look at the finger roots in good light for whitening or cracks; measure the mating fingers (should be about 3.0 mm thick).
+
+**Fix:**
+- Tighten the M5 thumb screw **finger-tight plus about ¼ turn**. No tools, don't force it.
+- If the joint still slips, the mating fingers are too thin: use a thin rubber or nylon washer between fingers, a different mating mount, or print the case with a tighter `prong_gap` (case README).
+- Mount so the weight doesn't twist the joint (pivot axis horizontal).
+- Print in PETG or ASA with the walls and infill in PRINTING.md; PLA creeps.
+- **Inspect monthly**: screw tight, no sag, no cracks, tether in place (USER_MANUAL maintenance table).
+- **Replace** a case whose finger roots show whitening or cracks: don't glue it.
+
+**Strengthened mount (being finalised — verify against the device).** A strengthened mount (stress analysis in `hardware/case/fea/`) was still being finalised. Until its report is published (`docs/reports/STRESS_TEST_REPORT.md` is still pending), the physical check from the FEA README applies: hang about 5× the camera's weight for 24 h, twist by hand, tighten the clamp with a thin mating mount, then check the roots for whitening.
+
+<a id="heat-set-inserts"></a>
 ### 11.4 Heat-set insert problems
 
 | Problem | Fix |
 |---|---|
-| Insert goes in crooked or sinks too deep | Press slowly and straight, letting the heat do the work. Stop when it's flush. A hole that's too large lets the insert sink. Check the hole size in `trellis_case.scad` (defaults: M2 ≈ 3.2 mm, M2.5 ≈ 4.0 mm, M3 ≈ 4.0 mm) against your insert's datasheet and re-print. |
-| Insert spins when tightening the screw | Plastic melted too much, or the hole is too big. Re-seat it with a little heat, or move to the self-tapping option (`*_fix = "selftap"` in the `.scad`). |
-| Plastic bulges or cracks around the insert | Iron too hot or pressed too fast. Use about 220–240 °C for PETG and 240–260 °C for ASA (`hardware/BOM.md`). Thin walls also bulge, so print with 3–4 perimeters. |
-| Screw bottoms out or doesn't grip | Wrong screw length. Use about the insert length plus the part thickness. Don't over-tighten the thin camera PCB. |
+| Insert goes in crooked or sinks too deep | Press slowly and straight, letting the heat do the work; stop when flush. A hole that's too big lets it sink: print the test coupon first ([§11.8](#print-fit)). |
+| Insert spins when tightening the screw | Too much melted plastic, or the hole is too big. Re-seat it with a little heat, or use the self-tapping option (`*_fix = "selftap"` in the `.scad`). |
+| Plastic bulges or cracks around it | Iron too hot or pressed too fast. Start at **230 °C** (range 220–245 °C, about 220 °C for the small M2 bosses; PRINTING.md §5). Print with 3–4 perimeters. |
+| Inserts come loose after weeks | Creep in a warm room: PETG or ASA, not PLA; don't over-tighten (PRINTING.md §8). |
+| Screw bottoms out or doesn't grip | Wrong screw length; see the case README's screw table. Don't over-tighten the camera PCB. |
 
-The case README ([`hardware/case/README.md`](../hardware/case/README.md)) is the authoritative source for hole sizes, screw lengths and assembly order. The default holes are sized for ruthex inserts: M2 × 4 (Ø3.2 × 5.0 mm deep), M2.5 × 5.7 and M3 × 5.7 (Ø4.0 × 6.7 mm deep).
+The default holes fit ruthex inserts: M2 × 4 (Ø3.2 × 5.0 mm deep), M2.5 × 5.7 and M3 × 5.7 (Ø4.0 × 6.7 mm deep).
 
+<a id="ribbon-stub"></a><a id="115-ribbon-damage-after-assembly"></a>
 ### 11.5 Ribbon damage after assembly
 
-If the camera worked on the bench but not after closing the case, the ribbon is probably pinched under the lid or a screw, folded too sharply, or pulled out of a connector. Open the case, check the routing, and reseat both ends (2.1).
+If the camera worked on the bench but not after closing the case, the ribbon is probably pinched under the lid or a screw, folded too sharply, or pulled out of a connector. Open the case ([§0.5](#lockout-ports)), check the routing and reseat both ends ([§2.1](#camera-not-detected)). The **38 mm stub cable** has no slack: if a connector is pulled at an angle, the lid isn't sitting square. For the folded 200 mm cable, see [§11.6](#folded-cable). A ribbon with a **sharp crease** or white line across the traces is damaged: replace it.
+
+<a id="folded-cable"></a>
+### 11.6 Folded 200 mm cable: camera not detected, or the lid won't close
+
+The `*_fold200.stl` case variant (12 mm deeper) takes the official 150 or 200 mm Standard–Mini cable, folded in a Z over a printed former (fold radius 3 mm). Case README, "fold variant", has the assembly steps with a re-seat check after each.
+
+**Camera not detected after folding**
+
+**Likely causes (most likely first):**
+1. A connector was pulled half-out while folding (the fold puts tension on both ends).
+2. **Contact side wrong.** Pi end: contacts **away from the flap** (towards the Ethernet jack). Camera end: contacts **towards the camera PCB**. With an **opposite-side** cable (contacts on opposite faces at the two ends) one end ends up wrong: the fix is **one half-twist**, spread along the long middle run (run 2), never a sharp twist at a connector.
+3. **Crease damage:** folded tighter than the former's radius, pressed flat with a fingernail, or folded more than once at the same place.
+4. A sharp edge on the cable fences cut the insulation (deburr the fences before fitting the cable).
+
+**Checks:** power off; open the case; look at both connectors square-on (no gold showing at the latch edge on the contact side); hold the folded cable against light and look for white lines or kinks; `dmesg | grep -i imx708` after reseating.
+
+**Fix:** reseat both ends with power off; redo the folds over the former, never creasing; apply the half-twist if the contacts end up on the wrong side; replace a creased cable. **Never** connect or disconnect the ribbon with power on.
+
+**The lid won't close: the cable bunches up**
+
+**Likely causes:** the folds aren't lying in the former, so the slack collects in one place; a 200 mm cable in a former sized for 150 mm (or the reverse); the ribbon springs back from the folds; the ribbon is wider than the slot (`fpc_w`, at least 14 mm; case README open issue 12).
+
+**Fix:** don't force the lid: re-dress the cable so each run lies flat in its channel, then close the lid slowly while watching the cable. Check the case was printed for your cable length. A drop of tape on the middle run can stop spring-back. **(Closing with the folded cable is not yet verified on the prototype, case README open issue 12.)**
+
+**When to escalate:** the camera fails after every fold with two known-good cables: report it with photos of both ends.
+
+<a id="usb-c-plug"></a>
+### 11.7 USB-C plug doesn't seat in the case
+
+**Symptom:** the plug stops short of the socket; the Pi doesn't power, or only powers when you push the plug; under-voltage warnings ([§1.1](#undervoltage)).
+
+**Likely cause:** the plug's **overmold** (the moulded plastic around the metal) is too big or too short for the opening.
+- **Pi 5 case:** the overmold must be at most **13 × 8 mm**. The official 27 W supply's plug (12 × 7 × 19 mm) fits.
+- **HQ case:** the socket face is **14.1 mm** inside the wall, so the overmold must also be **at least 14 mm long**; short-boot plugs and right-angle plugs won't reach (`hardware/case/hq/README.md`).
+
+**Fix:** use the official Raspberry Pi supply; don't trim the plug or the case. If a print is slightly undersized, check hole compensation and elephant foot ([§11.8](#print-fit)).
+
+<a id="print-fit"></a>
+### 11.8 The print doesn't fit (holes, slots, lid)
+
+**Print the test coupon first** (`test_coupon.stl`, PRINTING.md §4): it has the insert holes, screw holes, the lid fit, the microSD slot and the button pin hole as small samples.
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Lid doesn't slide or press on; bottom edge flares out | **Elephant foot** (first layers squashed) | Elephant-foot compensation 0.2–0.3 mm in the slicer, or lower the first-layer squish. |
+| Holes too small (screws bind, inserts crack the boss) | Slicer hole shrinkage | Enable hole compensation / "XY hole compensation", or check the hole table in PRINTING.md §4. |
+| Holes too large (inserts sink or spin) | Over-compensation, or over-extrusion | Reduce compensation; calibrate flow. |
+| Warping, corners lifting | Bed adhesion, draughts (ASA) | PRINTING.md §8: clean bed, brim, enclosure for ASA. |
+| Stringing in the pin hole or slots | Retraction, wet filament | Dry PETG; clear the holes with a drill bit by hand. |
+| Sagging bridges, layer splitting | Cooling, temperature | PRINTING.md §8 table. |
+
+<a id="logo-artefacts"></a>
+### 11.9 Logo print artefacts
+
+The lid top has a shallow **0.4 mm deboss** of the 28 mm logo (lines 0.85 mm, gaps 0.65 mm).
+
+| Symptom | Fix |
+|---|---|
+| PrusaSlicer warns "Long bridging extrusions" | Harmless for the logo. |
+| Logo lines merge or fill in | Nozzle larger than 0.4 mm, or over-extrusion. Use a 0.4 mm nozzle; calibrate flow; or print without the logo (`branding="none"`). |
+| Rough or stringy logo on the top surface | Ironing off, wet filament. Slow the top layer; dry the filament. |
+| Logo in the way (the `usb_a_cutout` opening is on the lid top) | Move the logo to the side: `branding_face=side`. |
+| Two-colour inlay doesn't line up | Use the inlay option in the case README; check the colour change height in the slicer. |
+
+<a id="labels"></a>
+### 11.10 Label problems
+
+- The label never carries secrets: **no Wi-Fi password, no PIN**. They live in the lab password store. Some older instructions said to print the password on the label: don't.
+- The label generator limits the SSID to 25 characters and the camera ID to 17. The setup wizard enforces the 17 (`Camera ID is N characters; at most 17 fit on the camera label`).
+- Print at **100 %** (no "fit to page") and check the 100 mm ruler on the sheet (`hardware/label/README.md`).
+
+<a id="usb-a-access"></a>
+### 11.11 Getting at the USB stick in the case
+
+By default (`usb_a_cutout = false`) the Pi 5's USB-A ports are **inside** the case, so the stick stays in for the whole experiment and you must open the case to swap it ([§0.5](#lockout-ports)). The `usb_a_cutout` option opens the lid top above the USB-A ports so a stick can be swapped without opening the case; it moves the logo to the side ([§11.9](#logo-artefacts)). **(being finalised — verify against the device:** stick access through the cutout is not yet tested.)
 
 ---
 
+<a id="bug-report"></a>
 ## 12. Collecting diagnostics for a bug report
 
+<a id="bug-report-bundle"></a>
 ### 12.1 Easiest: the support bundle
 
 ```bash
 sudo bash /opt/trellis-cam/diagnose.sh
 ```
-Attach the `trellis-diag-<hostname>-<UTC timestamp>.tar.gz` it writes to your home folder (or to `--out DIR`). Copy it to your PC with:
-```powershell
-scp <user>@10.42.0.1:trellis-diag-*.tar.gz .
-```
-The bundle is redacted, but **open it and check it before you share it**. Look for Wi-Fi passwords, the BLE PIN, user names, host names or locations that you don't want to publish. Use `--no-logs` to leave journal excerpts out.
+Details, sharing and redaction: [§13](#diagnose). Attach the `trellis-diag-<hostname>-<UTC timestamp>.tar.gz`.
 
+<a id="bug-report-manual"></a>
 ### 12.2 Manual collection
 
-If `diagnose.sh` isn't available (an install older than the script; re-running `install.sh` adds it), run these and copy the output into the report:
+If `diagnose.sh` isn't available, run these and copy the output into the report:
 
 ```bash
 cat /proc/device-tree/model; echo
-cat /etc/os-release | head -4
+head -4 /etc/os-release
 uname -a
-dpkg -l python3-picamera2 python3-libcamera libcamera0* bluez network-manager 2>/dev/null | grep ^ii
-python3 -c "import trellis_cam,sys; print(trellis_cam.__version__)" 2>/dev/null || grep -m1 __version__ /opt/trellis-cam/trellis_cam/__init__.py
+dpkg -l python3-picamera2 python3-libcamera bluez network-manager exfatprogs 2>/dev/null | grep ^ii
+grep -m1 __version__ /opt/trellis-cam/trellis_cam/__init__.py
 rpicam-hello --list-cameras
 vcgencmd get_throttled; vcgencmd measure_temp
-df -h ~/trellis-data; free -m
+df -h ~/trellis-data /media/trellis-usb; free -m
+trellis-usb status
 timedatectl
-systemctl status trellis-cam trellis-ble --no-pager
+systemctl status trellis-cam trellis-ble trellis-usb-mount --no-pager
 journalctl -u trellis-cam -n 300 --no-pager > ~/trellis-cam.log
 journalctl -u trellis-ble -n 200 --no-pager > ~/trellis-ble.log
-journalctl -k -b --no-pager | grep -i -E "voltage|mmc|ext4|imx708|unicam|cma|oom|rtc" > ~/kernel-excerpt.log
+journalctl -k -b --no-pager | grep -i -E "voltage|mmc|ext4|exfat|usb|imx708|cfe|cma|oom|rtc" > ~/kernel-excerpt.log
 nmcli device status; sudo /opt/trellis-cam/hotspot.sh status | grep -v Password
 curl -s http://127.0.0.1/api/status > ~/status.json
 ```
 
 **Files to attach:**
-- **`~/trellis/config.yaml`**. It normally holds no secrets, but remove anything you consider private (camera ID, paths). **Never attach `/etc/trellis/ble.conf`**: it contains the PIN. If you need to show it, remove the `pin =` line first.
-- The `.log` files and `status.json` from above. Remove Wi-Fi SSIDs and passwords or host names if needed.
-- **One sidecar JSON** from a problem frame (and one from a good frame for comparison), for example `~/trellis-data/2026-05-01/trellis-01_20260501T070000Z.json`. It records timestamps, `ntp_synced`, software version, settings and all camera metadata.
-- The matching **JPEG** for image-quality problems (colour, focus, noise).
-- `captures.csv` and `skipped.csv` (or the relevant rows) for schedule and gap problems.
-- For desktop problems: the **full console output**, the exact command line, the **render report CSV** (`--report`), `..\.venv\Scripts\python.exe -m pip list`, and the Python version (`..\.venv\Scripts\python.exe --version`). For dashboard render jobs, the job's `.json` and `.csv` in `<dataset>\renders\` (successful jobs) and the log shown in the UI.
+- `~/trellis/config.yaml` (normally no secrets; remove anything you consider private). **Never attach `/etc/trellis/ble.conf`**: it holds the PIN.
+- The `.log` files and `status.json`. Check for SSIDs or host names you don't want to share.
+- One sidecar JSON from a problem frame and one from a good frame, plus the matching JPEGs for image problems.
+- `captures.csv`, `skipped.csv` and `events.csv` (or the relevant rows), from the medium that holds the photos.
+- For desktop problems: the full console output, the exact command line, the report CSV or `_analysis/segment/run.json`, `pip list` and `python --version` of the venv you used (`.venv` or `.venv-sam`).
 
-Describe **what you expected, what happened, when it started**, and anything that changed just before (power cut, settings change, update, moved camera).
+Describe **what you expected, what happened, when it started**, and what changed just before (power cut, settings change, update, moved camera, new stick).
+
+---
+
+<a id="diagnose"></a>
+## 13. `diagnose.sh`: health check and support bundle
+
+<a id="diagnose-run"></a>
+### 13.1 Running it
+
+```bash
+sudo bash /opt/trellis-cam/diagnose.sh [--out DIR] [--no-logs] [--quick]
+```
+
+| Option | Effect |
+|---|---|
+| (none) | All checks, plus a support bundle in the home folder of the user who ran `sudo`. |
+| `--quick` | Skips the slow probes (camera listing, journal scans). Camera detection shows as SKIP. |
+| `--no-logs` | Leaves journal excerpts out of the bundle. |
+| `--out DIR` | Writes the bundle to `DIR` instead (use it if the home folder is full: `[FAIL] Support bundle`). |
+| `-h`, `--help` | Usage. |
+
+It **only reads**: it never restarts or changes anything. One exception: with USB storage enabled it writes, syncs and deletes a 1 MB test file on the stick (`Write test`). Exit code: 0 if nothing FAILed, 1 otherwise. Each line is `[PASS]`, `[WARN]`, `[FAIL]`, `[SKIP]` or `[INFO]`, followed by a check name, a result and, for WARN/FAIL, a hint.
+
+<a id="diagnose-bundle"></a>
+### 13.2 Sharing the redacted bundle
+
+At the end it prints the bundle path (`trellis-diag-<hostname>-<UTC>.tar.gz`, readable only by you) and a ready-made copy command such as `scp <user>@10.42.0.1:<path> .`. Run that on your PC (PowerShell or Terminal) while joined to the hotspot.
+
+What the bundle contains: the summary, system and camera information, the service status, the config, the CSV tails, network state and, unless `--no-logs`, journal excerpts. **Redaction:** Wi-Fi passwords and keys are replaced, and `/etc/trellis/ble.conf` (the PIN) is never copied. Still, **open it and check before sharing**: look for passwords, the PIN, user names, host names, SSIDs or locations you don't want to publish. Send it to the camera maintainer directly, not to a public issue tracker.
+
+<a id="diagnose-checks"></a>
+### 13.3 Every check and where to look
+
+| Area | Check name (as printed) | Typical WARN / FAIL | Section |
+|---|---|---|---|
+| System | `OS` | WARN: old release (buster/bullseye) | [§1.3.4](#led-flash-codes), re-flash Bookworm |
+| System | `Free RAM` | WARN below 50 MB | [§2.2](#camera-config-memory), [§15.2](#raw-memory) |
+| System | `CMA`, `CMA allocation` | WARN: pool small / allocation failures | [§2.2](#camera-config-memory) |
+| System | `Power/throttling` | FAIL under-voltage now; WARN occurred / throttled | [§1.1](#undervoltage), [§11.1](#overheating) |
+| System | `SoC temperature` | WARN ≥ 70 °C, FAIL ≥ 80 °C | [§11.1](#overheating) |
+| System | `Disk free` | WARN below the reserve ("captures are being SKIPPED") or below 3× it | [§6.4](#low-disk), [§8.2](#card-full) |
+| System | `Filesystem` | FAIL: read-only | [§1.2](#sd-corruption), [§8.3](#card-wear) |
+| System | `Storage errors (dmesg)` | WARN | [§8.3](#card-wear) |
+| Camera | `Camera owner`, `Other camera users` | WARN | [§2](#camera) (only one program at a time) |
+| Camera | `Camera detection` | FAIL no camera; WARN not imx708 (normal with the HQ Camera); SKIP with `--quick` | [§2.1](#camera-not-detected) |
+| Camera | `Camera kernel messages` | WARN | [§2.1](#camera-not-detected), [§11.6](#folded-cable) |
+| Service | `Installed`, `Active`, `Enabled on boot`, `Restarts`, `Journal errors` | FAIL / WARN | [§5.1](#cannot-reach-service), [§19.1](#journal) |
+| Web API | `Web API` | FAIL: no response / invalid JSON | [§3.5](#page-wont-load), [§5.1](#cannot-reach-service) |
+| Web API | `Mock camera` | FAIL: running with `--mock` | Re-run `install.sh` |
+| Web API | `Service error` | FAIL: the service reports an error | [§5.1](#cannot-reach-service) |
+| Web API | `Last capture` | WARN: none yet / older than 3 intervals ("captures have stopped") / in the FUTURE | [§6.1](#no-photos), [§7.1](#wrong-time-power-cut) |
+| Data | `Data directory`, `captures.csv` | FAIL / WARN missing | [§6.6](#storage-layout) |
+| Data | `Gaps today` | WARN | [§6.1](#no-photos), [§20.3](#integrity-verify) |
+| Data | `Leftover temp file`, `Leftover RAW temp file` | WARN | [§1.2](#sd-corruption), [§20.1](#integrity-power-cut) |
+| Data | `Duplicate timestamps` | WARN (`_2` files) | [§6.5](#duplicate-suffix), [§20.2](#integrity-clock) |
+| Data | `Disk days left (RAW on)` | WARN | [§15.1](#raw-not-written) |
+| USB | `Mount helper`, `USB sudoers rule`, `Automount`, `exfatprogs` | FAIL / WARN: install incomplete | [§14.1](#usb-not-mounting) |
+| USB | `Stick present` | WARN, or FAIL if the stick is required | [§14.1](#usb-not-mounting) |
+| USB | `Mounted` | FAIL stale (pulled out without Eject); WARN plugged in, not mounted | [§14.2](#usb-pulled), [§14.1](#usb-not-mounting) |
+| USB | `Filesystem` | WARN vfat | [§14.3](#usb-wrong-fs) |
+| USB | `Read-only` | FAIL | [§14.5](#usb-repair-drive) |
+| USB | `Stick free space` | FAIL below the reserve ("treated as FULL"); WARN < 3 days left | [§14.4](#usb-full) |
+| USB | `Write test` | FAIL | [§14.5](#usb-repair-drive) |
+| USB | `RAW` | WARN: RAW paused | [§15.1](#raw-not-written) |
+| USB | `Skipped (no storage)` | WARN | [§14.6](#usb-photos-on-sd) |
+| USB | `Pending migration` | WARN: photos still on the SD card | [§14.7](#usb-migration) |
+| USB | `USB errors (dmesg)` | WARN | [§14.5](#usb-repair-drive), [§14.8](#usb-power) |
+| USB | `Power with stick` | FAIL under-voltage now; WARN occurred | [§14.8](#usb-power) |
+| USB | INFO: USB current limit, Saving to, Marker, SD fallback room | – | [§14](#usb-stick) |
+| Time | `Clock plausibility` | WARN | [§7.1](#wrong-time-power-cut) |
+| Time | `NTP` | WARN (normal in hotspot mode) | [§7](#time) |
+| Time | `RTC`, `fake-hwclock` | WARN | [§7.3](#rtc) |
+| Network | `NetworkManager`, `nmcli` | FAIL | [§3.1](#hotspot-not-visible) |
+| Network | `Hotspot` | WARN configured but not active | [§3.1](#hotspot-not-visible), [§4.3](#ble-auto-off) |
+| Network | `Hotspot address` | FAIL | [§3.5](#page-wont-load) |
+| Network | `Captive-portal DNS` | WARN | [§3.2](#captive-portal) |
+| Network | `Wi-Fi country`, `Wi-Fi radio` | WARN | [§3.1](#hotspot-not-visible) |
+| Network | `Port 80` | FAIL nothing listening | [§3.5](#page-wont-load) |
+| Bluetooth | `bluetooth.service`, `trellis-ble.service`, `Adapter` | FAIL / WARN | [§4.1](#ble-not-advertising) |
+| Bluetooth | `BLE restarts`, `BLE journal errors` | WARN | [§4.1](#ble-not-advertising) |
+| Bluetooth | `BLE PIN file` | WARN wrong permissions (should be 600 root:root); FAIL missing | [§0.5](#lockout-ble) |
+| Install | `Application`, `Version mismatch`, `hotspot.sh`, `Packages`, `Unit file` | FAIL / WARN | Re-run `sudo bash device/install.sh` (with your usual options) |
+| Install | `Clock helper`, `sudoers rule` | WARN / FAIL | [§7.2](#phone-time-sync) |
+| Install | `Support bundle` | FAIL: could not write | `--out DIR` |
+
+---
+
+<a id="usb-stick"></a>
+## 14. USB stick storage
+
+With `sudo bash device/install.sh --usb-storage` the camera saves photos to a USB stick labelled **TRELLIS** (exFAT, readable on Windows and macOS) under `trellis-data/<camera_id>/`. The SD card then only holds the system and, if the stick is missing, fallback photos. The Status tab's **USB stick** card shows **State**, **Saving to**, **Size / free**, **Photos on stick**, **Days left (stick)**, **Filesystem** and **Label**, with the **Eject USB stick**, **Mount USB stick** and **Move N photos from SD to USB** buttons.
+
+Rules that prevent nearly all problems:
+1. Always **Eject USB stick** and wait for "**Safe to remove**" before pulling the stick.
+2. Prepare new sticks with `trellis-usb prepare` (or exFAT with label `TRELLIS` on a PC).
+3. Use the **27 W** supply with a stick ([§14.8](#usb-power)).
+
+<a id="usb-not-mounting"></a>
+### 14.1 Stick not detected or not mounted
+
+**Symptom:** State `not inserted` or `plugged in, not mounted`; **Saving to** says SD card; the banner `USB stick missing, saving to SD`.
+
+**Likely causes (most likely first):**
+1. **Wrong label.** The stick must be labelled exactly `TRELLIS` (or whatever `storage.usb.label` says). The status reason reads `wrong label 'X' (expected 'TRELLIS')`.
+2. Not fully inserted; the port is inside the case ([§11.11](#usb-a-access)).
+3. Unsupported filesystem (NTFS): `unsupported filesystem ntfs on /dev/sda1 (format it exFAT)`.
+4. The USB install wasn't done or is incomplete (`diagnose.sh`: `Mount helper`, `USB sudoers rule`, `Automount`, `exfatprogs`).
+5. A failing stick or not enough power ([§14.8](#usb-power)).
+
+**Checks:**
+```bash
+trellis-usb status                         # label, device, mounted, free space
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL
+journalctl -u trellis-usb-mount.service -b
+```
+
+**Fix:**
+- Press **Mount USB stick** in the web UI, or `sudo trellis-usb mount`. It runs a quick filesystem check first, then mounts at `/media/trellis-usb`. It prints `mounted /dev/sda1 (exfat, label TRELLIS) on /media/trellis-usb`, or `no USB stick with label TRELLIS present` (exit code 3).
+- Re-label or re-format ([§14.3](#usb-wrong-fs)).
+- Re-run the install: `sudo bash device/install.sh --usb-storage` (add `--usb-label NAME` for another label; 1–11 letters, digits, `_` or `-`).
+- In the web UI, `Could not mount the USB stick: …` shows the helper's message.
+
+<a id="usb-pulled"></a>
+### 14.2 Stick pulled out without Eject
+
+**Symptom:** State reason `removed without eject`; `diagnose.sh`: `[FAIL] Mounted: … stale (pulled out without Eject)`; `events.csv` has `usb_removed` or `usb_lost`; files from the last minutes are missing or damaged on the stick.
+
+**What the camera does:** the next photo goes to the fallback (SD card, or nowhere with fallback `skip`, [§14.6](#usb-photos-on-sd)). A photo being written at that moment is retried once on the fallback (`usb_io_error` event).
+
+**Fix:**
+1. `sudo trellis-usb umount` (detaches the dead mount: `stick /dev/sda1 was already removed; detached the dead mount`).
+2. Check the stick on a PC: Windows offers **Scan and fix**; accept it (or `chkdsk E: /f`, with the stick's drive letter). **(unverified on the prototype)**
+3. Re-insert it in the camera. The mount helper also checks it (`fsck.exfat -p`) before mounting. A big stick can take minutes ([§1.4](#slow-boot)).
+4. Check the dataset ([§20.3](#integrity-verify)).
+
+<a id="usb-wrong-fs"></a>
+### 14.3 Wrong filesystem or label; preparing a stick
+
+**On the Pi** (erases the stick):
+```bash
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL       # find the stick, e.g. /dev/sda
+sudo trellis-usb prepare /dev/sda --label TRELLIS --camera-id trellis-01
+```
+It shows the model and size and asks you to type the device name (`sda`) to confirm. It refuses anything that isn't a USB stick:
+
+| Message | Meaning |
+|---|---|
+| `REFUSED: /dev/mmcblk0 is an SD card / eMMC, not a USB stick` / `REFUSED: … is on /dev/…, the disk the Pi runs from` | Safety stop: wrong device. |
+| `REFUSED: /dev/sdX is not a USB mass-storage device (…)` | Not a USB device. |
+| `give the WHOLE stick (e.g. /dev/sda), not a partition` | Use `/dev/sda`, not `/dev/sda1`. |
+| `a partition of /dev/sda is mounted - eject it first (web UI 'Eject USB stick' or: sudo trellis-usb umount)` | Eject first. |
+| `mkfs.exfat missing: sudo apt install exfatprogs` | Install it. |
+| `aborted, nothing changed` | You typed something other than the device name. |
+
+**On Windows:** File Explorer → right-click the stick → **Format** → File system **exFAT**, Volume label **TRELLIS**. Or in an admin PowerShell: `Format-Volume -DriveLetter E -FileSystem exFAT -NewFileSystemLabel TRELLIS` (check the drive letter twice). **macOS:** Disk Utility → Erase → Format **ExFAT**, Scheme **Master Boot Record**, Name `TRELLIS`.
+
+**FAT32 (vfat) works but isn't recommended** (4 GB file limit, weaker against power cuts): the UI shows `filesystem vfat: exFAT is recommended (readable on Windows and macOS)`.
+
+**Marker warning:** `this stick was prepared for camera 'X'; photos go to its trellis-data/<id>/ folder`. The stick's `TRELLIS_CAMERA.txt` names another camera. Harmless: each camera writes to its own `trellis-data/<camera_id>/` folder. Re-prepare the stick if you want it to belong to this camera.
+
+<a id="usb-full"></a>
+### 14.4 Stick full
+
+The stick counts as **full** below `storage.min_free_mb` (default 500 MB): the reason reads `full`, and the camera falls back as in [§14.6](#usb-photos-on-sd). With RAW on, DNGs pause earlier ([§15.1](#raw-not-written)). **Days left (stick)** on the Status tab and `diagnose.sh` (`Stick free space`, WARN under 3 days) give warning. **Fix:** Eject, copy the data off on a PC ([§20.3](#integrity-verify)), delete old day folders from `trellis-data\<camera_id>\` on the stick or use a fresh prepared stick, re-insert.
+
+<a id="usb-repair-drive"></a>
+### 14.5 Stick read-only, I/O errors, or the write test fails
+
+**Symptom:** reason `read-only`, `not writable`, `I/O error: …` or `write test failed: …`; `diagnose.sh`: `[FAIL] Read-only` / `[FAIL] Write test` / `[WARN] USB errors (dmesg)`.
+
+**Likely causes:** the filesystem was damaged by a pull without Eject or a power cut, and the kernel remounted it read-only (`errors=remount-ro`); a worn or fake stick; under-voltage ([§14.8](#usb-power)).
+
+**Fix:** Eject (`sudo trellis-usb umount`), repair on a PC (Windows **Scan and fix** / `chkdsk E: /f`), copy the data off, then re-prepare ([§14.3](#usb-wrong-fs)). A stick that fails again: replace it, and test the new one at full capacity (H2testw) before use.
+
+<a id="usb-photos-on-sd"></a>
+### 14.6 Photos went to the SD card, or were not saved at all
+
+`storage.usb.fallback` (Settings → *USB stick storage* → "When the stick is missing / ejected / full") decides what happens when the stick isn't usable:
+
+| Fallback | What you see | Effect |
+|---|---|---|
+| `sd` (default) | Banner `USB stick <reason>, saving to SD` | Photos go to the SD card, which keeps an extra `storage.usb.sd_reserve_mb` (2 GB) free for the OS. Move them later ([§14.7](#usb-migration)). |
+| `skip` | Banner `USB stick <reason>: photos are NOT being saved (fallback: skip)`; Saving to `nowhere (skipping)` | Scheduled slots are logged in `skipped.csv` with reason `no_storage`; **Capture now** says `Not saved: USB stick …`. |
+
+**"Stick required: show a missing stick as an error"** only changes the display (`USB stick required but <reason>` as an error); it doesn't stop captures.
+
+`<reason>` is one of: `missing`, `removed without eject`, `wrong label 'X' (expected 'TRELLIS')`, `I/O error: …`, `read-only`, `not writable`, `write test failed: …`, `full`, `ejected`.
+
+**Ejected and forgot to re-insert:** after **Eject USB stick** the UI says `Safe to remove the USB stick (N photos on it). Until a stick is inserted again new photos are saved to the SD card.` Insert the stick and press **Mount USB stick** (or wait: inserting it mounts it automatically).
+
+<a id="usb-migration"></a>
+### 14.7 Moving photos from the SD card to the stick
+
+**Move N photos from SD to USB** (Status → USB stick) copies every SD-card photo, sidecar and DNG to the stick, verifies each copy by SHA-256 checksum, moves its CSV rows to the stick's CSVs, then deletes it from the SD card. It works in batches of 25, so an interrupted move (stick pulled, power cut) leaves nothing half-done: **press the button again** and it continues where it stopped. Progress shows as **Moving photos**; the result as **Last move**. `events.csv` gets `usb_migration_start` and `usb_migration_done`. Moved rows get `migrated_utc` in `captures.csv` and a `migrated` block in the sidecar.
+
+| "stopped: …" message | Fix |
+|---|---|
+| `USB stick no longer usable (<reason>)` | [§14.1](#usb-not-mounting) / [§14.5](#usb-repair-drive); then run again. |
+| `USB stick full` | [§14.4](#usb-full). |
+| `<day>/<stem>.jpg already exists on the stick with different content` | Two different photos with the same name (clock went backwards, [§20.2](#integrity-clock)). Nothing is overwritten. Copy the SD-card file off by hand and keep both. |
+| `verification failed for <file>` | The copy didn't match: a failing stick ([§14.5](#usb-repair-drive)). The SD copy is kept. |
+| `commit failed` / `merging logs failed` | Check `journalctl -u trellis-cam`; run again. Escalate if it repeats. |
+
+<a id="usb-power"></a>
+### 14.8 Power problems with a stick
+
+The Pi 5 limits USB ports to 600 mA in total unless it has a 5 A supply (then 1.6 A). A stick drawing more, or a 15 W supply near its limit, gives under-voltage, USB resets (`USB errors (dmesg)`) and `I/O error` reasons. **Fix:** use the **official 27 W (5.1 V 5 A)** supply; use a low-power stick (avoid USB SSDs and hubs). `diagnose.sh` prints the current limit as INFO and flags `Power with stick`. Setting `usb_max_current_enable=1` without a 5 A supply is not recommended.
+
+<a id="usb-other"></a>
+### 14.9 Other USB stick messages
+
+| Message | Cause / fix |
+|---|---|
+| `Could not unmount the USB stick: umount failed (busy?); open files: …` | A shell or program has a file open on the stick (often an SSH session `cd`'ed into `/media/trellis-usb`). Close it, try again. |
+| State `ejecting…` for a long time | A capture or move is finishing first ("Eject the USB stick? A photo in progress is finished first."). Wait. |
+| State `mounted but not used: <reason>` | The stick is mounted but failed a check; see the reason above. |
+| `USB storage is not enabled (storage.usb.enabled)` | The USB buttons only work after `install.sh --usb-storage` and with *Save photos to the USB stick (label TRELLIS)* ticked. |
+
+---
+
+<a id="raw-averaging"></a>
+## 15. RAW (DNG) and frame averaging
+
+Settings → *Noise reduction & RAW*: **Noise reduction: average N frames** (1 = off, up to 16; 4–8 recommended), **Save RAW (DNG) as well** and **Save a DNG on every Nth photo (1 = every photo)**.
+
+<a id="raw-not-written"></a>
+### 15.1 No DNG files, or DNGs stopped
+
+| What you see | Cause / fix |
+|---|---|
+| `RAW (DNG) paused: N MB free on the USB stick (DNGs need more than X MB); JPEGs continue down to M MB` | Space: a DNG (about 24 MB) is only written when free space stays above `storage.min_free_mb` + `storage.raw_reserve_mb` (2 GB). Free up space ([§6.4](#low-disk), [§14.4](#usb-full)); the log shows `DNG skipped: …`. |
+| Banner "RAW is on: the SD card is full in about N days …" / `diagnose.sh`: `Disk days left (RAW on)` | Plan ahead: use a stick, or a DNG every Nth photo. |
+| Sidecar `"RawError": "raw stream not configured"`; log `RAW capture requested but no raw stream could be configured; saving JPEG only` | The camera couldn't fit a raw stream ([§2.2](#camera-config-memory)). Reboot; turn averaging down. |
+| `"RawError": "raw capture failed: …"` / `"writing DNG failed: …"`; log `storing DNG … failed: …` | Camera or storage error at that moment; check the log and the medium. |
+| DNG only on some photos | Expected with **every Nth photo** > 1. |
+| Settings: `camera.raw.enabled: RAW (DNG) capture needs a board with at least 1 GB RAM …`; log `camera.raw.enabled is set but this board has only N MB RAM; RAW (DNG) capture needs >= 1 GB - disabled` | Zero 2 W (512 MB): RAW isn't supported. |
+| Wizard: `RAW needs a board with at least 1 GB RAM.` | Same. |
+
+The ZIP of a day only includes DNGs with the **ZIP + RAW** button (or **+RAW** in the day list) ([§5.5](#zip-download)).
+
+<a id="raw-memory"></a>
+### 15.2 Averaging: slow, blurry or ghosted frames, memory
+
+- **Slow:** each extra frame adds about one frame time; 8 frames add a few seconds per photo, and live view pauses meanwhile ([§2.6](#slow-captures)).
+- **Ghosting or soft leaves:** the frames are taken over `AveragingSpanS` seconds (in the sidecar). Leaves moving in a fan's airflow blur. Use fewer frames, or turn the fan away from the plants during captures.
+- **Memory:** the log shows `averaging capped at 4 frames (requested N): this board has only N MB RAM` on small boards. Out-of-memory kills (`journalctl -k | grep -i "out of memory"`) with RAW plus 16 frames on a 1 GB Pi 5: use 4–8 frames.
+- Sidecar `AveragedFrames` (frames actually averaged) and `AveragingRequestedFrames` show whether averaging was reduced.
+
+<a id="averaging-auto-exposure"></a>
+### 15.3 "Averaging with AUTO exposure"
+
+The banner `Averaging with AUTO exposure: frames may differ in brightness - lock the exposure (Calibrate & lock)` means averaging is on while the exposure is automatic. The averaged frames can differ in brightness (`AveragingEvSpreadPct` in the sidecar; `AveragingWithAutoExposure: true`). **Fix:** **Calibrate & lock**, or lock the exposure in the setup wizard.
+
+---
+
+<a id="auto-adjust"></a>
+## 16. Automatic adjustment (auto-adjust)
+
+Settings → *Automatic adjustment (colour, brightness, focus)* sets one mode each for **White balance (colour)** (`locked (recommended)`, `daily: for changing light`, `reference: advanced, grey card in view`, `auto: not for research`), **Exposure (brightness)** (`locked (recommended)`, `daily`, `bounded: small steps toward a target`) and **Focus** (`daily (recommended)`, `locked`). The Status tab's **Automatic adjustment** card shows **Last daily run**, **Reference patch**, **Reading**, **Patch error**, **Focus score (FoM)** and the buttons **Recalibrate now**, **Set reference patch**, **Read patch now**, **Clear patch**. Every change is logged ([§19.2](#events-csv)), so nothing changes silently.
+
+<a id="aa-colour-changed"></a>
+### 16.1 The colour or brightness changed
+
+**Symptom:** a step change in colour or brightness in the timelapse; the render report's `gain_*` jumps.
+
+**Checks:** find what changed and when:
+```bash
+grep -E "auto_adjust|calibrate|set_colour_lock|config_change" ~/trellis-data/events.csv | tail -20
+```
+(on the stick: `/media/trellis-usb/trellis-data/<camera_id>/events.csv`). Or the dashboard's events list. In `captures.csv`, the columns `wb_mode`, `exposure_mode`, `patch_error_pct`, `wb_referenced` and `auto_adjust_changes` show the state per photo.
+
+| Event | Meaning |
+|---|---|
+| `auto_adjust` | A `reference` or `bounded` loop changed a setting; `details.adjustments` lists old and new values and the reason. |
+| `auto_adjust_daily` | The daily re-lock after lights-on ([§16.2](#aa-daily)). |
+| `auto_adjust_daily_failed` / `auto_adjust_failed` | The adjustment failed; the old values stay. See `error`. |
+| `auto_adjust_recalibrate` | **Recalibrate now** was pressed. |
+| `calibrate`, `set_colour_lock`, `config_change` | Someone locked, re-locked or edited settings by hand. |
+
+**Fix:** if the change is unwanted, switch the part to `locked` and lock it again under the experiment light. Mark the change time as a discontinuity in the analysis. `auto: not for research` changes colour every frame: don't use it for measurements.
+
+<a id="aa-daily"></a>
+### 16.2 Daily recalibration ran twice, or never
+
+**How it decides:** a new **light period** starts once the scene has been dark (by the dark-skip thresholds, [§6.2](#dark-skip)) for at least **60 minutes**. The daily run happens on the first scheduled photo after the lights have been on for **5 minutes**, if the last run was before this light period and at least **12 hours** ago. It never runs while the latest frame is dark. If the lights never go off, it runs again after 24 hours. **Recalibrate now** runs it at once. A failed run waits for the next light period.
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| **Never** runs | No part set to `daily`. / The dark-skip thresholds are too low, so lights-off is never detected (and too high: every frame counts as dark). / Lights-off is shorter than 60 min. / No scheduled photos (paused, outside active hours). / Focus `daily` on a camera without autofocus (`This camera has no autofocus: daily focus is ignored (focus stays locked).`). / The run failed (`auto_adjust_daily_failed`). | Measure lights ON/OFF in the setup wizard ([§17.1](#setup-wizard)); check **Last daily run**; check `events.csv`. |
+| Runs **twice** a day | Two light periods separated by more than 60 min of dark and more than 12 h apart (for example a long photoperiod with a dark break). / **Recalibrate now** pressed. / A cloud or shadow over a daylight-lit tray counts as dark for 60+ min. | Shorten the dark break below 60 min, or switch the part to `locked`. In a daylit greenhouse use `locked`. |
+| Runs at the wrong time of day | The run waits 5 min after lights-on, then for the next scheduled photo; with long intervals that's later. | Expected. |
+
+`.auto_adjust_state.json` in `data_dir` remembers the last run across restarts. Deleting it allows an extra run.
+
+<a id="aa-patch"></a>
+### 16.3 The reference patch is read badly
+
+With white balance `reference`, a grey or white card in the frame (drawn with **Set reference patch**) is measured on every photo. If the reading isn't trustworthy, the frame is skipped for correction and the Status card's **Reading** shows why:
+
+| Reason (as shown) | Cause / fix |
+|---|---|
+| `patch N% occluded (leaf, shadow or dirt)` | A leaf has grown over the card, or a shadow. Move the card or redraw the patch on a clear part. |
+| `glare on N% of the patch` | Specular reflection from the lights. Tilt the card slightly, use a matte card. |
+| `channel(s) R clipped in most of the patch - lower the exposure, or angle/shade the white reference` / `patch clipped …` | Card too bright: lower exposure or use a grey (not white) card. |
+| `patch too dark (lowest channel N/255)` | Card in shadow or exposure too low. |
+| `patch unevenly lit (N% across it)` / `light colour varies across the patch (N%): mixed light` | Half the card in shadow, or mixed light sources. |
+| `only N% of the patch is clean (glare …, occluded …, clipped …)` | Several of the above. |
+| `patch too small (N px)` / `patch outside the image` / `patch is black` | Redraw a bigger patch on the card. |
+| `patch quality flagged (…) - reading skipped` | The frame was skipped for correction. |
+| Flags `occluded`, `glare`, `nonuniform`, `mixed_light`, `clipping`, `noisy`, `small` | **Marginal**: the reading is used but watch it. |
+| `White balance is set to 'reference' but no reference patch is set: …` | Draw one (**Set reference patch**) or switch to `locked`. |
+| `auto_adjust_roi` event: `image flip changed: reference patch cleared, draw it again` | The flips changed ([§2.7](#image-orientation)). Redraw. |
+
+**Escalate** if `patch_error_pct` in `captures.csv` keeps growing with a clean card: the light colour may be drifting (ageing LEDs).
+
+<a id="aa-focus-drift"></a>
+### 16.4 Focus-drift alert
+
+`events.csv` gets a `focus_drift` row with the hint `sharpness fell well below the reference: check focus / lens / condensation` when sharpness (`FocusFoM`, or an image measure) falls more than **30 %** below the reference for **3** photos in a row. The reference is the first photo after start-up or after a lock. `captures.csv` column `sharpness_drop_pct` shows the trend.
+
+**Likely causes:** condensation ([§11.2](#fogging)); the camera moved or the mount sagged ([§11.3](#gopro-mount)); plants grew towards the lens; dust; a much darker or emptier scene (fewer edges). **Fix:** check the latest photo with **Focus check**, clean or dry the lens, re-focus and lock ([§2.4](#blurry)). A re-focus invalidates a measurement calibration ([§17.4](#profile-invalidated)).
+
+---
+
+<a id="wizards"></a>
+## 17. Setup wizard and calibration wizard
+
+<a id="setup-wizard"></a>
+### 17.1 Setup wizard (`http://10.42.0.1/setup`)
+
+Open it from the **Setup wizard** link, or **Re-run setup**. It **pauses the schedule** while it runs ("Scheduled photos paused for the setup.") and restarts it in the last step. If you leave mid-way, press **Resume schedule** on the Status tab.
+
+| Step | Typical problem / message | Fix |
+|---|---|---|
+| Any | `Cannot reach the camera: …` | Network or service: [§3.5](#page-wont-load). Press **Retry**. |
+| Welcome & clock | `Camera clock differs from this phone by N s and could not be set: …` | [§7.2](#phone-time-sync). Use **Set camera clock from this phone**. Time-zone warning: [§7.4](#timezone). |
+| Experiment | `Camera ID is N characters; at most 17 fit on the camera label` | Shorten it ([§5.4](#settings-rejected)). |
+| Storage | `WILL NOT FIT: …` / `Fix: use a bigger USB stick, a longer interval, turn RAW off …` | The estimate exceeds free space. Follow the fix line, or [§14](#usb-stick). |
+| Framing | Upside down / mirrored | **Turn picture 180°** ([§2.7](#image-orientation)). `Corners crossed: keep the order top-left, top-right, bottom-right, bottom-left.` / `tray_roi: the corners must form a convex outline …` / `… too small (less than 2% of the frame)`: redraw the tray outline. |
+| Focus | `Autofocus did not report success: check with the meter.` / `Focus crop failed: …` / `Focus failed: …` / `lens_position must be 0-15 dioptres` | Put texture (a plant, a printed target) at plant height, light it, try **Autofocus & lock** again, or set the lens by hand ([§2.4](#blurry)). |
+| Lights & dark-skip | `a lights-ON brightness reading is required` / `Light measurement failed: …` | Measure with the lights on first. If you can't switch the lights off, use **I can't switch them off now**; the thresholds are then estimated. |
+| Colour & exposure | `The camera was still adjusting (flickering or changing light?). …` / `Setting colour failed: …` / `Reference mode needs a grey-card area (reference ROI): set it in Settings first` | [§5.6](#calibrate-lock), [§16.3](#aa-patch). |
+| Image quality | `RAW needs a board with at least 1 GB RAM.` | [§15.1](#raw-not-written). |
+| Test & start | `Take a test photo first.` / `Test capture failed: …` / the checklist warnings (`Clipping: …`, `Exposure is on AUTO: brightness can drift between photos`, `The test photo would count as DARK and be skipped: check the lights / thresholds`, `RAW is on but no DNG was saved`, `Saved to the SD card, NOT the USB stick`, `Camera clock differs from this phone by N s: go back to step 1 and sync it`) | Go back to the step named. Each item links to its fix. |
+| Test & start | `Pick a start time in the future.` / `start_at must be in the future` / `… at most 30 days ahead` / `Enter both times, or untick the timer box.` | Fix the start time or the timer. |
+
+The wizard's USB text says "tap Eject USB"; the button is called **Eject USB stick**. The report is saved as `setup_report.json` (`no setup report yet` until the first finish).
+
+<a id="calibration-wizard"></a>
+### 17.2 Measurement calibration wizard (`http://10.42.0.1/calibrate`)
+
+Open it with **Measurement calibration** on the Status tab. It takes shots in 6 steps (1. Scale (mm per pixel), 2. Lens distortion (checkerboard), 3. Colour chart, 4. Flat field (vignetting + uneven light) with a dark frame, 5. Reference patch (optional), 6. Summary) into `_calibration/<session_id>/` on the active medium. Each shot gets a quick on-camera sanity check:
+
+| Sanity warning | Fix |
+|---|---|
+| `no checkerboard found in the preview: is the whole board in the frame and sharp?` | All 9 × 6 inner corners must be visible, flat and in focus; avoid glare. |
+| `the board touches the frame edge: all 9 x 6 inner corners must be visible` | Move it inwards slightly. |
+| `N% of the frame is clipped white: lower the exposure or tilt the target …` | Lower exposure or tilt. |
+| `very dark frame: are the grow lights on?` | Lights on. |
+| `little black-and-white contrast: is the scale bar in the frame?` | Put the scale bar in view. |
+| `few saturated colours in the frame: is the colour chart visible?` | Show the whole chart. |
+| `parts of the frame are much darker: does the sheet cover the whole tray?` | The flat-field sheet must cover the frame. |
+| `not dark (mean N/255): cover the lens completely` | For the dark frame, cover the lens fully. |
+| `no DNG saved: …` | Turn RAW on (**Turn RAW on**) if you want DNGs. |
+
+| Error | Fix |
+|---|---|
+| `Start a session first.` | Press **Start new session** (or **Resume** an unfinished one). |
+| `not enough free space (N MB) for a calibration shot` | Free space ([§6.4](#low-disk)). |
+| `already N <step> shots in this session` | Limit per step reached; delete bad ones (**Delete this shot**) or finish. |
+| `this session is finished; start a new one` | Start a new session. |
+| `cannot create the session folder: …` / `Capture failed: …` | Storage or camera problem: [§14](#usb-stick), [§2](#camera). |
+
+**Lock focus before calibrating.** A calibration is only valid for the lens position it was taken at.
+
+<a id="desktop-calibration"></a>
+### 17.3 Computing the profile on the PC (`trellis_calib`)
+
+**(being finalised — verify against the device:** the code landed while this guide was written.)
+
+Copy `_calibration/<session>/` **into the dataset folder** next to the day folders and `events.csv`, then from the `desktop` folder:
+```powershell
+..\.venv\Scripts\python.exe -m trellis_calib "D:\plantcam\exp-07\_calibration\<session>"
+..\.venv\Scripts\python.exe -m trellis_calib --status "D:\plantcam\exp-07"
+```
+It writes `calibration_profile.json` and `report.html` in the session folder (options `--out`, `--square-mm`, `--bar-mm`, `--alpha`, `--model`, `--events`, `--no-report`, `--workers`). Exit code 1 if a step failed, 2 for a bad path or option.
+
+| Message | Cause / fix |
+|---|---|
+| `distortion: the 9x6 checkerboard was not found in any shot` / `only N usable checkerboard view(s); need >= 3 (10-20 recommended)` | **Checkerboard not detected.** Print it flat (glued to card), matte, with a white border; shots sharp and fully in frame; avoid glare. Take 10–20 shots. If your board has another pattern, it must be 9 × 6 inner corners. |
+| `reprojection RMS x px > 1.0 px: blurred or badly detected shots?` / `reprojection RMS x px is above the 0.5 px target` | **High reprojection error.** Motion blur (hold the board still), a warped board, wrong focus. Delete blurred shots and recompute; give the measured `--square-mm`. |
+| `the board covered only N% of the frame; take more shots near the edges and corners` / `only N views used (10-20 recommended)` | Use the zone checklist: cover every zone, including corners, with some tilt. |
+| `scale: scale bar not found in any shot` / `px/mm did not grow with height: check the heights entered for the scale shots` / `scale shots at the same height disagree by x%: tray tilted or bar not flat?` | Retake the scale shots; enter correct heights; give `--bar-mm` (measured length of the printed bar). |
+| `colour: colour chart not found; click the centres of patches 1, 6, 24 and 19 …` / `only N unclipped patches could be measured (need >= 10)` | Show the full chart without glare; lower exposure. |
+| `flat_field: no flat-field shots` / `only N% of the frame looks like the sheet …` / `dark frame is not dark …` | Retake with the sheet covering everything, lens fully covered for the dark frame. |
+| `focus was not locked (manual) during the session: …` | Lock focus and recalibrate. |
+| `camera settings changed during the calibration session (see events.csv)` | Someone changed settings mid-session. Recalibrate. |
+| `no calibration_profile.json found for … (run python -m trellis_calib on the _calibration/<session> folder first)` | Compute the profile first. |
+
+<a id="profile-invalidated"></a>
+### 17.4 Profile invalidated after the camera moved
+
+A profile is **valid until the camera is moved, refocused or its resolution / flips change** (checked from `events.csv`); colour also until exposure or white balance change; and it warns after 90 days. `--status` shows `validity: valid`, `warn` or `invalid`, with lines such as `camera moved or refocused at <time> (<reason>): the calibration is not valid for later frames; run the calibration wizard again`.
+
+**Events that invalidate the geometry** (distortion, scale): a move, a refocus (focus `calibrate`, a lens-position change, a daily autofocus), a flip or resolution `config_change`. **Fix:** frames before the event can use the old profile; run the calibration wizard again for frames after it. To avoid it: lock focus (focus mode `locked`, not `daily`), don't touch the flips, and don't move the camera during the experiment.
+
+---
+
+<a id="sam3"></a>
+## 18. SAM 3.1 segmentation on the desktop (`trellis_segment`)
+
+`python -m trellis_segment DATA_DIR` segments plants and tracks them per tray cell. The default `--backend color` runs in the main `.venv`. `--backend sam3` (SAM 3.1 / SAM 3) runs in a **separate** `.venv-sam` at the repo root. Results go to `DATA_DIR\_analysis\segment\`; `run.json` records the model actually used and any `load_notes`. Exit codes: 2 for a segmentation error, 3 for a missing package.
+
+<a id="sam3-install"></a>
+### 18.1 Installing `.venv-sam`: Python 3.12, CUDA not available
+
+SAM needs **Python ≥ 3.12**, PyTorch ≥ 2.7 and CUDA ≥ 12.6. From the repo root (Command Prompt; see `desktop\trellis_segment\README.md`):
+```bat
+pyenv install 3.12.9
+%USERPROFILE%\.pyenv\pyenv-win\versions\3.12.9\python.exe -m venv .venv-sam
+.venv-sam\Scripts\python -m pip install torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+.venv-sam\Scripts\python -m pip install -r desktop\requirements-sam.txt
+.venv-sam\Scripts\python -c "import torch; print(torch.cuda.is_available())"
+```
+In PowerShell write the second line as `& "$env:USERPROFILE\.pyenv\pyenv-win\versions\3.12.9\python.exe" -m venv .venv-sam`.
+
+| Problem | Cause / fix |
+|---|---|
+| `pyenv` not recognised | Install pyenv-win (user-level), open a new terminal. |
+| `the sam3 backend needs the .venv-sam environment …` (exit 3) | You ran `--backend sam3` with the main `.venv`. Use `..\.venv-sam\Scripts\python -m trellis_segment …` from `desktop`. |
+| Last check prints `False`; the run says `CUDA not available; using the CPU` | PyTorch from the default index (CPU-only), or an old NVIDIA driver. Reinstall torch with the `--index-url …/cu128` line; update the NVIDIA driver (570 or newer). |
+| `pip` can't build `sam3` | Git missing (the requirement is a git URL), or Python < 3.12 in the venv. |
+
+<a id="sam3-memory"></a>
+### 18.2 GTX 1650 out of memory, CPU fallback
+
+On a 4 GB GPU (GTX 1650) the model is kept in fp16 (~1.7 GB). On a CUDA out-of-memory error the frame is retried at a smaller working size, down to about 800 px: `WARNING: CUDA out of memory; retrying at working size Npx`. If that still fails: `WARNING: falling back to the CPU (fp32) for the rest of this run - this is slow`. If the model doesn't fit at load: `model does not fit on the GPU; using the CPU (slow)`.
+
+**Fix:** close other GPU programs (browsers with hardware acceleration, games, the dashboard's video); don't use `--fp32`; drop `--tile` or use fewer tiles; run `--every 6` (hourly) for long experiments. CPU runs work but are slow.
+
+<a id="sam3-weights"></a>
+### 18.3 Gated weights: 401 / 403
+
+**(being finalised — verify against the device:** the weight-download code was changing when this guide was written.)
+
+The SAM checkpoints on Hugging Face are **gated**. A 401 or 403 error means you're not logged in or haven't been granted access.
+
+1. Sign in at huggingface.co, open `https://huggingface.co/facebook/sam3.1` **and** `https://huggingface.co/facebook/sam3`, accept the licence on both and wait until access shows as granted.
+2. Create a *read* access token (Settings → Access Tokens).
+3. `.venv-sam\Scripts\hf auth login` from the repo root and paste the token. **Don't paste the token into chat, tickets or scripts.**
+4. Run on 3 frames: `..\.venv-sam\Scripts\python -m trellis_segment D:\plantcam\camA --backend sam3 --limit 3 --overlays 1` (from `desktop`).
+
+`--checkpoint auto` tries SAM 3.1, then SAM 3; `run.json` → `model.load_notes` says why it fell back. `checkpoint file not found: …` means a wrong `--checkpoint` path.
+
+<a id="sam3-tracking"></a><a id="sam3-wrong-area"></a>
+### 18.4 Plants merged or not tracked; wrong mm²
+
+| Symptom | Cause / fix |
+|---|---|
+| Two plants get one ID; flag `merged:<id>` or `touching:<cell>` | Touching plants. Use a tray layout (`--layout tray.yaml`) so plants are assigned per cell. Treat those frames as approximate. |
+| A plant loses its ID | Missed for more than `--max-missed` frames (night, occlusion). Raise `--max-missed`; exclude dark frames with `--min-brightness`. |
+| Several IDs for one plant; flag `multi_part` | Part prompts (`leaf`, `cotyledon`) return parts: use `--prompts seedling` or `plant`, and a layout. |
+| Seedlings missed early on | Too small at the model's 1008 px: `--tile auto`. Tune `--score` (default 0.4). |
+| Soil, algae or green labels counted (colour backend) | Anything green counts: use `--backend sam3`, or `--color-method hsv` with tuned limits. |
+| `area_mm2` empty | No scale: **Measure scale** in the dashboard first ([§10](#dashboard)). |
+| mm² wrong by 5–15 % | Scale measured at a different height than the canopy (a 2 cm difference at 30–40 cm is 10–14 % in area), or no lens-distortion correction. Measure the scale at plant height; use a measurement calibration ([§17](#wizards)). |
+| `existing results … were made with different … settings; re-run with --force …` | Keep the old results, or `--force`. |
+| `no frames selected` | Filters (`--start`, `--end`, `--hours`, `--triggers`) removed everything. |
+
+---
+
+<a id="reading-logs"></a>
+## 19. Reading the logs
+
+<a id="journal"></a>
+### 19.1 The service journal: `journalctl -u trellis-cam`
+
+```bash
+journalctl -u trellis-cam -n 200 --no-pager     # last 200 lines
+journalctl -u trellis-cam -f                     # follow live
+journalctl -u trellis-cam --since "2026-05-01 06:00" --until "2026-05-01 09:00"
+journalctl -u trellis-cam -p warning -b          # warnings and errors since boot
+```
+Each line is `<time> <LEVEL> <module>: <message>`. Lines to know:
+
+| Line | Meaning | Section |
+|---|---|---|
+| `trellis_cam <version>: camera=picamera2 data_dir=… web=http://0.0.0.0:80` | Started | – |
+| `camera configured: main=… lores=… raw=… hflip=… vflip=… buffers=N` | Camera OK | [§2.2](#camera-config-memory) |
+| `could not configure camera: …` | Start-up failure | [§2.1](#camera-not-detected) |
+| `invalid configuration in …: …` | Bad config | [§5.1](#cannot-reach-service) |
+| `skipped dark frame (lux 3.20 < 5)` | Dark skip | [§6.2](#dark-skip) |
+| `skipping slot …: N s late (clock jump?)`, `clock moved backwards …` | Clock jump | [§6.3](#clock-jump-slots) |
+| `scheduled capture failed: …`, `Capture failed: …`, `Saving capture failed: …` | Capture error | [§5.1](#cannot-reach-service) |
+| `Low disk space on …` | Space | [§6.4](#low-disk) |
+| `file … exists; using suffix _2` | Clock went backwards | [§6.5](#duplicate-suffix) |
+| `USB stick not ready (<reason>)`, `slot skipped: … (storage.usb.fallback = skip)`, `trellis-usb mount: …` | USB | [§14](#usb-stick) |
+| `DNG skipped: …`, `storing DNG … failed: …`, `averaging capped at 4 frames …` | RAW / averaging | [§15](#raw-averaging) |
+| `system clock set from client: drift 312.0s` | Phone set the clock | [§7.2](#phone-time-sync) |
+| `daily auto_adjust calibration failed` | Auto-adjust | [§16.2](#aa-daily) |
+| `live view started (jpeg encoder …)`, `live encoder … failed to start: …` | Live view | [§5.2](#live-view) |
+
+<a id="events-csv"></a>
+### 19.2 `events.csv`
+
+Columns: `timestamp_utc`, `timestamp_local`, `event`, `details` (JSON). One row per event that matters for the data:
+
+| Event(s) | Written when |
+|---|---|
+| `service_start`, `service_stop` | Service starts or stops cleanly. A `service_start` without a `service_stop` before it = crash or power cut ([§20.1](#integrity-power-cut)). |
+| `config_change`, `config_import` | Settings saved or imported (`details` lists the changed keys). |
+| `schedule_paused`, `schedule_resumed` | Pause / Resume schedule (also by the setup wizard). |
+| `calibrate`, `set_colour_lock` | Calibrate & lock / Set colour & lock ([§5.6](#calibrate-lock)). |
+| `auto_adjust`, `auto_adjust_daily`, `auto_adjust_daily_failed`, `auto_adjust_failed`, `auto_adjust_roi`, `auto_adjust_recalibrate`, `focus_drift` | Auto-adjust ([§16](#auto-adjust)). |
+| `usb_ready`, `usb_lost`, `usb_removed`, `usb_unavailable`, `usb_eject`, `usb_eject_failed`, `usb_io_error`, `usb_migration_start`, `usb_migration_done` | USB stick ([§14](#usb-stick)). |
+| `clock_set` | Clock set from a phone (`old_utc`, `new_utc`) ([§7.2](#phone-time-sync)). |
+| `setup` | Setup wizard finished. |
+| `calibration_session_start`, `calibration_session` | Calibration wizard ([§17.2](#calibration-wizard)). |
+
+Each medium has its own `events.csv`; a USB event is written to the medium in use at the time.
+
+<a id="skipped-csv"></a>
+### 19.3 `skipped.csv`: skip reasons
+
+Columns: `timestamp_utc`, `timestamp_local`, `reason`, `brightness`, `lux`, `exposure_time_us`, `analogue_gain`. One row per **scheduled** slot that produced no photo for a known reason:
+
+| `reason` (exact text) | Meaning | Section |
+|---|---|---|
+| `brightness 4.2 < 10` | Mean brightness of the first frame below **Min. brightness** | [§6.2](#dark-skip) |
+| `lux 3.20 < 5` | Lux estimate below **Min. light (lux)** | [§6.2](#dark-skip) |
+| `no_storage` | The USB stick was unusable and the fallback is `skip` | [§14.6](#usb-photos-on-sd) |
+
+Slots that are **not** in `skipped.csv`: outside active hours, schedule paused, service not running (crash, power cut), `skipping slot … (clock jump?)`, low disk space (`Low disk space …` in the journal), capture errors. Find those as gaps ([§20.3](#integrity-verify)).
+
+<a id="captures-csv"></a>
+### 19.4 `captures.csv`
+
+One row per **kept** photo on that medium: `timestamp_utc`, `timestamp_local`, `file` (`YYYY-MM-DD/<name>.jpg`), `trigger` (`schedule` or `manual`), `exposure_time_us`, `analogue_gain`, `colour_gain_r`, `colour_gain_b`, `lens_position`, `lux`, `colour_temperature`, `sensor_temperature`, `clipped_high_pct`, `storage`, `volume_label`, `volume_uuid`, `migrated_utc`, then the auto-adjust columns `wb_mode`, `exposure_mode`, `focus_mode`, `patch_r`, `patch_g`, `patch_b`, `patch_error_pct`, `asshot_neutral_r`, `asshot_neutral_b`, `sharpness_drop_pct`, `wb_referenced`, `auto_adjust_changes`. An older file keeps its original header; new columns only appear in new files.
+
+<a id="sidecar-fields"></a>
+### 19.5 Sidecar JSON fields
+
+Every photo has a `<name>.json` next to it:
+
+| Field | Meaning |
+|---|---|
+| `camera_id`, `hostname`, `software_version` | Which camera and software. |
+| `file`, `raw_file` | The JPEG and its DNG (if any). |
+| `trigger` | `schedule` or `manual`. |
+| `timestamp_utc`, `timestamp_local`, `timestamp_unix` | Capture time. |
+| `ntp_synced` | `false` in hotspot mode, always. Not proof of a wrong time ([§20.2](#integrity-clock)). |
+| `resolution`, `settings` | Image size and the camera settings in force. |
+| `metadata` | Camera metadata: `ExposureTime`, `AnalogueGain`, `ColourGains`, `LensPosition`, `Lux`, `SensorTemperature`, `FocusFoM`, `AfCycleSuccess`, `MeanBrightness`, `Histogram`, `ClippedHighPct`/`ClippedLowPct`, `AveragedFrames`, `AveragingRequestedFrames`, `AveragingWithAutoExposure`, `AveragingEvSpreadPct`, `AveragingSpanS`, `RawError`, … |
+| `storage`, `volume` (`label`, `uuid`) | Where it was written (`usb` or `sd`). |
+| `auto_adjust` | Auto-adjust state and decisions for this frame. |
+| `migrated` | Present after a move from SD to USB. |
+| `mock` | `true` only with the synthetic camera. |
+
+---
+
+<a id="data-integrity"></a>
+## 20. Research data integrity
+
+<a id="integrity-power-cut"></a>
+### 20.1 Power cut during a capture
+
+**What is safe:** a JPEG, sidecar or DNG that has its final name was written completely (temp file, `fsync`, rename, folder `fsync`). **What can happen:** the photo being taken is lost; a `.capture-tmp.jpg`, `.capture-tmp.dng` or `*.part` file remains; the last line of a CSV is cut short; a USB stick pulled or unpowered without Eject can lose recent files or need a repair ([§14.2](#usb-pulled)); without the RTC battery, the clock restarts behind ([§7.1](#wrong-time-power-cut)).
+
+**After a power cut:** open the web UI from a phone (sets the clock), run `diagnose.sh` (`Leftover temp file`, `Duplicate timestamps`, `Gaps today`), then check the dataset ([§20.3](#integrity-verify)). In `events.csv`, a `service_start` without a `service_stop` before it marks the outage.
+
+<a id="integrity-clock"></a>
+### 20.2 Clock jumps
+
+**Signs:** `clock_set` rows in `events.csv` (`old_utc` → `new_utc`, the size of the jump); timestamps going backwards in `captures.csv`; `_2` files; `skipping slot … (clock jump?)` in the journal; a `Last capture` in the FUTURE.
+
+**What it means for the data:** photos between the power-up and the `clock_set` have timestamps that are off by the jump. The **order** of photos is still right (they were taken one after the other). **Fix:** don't rename files. Record the affected period and the offset (from `clock_set`) in your lab notebook, and correct in the analysis. Prevent it with the RTC battery ([§7.3](#rtc)).
+
+<a id="integrity-verify"></a>
+### 20.3 Verifying a dataset against `captures.csv`
+
+After copying data off (and before deleting it from the camera), run the checker in this folder on the copy:
+```powershell
+python "C:\Users\<you>\Documents\trellis plant cam\docs\troubleshooting\verify_dataset.py" "D:\plantcam\exp-07" --decode
+```
+It needs only Python (Pillow for `--decode`) and never changes files. It reports: rows whose JPEG is missing; JPEGs not in `captures.csv`; files listed twice; JPEGs without a sidecar and sidecars without a JPEG; zero-byte files and DNGs under 20 MB; leftover temp files; `_2` files; invalid sidecar JSON; JPEGs that don't decode (`--decode`); duplicate or backwards timestamps; and gaps between scheduled photos **not** explained by `skipped.csv` (`--interval SECONDS` if the median is wrong). Exit code 0 = clean.
+
+Also compare counts on the camera and the copy: `find ~/trellis-data -name '*.jpg' -not -path '*/.thumbs/*' | wc -l` on the Pi (on the stick: `/media/trellis-usb/trellis-data/<camera_id>`), and the checker's JPEG count.
+
+Run it on **each medium separately**: SD-card fallback photos are in the SD card's `captures.csv` until they're moved ([§14.7](#usb-migration)).
+
+<a id="integrity-duplicates"></a>
+### 20.4 Duplicate or missing timestamps
+
+| Finding | Cause | What to do |
+|---|---|---|
+| `_2` files / duplicate `timestamp_utc` | Clock went backwards ([§6.5](#duplicate-suffix)) | Keep both; use the order in `captures.csv` and the `clock_set` row to correct times. |
+| Gaps fully explained by `skipped.csv` | Dark skips or `no_storage` | Normal. |
+| Unexplained gaps | Outside active hours, schedule paused (`schedule_paused`), service down or power cut (`service_start` without `service_stop`), clock jump, low disk space | Match the gap with `events.csv` and the journal. |
+| Rows without a JPEG | Copy incomplete, or files deleted | Copy again from the camera. |
+| JPEGs without a row | Moved from another medium, or a CSV line lost to a power cut | Check the other medium's `captures.csv`; the sidecar has the same data as the row. |
+
+---
+
+<a id="anchors"></a>
+## Appendix: anchors and moved sections
+
+Stable link targets (use `TROUBLESHOOTING.md#<anchor>`): `quick-triage`, `ts-first-steps`, `ts-health-check`, `lockout-recovery` (and `05-locked-out-recovering-access-to-the-pi`), `lockout-hotspot-down`, `lockout-ble`, `lockout-password`, `lockout-ports`, `power-boot`, `undervoltage`, `sd-corruption`, `led-patterns`, `led-pi5`, `power-button-pi5`, `led-zero2w`, `led-flash-codes`, `slow-boot`, `camera-not-detected`, `camera-config-memory`, `colour-swap`, `blurry`, `noisy-dark`, `image-orientation`, `hotspot-not-visible`, `captive-portal`, `page-wont-load`, `bluetooth`, `ble-pin-lockout`, `ble-auto-off`, `live-view`, `preview-errors`, `settings-rejected`, `zip-download`, `calibrate-lock`, `no-photos`, `dark-skip`, `low-disk`, `duplicate-suffix`, `storage-layout`, `wrong-time-power-cut`, `phone-time-sync`, `rtc`, `timezone`, `sd-card-windows`, `card-wear`, `render`, `dashboard`, `overheating`, `fogging`, `gopro-mount`, `heat-set-inserts`, `folded-cable`, `usb-c-plug`, `print-fit`, `logo-artefacts`, `labels`, `usb-a-access`, `bug-report`, `diagnose`, `diagnose-bundle`, `diagnose-checks`, `usb-stick`, `usb-not-mounting`, `usb-pulled`, `usb-wrong-fs`, `usb-full`, `usb-photos-on-sd`, `usb-migration`, `usb-power`, `raw-averaging`, `raw-not-written`, `averaging-auto-exposure`, `auto-adjust`, `aa-colour-changed`, `aa-daily`, `aa-patch`, `aa-focus-drift`, `wizards`, `setup-wizard`, `calibration-wizard`, `desktop-calibration`, `profile-invalidated`, `sam3`, `sam3-install`, `sam3-memory`, `sam3-weights`, `sam3-tracking`, `reading-logs`, `journal`, `events-csv`, `skipped-csv`, `captures-csv`, `sidecar-fields`, `data-integrity`, `integrity-power-cut`, `integrity-clock`, `integrity-verify`, `integrity-duplicates`.
+
+**Moved or renamed (old number → new place):**
+- §1.3 "Green LED patterns" (Zero 2 W only) → §1.3 "Status LED and power button": Pi 5 in [§1.3.1](#led-pi5)–[§1.3.2](#power-button-pi5), Zero 2 W in [§1.3.3](#led-zero2w), flash codes in [§1.3.4](#led-flash-codes).
+- §2.2 "CMA memory errors (Pi Zero 2 W)" → [§2.2](#camera-config-memory), now for all boards.
+- §5.3 "Preview errors" → [§5.3](#preview-errors), now also exposure and focus checks.
+- §7.3 "RTC (DS3231)" → [§7.3](#rtc): Pi 5 battery in 7.3.1, DS3231 in 7.3.2.
+- §12.1 support bundle details → [§13](#diagnose).
+- Calibrate & lock problems (previously nowhere; TEST_PLAN CAM-07 pointed at §5.2) → [§5.6](#calibrate-lock).
+- New: §0.5 subsections, §1.4, §5.6–5.7, §11.6–11.11, §13–20.

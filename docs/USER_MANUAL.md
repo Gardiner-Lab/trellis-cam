@@ -1,940 +1,1166 @@
-# Trellis Cam: user manual
+# Trellis Cam user guide
 
-This manual is for researchers and technicians who receive a Trellis Cam that is **already built and installed**. It covers day-to-day operation: setting the camera up from a phone, running an experiment, getting the photos off, and making timelapse videos.
+For researchers and technicians who **run experiments** with a Trellis Cam that has already been built and installed. It covers connecting from a phone, setting up an experiment, keeping it running for weeks, getting the photos off, and turning them into videos and plant measurements on a PC. You don't need to be a programmer. Every command is given in full; copy it exactly.
 
-Other documents:
+Printable version: [user_guide/Trellis_Cam_User_Guide.pdf](user_guide/Trellis_Cam_User_Guide.pdf) (rebuilt from this file, see [Building the PDF](#building-the-pdf)).
 
 | If you need to… | Read |
 |---|---|
-| Build a camera or (re)install the software | [BUILD.md](BUILD.md) |
-| Calibrate for measurements (scale, colour, lens) | [CALIBRATION.md](CALIBRATION.md) |
+| Build a camera, print the case, (re)install the software | [BUILD.md](BUILD.md), the [assembly video](assembly_video/README.md) |
+| Calibrate for measurements in depth (scale, colour, lens, dark-skip) | [CALIBRATION.md](CALIBRATION.md) |
 | Fix a problem | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
-| Order parts | [../hardware/BOM.md](../hardware/BOM.md), [../hardware/ORDERING.md](../hardware/ORDERING.md) |
-| Print or modify the case | [../hardware/case/README.md](../hardware/case/README.md) |
+| A one-page card to keep next to the camera | [Quick start card](quickstart/quickstart-card.pdf) ([notes](quickstart/README.md)) |
+| Print camera labels | [hardware/label/README.md](../hardware/label/README.md) |
+| Order parts | [hardware/BOM.md](../hardware/BOM.md), [hardware/ORDERING.md](../hardware/ORDERING.md) |
+| The case (variants, mounting) | [hardware/case/README.md](../hardware/case/README.md) |
+
+> **Sections marked "(being finalised — verify against the device UI)"** describe features that were still being merged when this guide was written. The feature exists in the plan, but button names, defaults or commands may still change. If the camera page differs, the camera page is right.
 
 ## Contents
 
-1. [About Trellis Cam](#1-about-trellis-cam)
-2. [Quick start](#2-quick-start)
-3. [Connecting with a phone](#3-connecting-with-a-phone)
-4. [Web interface tour](#4-web-interface-tour)
-5. [Settings reference](#5-settings-reference)
-6. [Running an experiment](#6-running-an-experiment)
-7. [Getting photos off the camera](#7-getting-photos-off-the-camera)
-8. [Making timelapses on the desktop](#8-making-timelapses-on-the-desktop)
-9. [Data reference](#9-data-reference)
-10. [Maintenance](#10-maintenance)
-11. [FAQ](#11-faq)
-12. [Glossary](#12-glossary)
+1. [What Trellis Cam is](#1-what-trellis-cam-is)
+2. [Safety and care](#2-safety-and-care)
+3. [Quick start](#3-quick-start)
+4. [Connecting to the camera](#4-connecting-to-the-camera)
+5. [First-time setup with the setup wizard](#5-first-time-setup-with-the-setup-wizard)
+6. [Planning an experiment](#6-planning-an-experiment)
+7. [Running an experiment day to day](#7-running-an-experiment-day-to-day)
+8. [Settings reference](#8-settings-reference)
+9. [Getting the data out](#9-getting-the-data-out)
+10. [Measurement calibration](#10-measurement-calibration)
+11. [On the desktop: videos, dashboard, plant analysis](#11-on-the-desktop-videos-dashboard-plant-analysis)
+12. [Ending an experiment and good research practice](#12-ending-an-experiment-and-good-research-practice)
+13. [Maintenance](#13-maintenance)
+14. [Troubleshooting summary](#14-troubleshooting-summary)
+15. [Glossary and FAQ](#15-glossary-and-faq)
+
+**Old links.** This guide replaces the earlier "user manual". Links to its old section numbers still land in the right place for the three sections other documents link to (old 3.3 → [4.4](#44-turning-the-hotspot-on-with-bluetooth), old 8.5 → [11.3](#113-the-review-dashboard), old 9 → [9.5](#95-folder-layout-and-file-names)). Other old numbers moved: Quick start 2 → 3; Connecting 3 → 4; Web interface tour 4 → [7.1](#71-the-camera-page-at-a-glance); Settings 5 → 8; Running an experiment 6 → 6/7/12; Getting photos off 7 → 9; Timelapses 8 → 11; Data reference 9 → 9.5–9.7; Maintenance 10 → 13; FAQ 11 and Glossary 12 → 15.
 
 ---
 
-## 1. About Trellis Cam
+## 1. What Trellis Cam is
 
-Trellis Cam is a small research camera for plant timelapses. It's a Raspberry Pi with a Camera Module 3 (12 MP, autofocus) in a 3D-printed case. It takes a full-resolution photo (4608 × 2592 JPEG) at a fixed interval, every 10 minutes by default, and saves it to its microSD card with a metadata file that records the time and the exact camera settings. It doesn't need a network: the camera can create its own Wi-Fi hotspot, so you can aim, focus and configure it from a phone browser. You then copy the photos to a computer and use the desktop tools to make stabilised, deflickered timelapse videos and review the data.
+Trellis Cam is a small research camera for plant timelapses. A **Raspberry Pi 5** and a **Camera Module 3** (12 MP, autofocus; the prototype uses the Wide version) sit in a 3D-printed case that hangs lens-down above a seedling tray. It takes a full-resolution photo (4608 × 2592) at a fixed interval, every 10 minutes by default, and stores it with a metadata file that records the exact time and camera settings.
+
+- **No network needed.** The camera makes its own Wi-Fi hotspot. You aim, focus and configure it from a phone browser.
+- **Removable storage.** Photos go to a USB stick (the recommended setup for 3-week runs) or to the microSD card inside the camera.
+- **The Pi only captures.** All analysis (timelapse videos, plant measurements, calibration) runs on a desktop PC with the tools in the `desktop` folder.
 
 ```
  ┌──────────────┐  Wi-Fi hotspot "Trellis-…"  ┌────────────┐
- │  Trellis Cam │ ◄─────────────────────────► │   Phone    │  live view, settings,
- │  (Pi + cam)  │     http://10.42.0.1/       │  browser   │  test shots, day ZIPs
- │              │ ◄── Bluetooth (optional) ── │            │  (turns hotspot on/off)
+ │  Trellis Cam │ ◄─────────────────────────► │   Phone    │  setup wizard, live view,
+ │  (Pi 5 + cam)│     http://10.42.0.1/       │  browser   │  settings, day ZIPs
+ │              │ ◄── Bluetooth (optional) ── │            │  (hotspot on/off)
  └──────┬───────┘                             └────────────┘
-        │ photos + JSON sidecars + captures.csv on the microSD card
+        │ photos + JSON sidecars + CSV logs
         ▼
- ┌──────────────┐   ZIP download / scp / card reader
- │  microSD     │ ─────────────────────────────────────────┐
- └──────────────┘                                          ▼
-                                                 ┌──────────────────────┐
-                                                 │ Desktop / data library│
-                                                 │  trellis_render → MP4 │
-                                                 │  trellis_dashboard    │
-                                                 └──────────────────────┘
+ ┌──────────────┐   unplug stick (after Eject) / ZIP / scp
+ │ USB stick or │ ─────────────────────────────────────────┐
+ │ microSD card │                                          ▼
+ └──────────────┘                              ┌────────────────────────┐
+                                               │ Desktop PC             │
+                                               │  trellis_render  → MP4 │
+                                               │  trellis_dashboard     │
+                                               │  trellis_segment → CSV │
+                                               │  trellis_calib → mm    │
+                                               └────────────────────────┘
 ```
 
 ### What's in the box
 
-The exact contents depend on how your unit was built (see [../hardware/BOM.md](../hardware/BOM.md)). Typically:
+What you get depends on how your unit was built (see [hardware/BOM.md](../hardware/BOM.md)). Typically:
 
-- the camera: a Raspberry Pi Zero 2 W and a Camera Module 3 in a printed case, with the microSD card already inserted
-- the power supply (5.1 V micro-USB, indoor use)
-- a mount (for example a GoPro-style mount)
-- optionally, a DS3231 real-time clock (RTC) fitted inside the case. It keeps the time correct after power cuts.
-- the **hotspot name** (printed on the camera's label) and access to the **lab password store** entry with the hotspot password, the **Bluetooth PIN** if the Bluetooth toggle is installed, and the **SSH username**. Passwords and PINs are never written on the camera. If you don't have access, ask whoever built the camera.
+| Item | Notes |
+|---|---|
+| The camera | Raspberry Pi 5 (1 GB) and a Camera Module 3 (standard or Wide) in a printed case, microSD card inside. Some units use the long-cable "fold" case, which is 12 mm deeper. |
+| Power supply | Official USB-C supply, 5.1 V 3 A (15 W) or 5 A (27 W). Indoor use only. |
+| Mount | GoPro-style clamp or arm and an M5 thumb screw. |
+| USB stick (if your camera uses stick storage) | exFAT, labelled `TRELLIS`; a low-profile 256 GB stick is recommended. See [6.4](#64-storage-how-long-will-it-last). |
+| Label on the case | Camera ID, Wi-Fi name and a QR code to the camera page ([4.3](#43-the-qr-label)). |
+| Access details | The **hotspot password**, the **Bluetooth PIN** and the **SSH username/password** are in the **lab password store**. They are never written on the camera, the label or the quick start card. Ask whoever maintains the cameras if you don't have access. |
+| Optional | RTC battery inside the case (keeps the time through power cuts), quick start card, printed scale bar and checkerboard, a grey card or PTFE reference holder. |
 
-### Safety and care
+![The Trellis Cam case (standard version)](../hardware/case/preview.png)
 
-- **Indoor and greenhouse use only.** The case isn't waterproof and the power supply is an indoor type. Keep both out of spray, drips and irrigation. Don't mount the camera directly above wet benches.
-- **Humidity and condensation.** If you move the camera from a cool room into a warm, humid greenhouse or growth chamber, water can condense on and inside the lens. Let it warm up in a closed bag for about 30 minutes before unpacking it. If you see a foggy image in the live view, wait until it clears before calibrating.
-- **Heat.** Don't block the case's vents and don't cover the case. Avoid direct sun on the case. A printed case in full sun can get hot enough to soften.
-- **Power off before removing the SD card.** Never pull the card or the power while the camera is running, because this can corrupt the card. See [7.4](#74-removing-the-microsd-card).
-- **Lens cleaning.** Use a blower first, then a microfibre lens cloth, lightly. Don't use solvents. Don't touch the lens with your fingers. Pressing on the lens can shift the focus; recalibrate after cleaning.
-- **Cables.** Don't bend or pull the camera's ribbon cable. Strain-relieve the power cable so a tug doesn't move the camera.
-- **Mounting.** Mount the camera firmly. Anything that moves the camera between frames (a bumped mount, a vibrating shelf, a door) shows up as jumps in the timelapse.
+*The case. The camera looks out of the front face; the Pi sits on the lid. Case variants are described in [hardware/case/README.md](../hardware/case/README.md).*
 
 ---
 
-## 2. Quick start
+## 2. Safety and care
 
-This is the short version. Each step links to more detail.
+> **⚠ Indoor and greenhouse use only.** The case is not waterproof and the power supply is an indoor type. Keep both out of irrigation spray, misting and drips. Lead the power cable downward with a drip loop.
 
-1. **Mount and power on.** Point the camera at the plants and plug in the power. Wait about 1 minute for it to start.
-2. **Hotspot off? Turn it on over Bluetooth.** If the camera's Wi-Fi network doesn't appear on your phone, the hotspot is probably switched off (a hotspot switched on over Bluetooth turns itself off after 30 minutes without a phone connected). Turn it on with nRF Connect or the toggle page ([3.3](#33-turning-the-hotspot-on-with-bluetooth)). A restart also brings it back (see [3.3](#33-turning-the-hotspot-on-with-bluetooth)).
-3. **Join the Wi-Fi.** On your phone, join the network `Trellis-<camera-id>` with the hotspot password. If the phone says "no internet", choose to **stay connected** ([3.1](#31-joining-the-hotspot)).
-4. **Open the page.** A sign-in page should pop up with the camera interface. If it doesn't, open a browser and go to **`http://10.42.0.1`** (`http`, not `https`). Check for clock notices at the top ([4.1](#41-header-and-notices)).
-5. **Aim and focus.** On **Live**, tap **Start live view**. Use **Grid** and **Full screen** to frame the plants. Leave room for growth.
-6. **Set the lights** as they will be during the experiment (grow lights on).
-7. **Calibrate & lock.** On **Status**, tap **Calibrate & lock** and confirm. This fixes exposure, white balance and focus so that every frame matches ([4.3](#43-status-tab)).
-8. **Set the schedule.** On **Settings**, set **Interval (seconds)**, optionally **Only capture between these local times**, and check **Skip scheduled photos when it's dark (lights off)**. Set a **Camera ID**. Tap **Save settings** ([5](#5-settings-reference)).
-9. **Test photo.** Tap **Capture now**. Open it under **Status → Last capture** or in **Gallery** and check the focus, colour and framing.
-10. **Leave it running.** Check that the header dot is green and shows "next in …", and that the button says **Pause schedule** (not **Resume schedule**). You can now disconnect. The camera keeps capturing on its own.
+- **Humidity and condensation.** A camera moved from a cool room into a warm, humid growth room fogs up, inside and out. Let it warm up in a closed bag for about 30 minutes before unpacking it. If the live view looks foggy, wait until it clears before calibrating.
+- **Heat.** Don't cover the case or block its vents, and keep it out of direct sun. PETG softens in a hot greenhouse in full sun.
+- **Power.** Use the official USB-C supply. Never pull the power, the microSD card or the USB stick while the camera is writing: shut down first ([9.4](#94-taking-out-the-microsd-card)), or for the stick use **Eject USB stick** ([7.5](#75-swapping-the-usb-stick-safely)).
+- **The hot iron is for building only.** Heat-set inserts are fitted with a soldering iron during the build ([BUILD.md](BUILD.md)). There is no hot work in normal use. Don't try to re-seat inserts on a finished camera.
+- **The lens.** Don't touch it. Clean it with a blower first, then lightly with a microfibre lens cloth. No solvents. Pressing on the lens can shift the focus: re-check focus after cleaning ([13.1](#131-routine-checks-and-cleaning)).
+- **Cables.** Don't open the case. Inside is a thin ribbon cable that cracks if it is creased.
+- **Mounting over plants.** Mount the camera firmly and add a safety tether over plants. Anything that moves the camera (a bumped mount, a vibrating shelf, a door) shows up as jumps in the data and invalidates a measurement calibration.
+- **Bright light.** Don't point the camera at the sun or straight into a grow lamp for long periods.
 
 ---
 
-## 3. Connecting with a phone
+## 3. Quick start
 
-### 3.1 Joining the hotspot
+The short version for a camera that is already installed. The laminated [quick start card](quickstart/quickstart-card.pdf) has the same steps plus a rescue table. Each step links to more detail.
+
+1. **Mount and power on.** Hang the camera lens-down above the tray at the height for your camera model ([6.1](#61-mounting-height)). Plug in USB-C power. Wait about 1 minute.
+2. **Join the Wi-Fi.** On your phone, join `Trellis-<camera-id>` (the name is on the label) with the password from the lab password store. If the phone says "no internet", choose **stay connected**. No Trellis network? Switch the hotspot on over Bluetooth ([4.4](#44-turning-the-hotspot-on-with-bluetooth)).
+3. **Open the page.** It usually pops up by itself. If not, scan the QR code on the label, or type **`http://10.42.0.1`** (http, not https).
+4. **Run the setup wizard.** On a new camera it opens by itself; otherwise tap **Status → Setup wizard**. Ten short steps: clock, names, storage, framing, focus, lights, colour, image quality, schedule, test photo ([5](#5-first-time-setup-with-the-setup-wizard)).
+5. **Tap Start experiment** on the last step.
+6. **Check it's running.** The dot in the header is green and shows "next in …"; the Status tab says **Schedule: running**. You can now disconnect: the camera keeps working on its own.
+7. **Check every few days** with the checklist in [7.3](#73-routine-check-every-few-days).
+
+---
+
+## 4. Connecting to the camera
+
+### 4.1 The camera's hotspot
 
 | | |
 |---|---|
-| Network name (SSID) | `Trellis-<camera_id>` by default, for example `Trellis-trellis-01`. The builder may have chosen another name. |
-| Password | Set when the hotspot was created. If no password was given, a random 12-character one was generated (and printed at the time). It's in the lab password store (never on the label); otherwise ask the builder. |
-| Camera address | **`http://10.42.0.1/`** |
-| Band | 2.4 GHz (works with every phone) |
+| Network name (SSID) | `Trellis-<camera_id>` by default, for example `Trellis-trellis-01`. It is printed on the label. The builder may have chosen another name. |
+| Password | In the **lab password store**. Never on the label. |
+| Camera page | **`http://10.42.0.1/`** |
+| Band | 2.4 GHz, WPA2 (works with every phone) |
 
-How to find the name and password on the camera itself (needs SSH access, see [section 10](#10-maintenance)):
+The hotspot has **no internet**. While your phone is joined to it, it can't reach the internet over Wi-Fi. The hotspot starts automatically when the camera boots, unless someone switched it off over SSH.
 
-```bash
-sudo /opt/trellis-cam/hotspot.sh status
-```
+### 4.2 Opening the camera page
 
-The hotspot has no internet. While your phone is joined to it, it can't reach the internet over Wi-Fi.
+**The sign-in pop-up (captive page).** The camera answers every web address with its own page, so most phones show a "Sign in to network" sheet or notification right after joining. Tap it: that is the camera page.
 
-### 3.2 Opening the camera page
+**Typing the address.** If nothing pops up, open your normal browser and type `http://10.42.0.1`. Type the `http://`: many browsers try `https://` first, which the camera doesn't support.
 
-**Captive portal popup.** The camera answers every web address with its own page. Most phones notice this after joining and show a "Sign in to network" sheet or notification with the camera page in it. This is the quickest way in.
+| Phone | Tips |
+|---|---|
+| **iPhone / iPad** | The pop-up sheet is a cut-down browser. It's fine for the wizard, live view and settings, but **downloads** (ZIPs, CSVs, full-size photos) may not work in it: open Safari and go to `http://10.42.0.1`. If iOS asks whether to keep using a network without internet, choose the option that keeps you connected. |
+| **Android** | Tap the "Sign in to Wi-Fi network" notification. When Android warns the network "has no internet access", choose **Stay connected** / **Keep Wi-Fi connection**. If the page still won't load, turn off **mobile data**, and any VPN or Private DNS. |
 
-**Typing the address.** If nothing pops up, open your normal browser and type `http://10.42.0.1`. Type the `http://` part. Many browsers try `https://` first, which the camera doesn't support.
-
-**iPhone / iPad (iOS)**
-- The pop-up sheet is a cut-down browser. It's fine for live view and settings, but downloads (ZIP, captures.csv, full-size photos) may not work there. For downloads, open Safari and go to `http://10.42.0.1`.
-- If you close the sheet, iOS may ask whether to use the network without internet. Choose the option that keeps you connected, otherwise iOS drops the Wi-Fi.
-
-**Android**
-- Tap the "Sign in to Wi-Fi network" notification to open the page.
-- When Android warns that the network "has no internet access", choose **Stay connected** / **Keep Wi-Fi connection**. Otherwise some phones quietly send traffic over mobile data and the camera page won't load.
-- If the page still won't load, **turn off mobile data** while you work with the camera.
-
-**Live view in the pop-up sheet.** Some pop-up or in-app browsers can't show the live video stream. The page then switches to refreshed still images automatically and says *"Live stream unavailable in this browser — showing refreshed snapshots instead."* This is normal. Use the full browser if you want smooth video.
+**Live view in the pop-up sheet.** Some pop-up browsers can't show the live video stream. The page then switches to refreshed still images and says *"Live stream unavailable in this browser — showing refreshed snapshots instead."* That's normal.
 
 One or two phones at a time is fine.
 
-**On a normal network.** When the hotspot is off, the camera goes back to being a normal Wi-Fi client and joins any Wi-Fi network it was set up with (for example the lab network used during installation). If it's on the same network as you, open `http://<hostname>.local/` (for example `http://trellis-01.local/`). This also gives the camera an internet time sync.
+### 4.3 The QR label
 
-### 3.3 Turning the hotspot on with Bluetooth
+The label on the case shows the **Camera ID**, the **Wi-Fi name**, the line "Password: see lab password store" and a **QR code** that opens `http://10.42.0.1/`. The QR code only works **after** your phone has joined the camera's Wi-Fi ("Join Wi-Fi, scan"). There is deliberately no Wi-Fi-join QR code, because it would have to contain the password.
 
-Many cameras have a **Bluetooth hotspot toggle** installed (it's installed by default; the builder can skip it with `--no-ble`). It lets the hotspot stay off most of the time and only come on when you need it.
+![Example case label](../hardware/label/examples/labels/trellis-cam-01_case.png)
 
-**What Bluetooth can and can't do.** Bluetooth only switches an existing hotspot on and off. The builder must have set the hotspot up once (`install.sh --hotspot` or `hotspot.sh up`); otherwise `on` fails with `err:hotspot not set up (run hotspot.sh up)`.
+*Example case label (58 × 31 mm). Labels are made with `hardware/label/make_labels.py`; see [13.5](#135-labels).*
 
-**Auto-off.** A hotspot that you switched on **over Bluetooth** switches itself off again after **30 minutes with no phone connected**. A hotspot that is on because the camera started up with it (the usual field setup) is never switched off automatically. Switching off over Bluetooth, by hand or by auto-off, only lasts until the next restart: **after a reboot or power cut, a hotspot that was set up to start at boot always comes back on**, so the camera can't become unreachable because of Bluetooth. (A hotspot switched off over SSH with `hotspot.sh down` stays off.) Photo capture isn't affected: the camera keeps taking photos with the hotspot off.
+### 4.4 Turning the hotspot on with Bluetooth
 
-You'll need the **Bluetooth PIN** (4–16 letters/digits, usually 6 digits). The camera's Bluetooth name starts with `Trellis-`.
+<a id="33-turning-the-hotspot-on-with-bluetooth"></a>
 
-#### Option A: nRF Connect app (iPhone and Android)
+Most cameras have a **Bluetooth hotspot toggle**: you can switch the hotspot on and off from a phone without touching the camera. You need the **Bluetooth PIN** from the lab password store. The camera's Bluetooth name starts with `Trellis-`.
+
+How it behaves:
+
+- A hotspot switched **on over Bluetooth** switches itself **off after 30 minutes with no phone connected**.
+- A hotspot that came on when the camera started is never switched off automatically.
+- Switching **off** over Bluetooth only lasts until the next restart. After a reboot or power cut, the hotspot comes back on. So Bluetooth can never make the camera unreachable for good.
+- Photos are taken whether the hotspot is on or off.
+
+#### With the nRF Connect app (iPhone and Android)
 
 nRF Connect for Mobile is a free app by Nordic Semiconductor.
 
-1. Stand near the camera. Open nRF Connect and go to **Scanner**. Pull down to scan.
-2. Find the device whose name starts with `Trellis-`. The name may be shortened, for example `Trellis-` or `Trellis-r`. If the list is long, filter by name "Trellis". Tap **Connect**.
-3. Open the service starting with `a5520001-…`. It's shown as *Unknown Service*.
-4. Find the characteristic `a5520002-…` (description "Hotspot …"). Tap the **single down-arrow** to read the current state (`on` / `off`). Optionally tap the **triple down-arrow** to get live updates.
-5. Tap the **up-arrow** (write) on `a5520002-…`:
-   - **Android:** choose type **TEXT** (UTF-8), enter `<PIN>:on` (for example `123456:on`), keep write type *Request*, tap **Send**.
+1. Stand near the camera. In nRF Connect, open **Scanner** and pull down to scan.
+2. Find the device whose name starts with `Trellis-` (it may be shortened). Tap **Connect**.
+3. Open the service starting with `a5520001-…` (shown as *Unknown Service*).
+4. On the characteristic `a5520002-…`, tap the **up-arrow** (write):
+   - **Android:** choose type **TEXT**, enter `<PIN>:on` (for example `123456:on`), tap **Send**.
    - **iPhone:** choose format **UTF8** (not "Byte Array"), enter `<PIN>:on`, tap **Write**.
-6. Read characteristic `a5520004-…` (the result). It shows `pending:on`, then `ok:on` after about 5–15 seconds. Characteristic `a5520003-…` shows a short status text with the Wi-Fi name; set its display format to UTF-8/Text.
-7. Disconnect from Bluetooth, then join the Wi-Fi ([3.1](#31-joining-the-hotspot)).
+5. Read characteristic `a5520004-…` (the result). It shows `pending:on`, then `ok:on` after about 5–15 seconds.
+6. Disconnect Bluetooth, then join the Wi-Fi ([4.1](#41-the-cameras-hotspot)).
 
-To switch the hotspot off, write `<PIN>:off`. `<PIN>:toggle` also works. Tip: nRF Connect can save a write value so you don't have to type it each time.
-
-Result messages you might see:
+`<PIN>:off` switches the hotspot off; `<PIN>:toggle` switches it over.
 
 | Result | Meaning |
 |---|---|
 | `pending:on`, then `ok:on` | Switching, then done |
-| `ok:off` | Switched off |
-| `auto-ok:off` | Switched off automatically (no phone connected) |
+| `ok:off` / `auto-ok:off` | Switched off (by you / automatically, no phone connected) |
 | `err:pin (N left)` | Wrong PIN. N tries left before a lockout. |
-| `err:locked 57s` | Too many wrong PINs. All writes are refused for this long. The lockout doubles each time, up to 1 hour. |
+| `err:locked 57s` | Too many wrong PINs. Wait. The lockout doubles each time, up to 1 hour. |
 | `err:busy` | A switch is already in progress. Wait and try again. |
-| `err:format` | The text wasn't `PIN:on`, `PIN:off` or `PIN:toggle`. |
-| `err:hotspot not set up (run hotspot.sh up)` | The hotspot was never set up on this camera. Ask the builder to run `sudo /opt/trellis-cam/hotspot.sh up` once. |
+| `err:format` | Use `PIN:on`, `PIN:off` or `PIN:toggle`, sent as TEXT/UTF8. |
+| `err:hotspot not set up (run hotspot.sh up)` | The hotspot was never set up on this camera. Ask the maintainer. |
 
-Sending `on` while the hotspot is already on doesn't restart it (connected phones stay connected). If the hotspot was switched on over Bluetooth, it restarts the 30-minute auto-off countdown.
+#### With the toggle page (Chrome on Android, or a desktop browser)
 
-#### Option B: toggle page (Chrome on Android, or a desktop browser)
+Your lab may host a **toggle page** (`toggle.html`) on an `https://` link; ask the maintainer. It works in Chrome or Edge on Android, Windows, macOS and Linux, but **not in iOS Safari**. Open it, tap **Connect to camera**, pick the `Trellis-…` device, enter the PIN and tap **Turn ON**. After about 10 seconds the Wi-Fi name appears; join it.
 
-`toggle.html` is a one-page web app for the same job. It only works in browsers with Web Bluetooth: Chrome or Edge on Android, Windows, macOS, Linux or ChromeOS. **iOS Safari doesn't support it**; on iPhone use nRF Connect, or the *Bluefy* browser.
+### 4.5 From a laptop, and SSH
 
-The page must be opened over `https://` (or from `localhost` / a local file on a desktop). Your lab needs to host it somewhere; ask the builder for the link. It can't be served by the camera itself.
+A laptop can join the hotspot like a phone and open `http://10.42.0.1/`. For downloads of weeks of data, maintenance and diagnostics you also need **SSH** (a remote command line). Windows 10/11 has `ssh` and `scp` built into PowerShell.
 
-1. Open the toggle page in Chrome. On Android, allow the Location / Nearby devices permission if asked. You need mobile data the first time to load the page.
-2. Tap **Connect to camera** and pick the `Trellis-…` device in Chrome's list.
-3. Enter the **PIN**. Tick **Remember PIN on this device** if you want this browser to keep it.
-4. Tap **Turn ON**. After about 10 seconds the **Hotspot** state shows `on` and the Wi-Fi name appears.
-5. Join that Wi-Fi network. The camera page usually opens by itself; otherwise go to `http://10.42.0.1/`.
+```powershell
+ssh <username>@10.42.0.1
+```
 
-**Turn OFF** switches the hotspot off. **Refresh** re-reads the state.
+The username and password are in the lab password store. Type `exit` to leave.
+
+**On the lab network instead of the hotspot.** If the camera's hotspot is off, the camera joins the lab Wi-Fi it was installed with. Then use `http://<hostname>.local/` and `ssh <username>@<hostname>.local` (for example `trellis-01.local`) instead of `10.42.0.1`.
 
 ---
 
-## 4. Web interface tour
+## 5. First-time setup with the setup wizard
 
-The page has a green header, four tabs (**Live**, **Status**, **Settings**, **Gallery**) and an area for notices below the tabs. It refreshes the status every 10 seconds while it's open.
+The **setup wizard** takes a camera from "just powered on above a tray" to "experiment running, settings locked" in about 5 minutes. It lives at **`http://10.42.0.1/setup`**.
 
-All times on the page are shown in **your phone's** time zone and format, except the "Pi local time" field. If your phone and the camera use the same time zone, they match.
+- **First boot:** the camera page opens the wizard by itself, as long as setup has never been completed and no photos exist yet. A camera that is already running an experiment is never interrupted.
+- **Later:** tap **Status → Setup wizard**, or open `http://10.42.0.1/setup`. A re-run starts with your current settings filled in; change only what you need.
+- **Expert mode** (top right) leads to the full camera page with every setting ([8](#8-settings-reference)).
 
-### 4.1 Header and notices
+Each screen has **Back**, **Skip** and **Next**, and shows a check result: ✓ (OK) or ⚠ (needs attention). Skipping asks for confirmation and tells you what you lose. You can come back later with **Re-run setup**.
 
-**Header:** `Trellis · <camera_id>` and a coloured dot.
+**Before you start:** mount the camera in its final place above the tray, at the right height ([6.1](#61-mounting-height)), with the grow lights at their normal level.
 
-| Dot | Meaning |
+| | |
 |---|---|
-| Green | Schedule running. The header shows when the next photo is due, for example "next in 4 min". |
-| Yellow | Schedule paused. The header says "paused". |
-| Red | The last capture failed. See the error notice. |
+| ![Setup wizard, step 1](user_guide/img/setup_welcome.png) | ![Setup wizard, storage step](user_guide/img/setup_storage.png) |
+| *Step 1: Welcome & clock* | *Step 3: Storage, with the days-left estimate* |
 
-If the title says `(mock)`, the software is running without camera hardware (a test mode). Real photos aren't being taken.
+### 5.1 The ten steps
 
-**Notices.** Persistent notices stay until the problem is gone. Short confirmations disappear after about 6 seconds.
-
-| Notice | Colour | What it means / what to do |
+| Step | What you do | What the camera checks or sets |
 |---|---|---|
-| Camera error: … | Red | The last capture or save failed. The message says why. It clears after the next successful capture. If it repeats, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md). |
-| Low disk space: N MB free on the SD card. | Yellow | Shown below 1 GB free. Below the reserve (`storage.min_free_mb`, 500 MB by default) the camera **stops taking photos** and shows a red error "Low disk space: … capture skipped". Download and clear data ([6.7](#67-starting-the-next-experiment)). |
-| The Pi clock is not NTP-synced, but it agrees with this phone (within 5 s). | Yellow | Fine. The camera has no internet time, but its clock is correct. |
-| The Pi clock was off by N s and has been set from this phone's clock. Check your phone shows the correct time. | Yellow | The camera's clock was wrong, for example after a power cut without an RTC, and the page corrected it from your phone. Check that your phone's time is right. Photos taken before this moment may have wrong timestamps; write down the period. |
-| Pi clock is not NTP-synced and differs from this phone by N s. … | Yellow | The clock differs but wasn't changed. The reason is appended. |
-| Pi clock is off by N s and could not be corrected: … Photo timestamps will be wrong. | Red | Fix this before starting an experiment. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md). |
-| Cannot reach the camera: … | Red | The phone lost contact. Check that you're still on the camera's Wi-Fi. |
+| **1. Welcome & clock** | Read the clock panel. Tap **Set camera clock from this phone** if asked. If scheduled photos are running, the wizard offers to pause them while you set up. | Camera clock vs your phone, camera and phone time zone, whether a real-time clock is fitted. The camera has no internet on its hotspot, so a wrong clock means wrong time stamps on every photo. |
+| **2. Experiment** | Enter the **Camera ID** (letters, digits, `-`, `_`, `.`; at most 17 characters so it fits the label, e.g. `trellis-cam-03`), optionally **Experiment name**, **Notes** and **Operator initials** (initials only, no names). | The ID goes into every file name. Don't enter passwords in the notes. |
+| **3. Storage** | Enter the **Planned duration (days)** and **Photo every**. | Shows the USB stick and SD card, MB per day, and whether the whole experiment fits: "Fits: about N days…" or "WILL NOT FIT…" with fixes. It also tells you what happens if the stick goes missing. |
+| **4. Framing** | Point the camera straight down. Drag the 4 yellow corners onto the tray corners. Tap **Turn picture 180°** if the picture is upside down. | Saves the tray outline (`tray_roi`) for analysis. If the outline is a trapezoid, the camera is tilted: the longer edge is closer to the lens. Shows the suggested height for your camera model. |
+| **5. Focus** | Camera Module 3: tap **Autofocus & lock** with a plant in the centre, then check with the **Sharpness meter**; fine-tune with **Closer +0.1** / **Further −0.1**. HQ camera: turn the focus ring to the meter's peak, then tighten its lock screw. | Locks the focus for the experiment. |
+| **6. Lights & dark-skip** | **1. Measure with lights ON**, then switch the lights off and **2. Switch the lights OFF, then measure**. Optionally tick **The lights are on a timer** and enter **Lights on at** / **Lights off at**. | Sets the dark-skip thresholds halfway between the two readings, so photos with the lights off are not saved ([7.6](#76-what-dark-skip-does)). The timer sets the active hours. Can't switch the lights off? Tap **I can't switch them off now**. |
+| **7. Colour & exposure** | Tap **Set colour & lock** with the lights at their normal level. Optional: hold a grey or white card flat under the camera at plant height while you tap (tick **I am holding a grey/white card under the camera**). Choose what happens **When the light changes during the experiment**: **Locked (recommended)**, **Daily**, or **Reference card (advanced)**. | Measures and locks white balance and exposure, and checks for clipping. See [6.6](#66-grey-card-or-not) for which mode to pick. |
+| **8. Image quality** | **Noise reduction (average frames per photo)**: Off, 2, 4 (recommended on the Pi 5) or 8 frames. **Save RAW (DNG) with every photo (recommended)**. **JPEG quality** (93 is the default). | Shows the storage impact for your planned days. |
+| **9. Schedule** | **Take a photo every** (10 min is typical), optionally **Only between these times**, and **Start now (after the test photo)** or **Start at a set time**. | Shows the planned end date and the total number of photos and gigabytes. |
+| **10. Test & start** | Tap **Take test photo** and check it: sharp, not too bright, plants in frame. Then tap **Start experiment** (or **Start experiment at …**). | Lists every check with ✓ or ⚠. Writes a setup report (`setup_report.json`) next to the data, and logs each step to events.csv. |
 
-The clock check runs **once each time the page loads**. It only changes the camera's clock when the camera has no internet time sync and the difference is more than 5 seconds. It won't accept a phone clock that is obviously wrong (before 2024).
+After **Start experiment** the page says *"Scheduled photos are running. You can close this page; the camera keeps working without a phone."* It also reminds you how to swap the USB stick safely and how to print a label.
 
-### 4.2 Live tab
+> **Note on steps 7 and 8.** The wizard adapts to the software on the camera: if a feature (USB stick, auto-adjust modes, averaging, RAW) isn't available, the step says so and skips it. On a camera without the auto-adjust feature, step 7 always uses **Locked**.
 
-| Control | What it does |
+### 5.2 Setting up by hand (Expert mode)
+
+Everything the wizard does can also be done on the normal camera page. Use this when you only need to change one thing.
+
+| Task | Where |
 |---|---|
-| **Start live view** / **Stop live view** | Starts or stops a low-resolution (1280 × 720) live image for aiming and focusing. |
-| **Grid** | Shows or hides a rule-of-thirds grid. The grid isn't saved in photos. |
-| **Full screen** | Fills the screen with the live view. Tap the image to exit. |
-| **Capture now** | Takes a full-resolution photo immediately. It's saved like a scheduled photo, with trigger `manual`. It is **never** skipped as dark. |
-| **Pause schedule** / **Resume schedule** | Stops or restarts scheduled photos. This is saved, so a paused camera stays paused after a restart. |
+| Aim and frame | **Live** tab → **Start live view**, **Grid**, **Full screen** |
+| Judge exposure | **Live** → **Exposure check** → **Check exposure** (no photo is saved). There should be no "Highlights clipped" warning. |
+| Judge focus | **Live** → **Focus check** → **Focus check** shows a 1:1 crop of the image centre and a **Focus score (FoM)**: higher = sharper, for the same scene only. **−0.1** / **+0.1** move the lens and switch focus to manual. |
+| Lock everything | **Status** → **Calibrate & lock**: the camera auto-adjusts exposure, white balance and focus once, then copies the values into manual settings. **Lock only:** **Exposure**, **White balance** or **Focus** re-measures just one. |
+| Lock colour and brightness only | **Settings** → **Automatic adjustment** → **Set colour & lock** |
+| Schedule, dark-skip, quality, storage | **Settings** tab ([8](#8-settings-reference)), then **Save settings** |
+| Test photo | **Capture now** (Live or Status tab) |
 
-Below the quick actions: "Last capture … ago · N total".
+> **Calibrate & lock vs Set colour & lock.** **Calibrate & lock** (Status tab) locks exposure, white balance *and* focus. **Set colour & lock** (auto-adjust) locks white balance and exposure only. Do either with the lights as they will be during the experiment, and nothing between the camera and the plants.
 
-**Live view time limits.** Live view stops automatically:
-- when you switch to another tab, lock the phone or switch apps (it restarts when you come back to the Live tab)
-- after **10 minutes**, with the message *"Live view stopped after 10 minutes."* Tap **Start live view** to continue.
-- on the camera's side, after **15 minutes** per stream, as a safety net if a phone is forgotten
+---
 
-Scheduled photos keep being taken while live view is on.
+## 6. Planning an experiment
 
-The live view isn't exactly what the photo looks like (lower resolution, preview processing). Use **Capture now** and the full-size photo to judge sharpness.
+Plan before the plants go in. Write the plan in your lab notebook: camera ID, position, height, plant IDs and tray layout, treatment, interval, planned start and end.
 
-### 4.3 Status tab
+### 6.1 Mounting height
 
-**Last capture**: a thumbnail (tap it for the full-size photo) and:
+The camera looks straight down at the tray. The right height depends on the camera model, so that a ~50–60 × 30–40 cm tray fills the frame with ~5–6 pixels per mm:
 
-| Field | Meaning |
+| Camera | Height (lens to tray) | Covers | px/mm on the tray |
+|---|---|---|---|
+| Camera Module 3 **Wide** (prototype) | **30–40 cm** | ~74 × 40 cm at 30 cm; ~99 × 53 cm at 40 cm | ~6.2 / ~4.7 |
+| Camera Module 3 (standard) | **55–60 cm** | ~71–78 × 41–45 cm | ~6 |
+| HQ Camera + 8 mm lens | **about 1 m** (0.9–1.0 m) | ~70–79 × 52–59 cm | ~5.2–5.8 |
+
+The setup wizard's framing step shows the suggested height for the camera it detects. Mounting details (spirit level, tether, glare, keeping drips off) are in [BUILD.md, "Mounting above a seedling tray"](BUILD.md#11-mounting-above-a-seedling-tray-all-cameras).
+
+- **Measure and record** the height from the front of the lens to the soil surface.
+- **Mark the tray corners** on the bench with tape, so the tray goes back in the same place after watering.
+- **Check the end of the experiment, not just the start:** seedlings grow toward the camera, and at 30 cm a 5–10 cm plant is a big change in distance.
+- **Wide camera at 30–40 cm:** straight edges bow outward (barrel distortion) and plants at the edges are seen slightly from the side. For measurements, calibrate the lens ([10](#10-measurement-calibration)).
+
+### 6.2 Tray layout file
+
+For per-plant analysis on the desktop ([11.4](#114-plant-analysis-with-sam-31)) you tell the software which tray cell holds which plant. Put a file called `tray.yaml` in the dataset folder on the PC (next to the day folders):
+
+```yaml
+corners: auto        # or the 4 tray corners in full-resolution pixels: [[x,y],[x,y],[x,y],[x,y]] (TL, TR, BR, BL)
+rows: 4
+cols: 5
+row_labels: ABCD     # optional; columns are numbered 1..cols
+cells:               # optional; cells you leave out get plant_id = cell name (A1, A2, ...)
+  A1: {plant_id: WT-1, genotype: Col-0, treatment: control}
+  A2: {plant_id: WT-2, genotype: Col-0, treatment: drought}
+```
+
+You can keep the cell list in a spreadsheet instead: add `cells_csv: tray_cells.csv` with the columns `cell,plant_id,genotype,treatment`. The tray outline from the setup wizard's framing step is saved on the camera as `tray_roi`; `corners: auto` detects the tray on the first frame.
+
+### 6.3 Interval
+
+| Interval | Photos per day (24 h) | Good for |
+|---|---|---|
+| 1–5 min (60–300 s) | 288–1440 | Fast movements: circumnutation, leaf movement, germination timing |
+| **10 min (600 s)** | 144 | Most growth studies (default) |
+| 15–30 min (900–1800 s) | 48–96 | Long runs, slow growth, smaller storage |
+
+Photos are taken on the clock: with 10 minutes at hh:00, hh:10, hh:20, … Use intervals that divide an hour evenly (60, 300, 600, 900, 1800, 3600 s). The minimum is 10 s.
+
+### 6.4 Storage: how long will it last?
+
+Approximate sizes: **JPEG ≈ 3.5–7 MB** (say 4.5 MB), **RAW (DNG) ≈ 24 MB**. Averaging doesn't change the file size. At a **10-minute interval, 24 hours a day** (144 photos/day):
+
+| What is saved | Per day | 3 weeks | SD card 64 GB (~55 GB free) | Stick 64 GB | Stick 128 GB | **Stick 256 GB** |
+|---|---|---|---|---|---|---|
+| JPEG only | ~0.65 GB | ~14 GB | ~85 days | ~94 days | ~190 days | ~370 days |
+| JPEG + RAW every 6th photo | ~1.2 GB | ~26 GB | ~45 days | ~50 days | ~100 days | ~200 days |
+| JPEG + RAW every photo | ~4.1 GB | **~85–95 GB** | ~13 days | ~15 days | ~30 days | **~59 days** |
+
+- **The 3-week run with RAW on every photo needs a 256 GB stick.** A 128 GB stick is the bare minimum (about 70–75 % full after 3 weeks, no margin for a longer run).
+- **Fewer photos, less space.** With active hours or dark-skip, multiply by the fraction of the day that is photographed (16 h of light ≈ ⅔ of the figures above). A 5-minute interval doubles them.
+- **The camera shows its own estimate:** the wizard's storage step, **Status → Disk use (estimate)** ("… /day · ~N days left"), and the **USB stick** card on the Status tab. After the first day, compare with reality.
+- **When space runs low**, RAW stops first (the JPEGs continue), then photos stop entirely when the reserve is reached (500 MB by default). The camera never deletes photos to make room.
+- **Recommended stick:** a **low-profile** USB 3 stick of **256 GB** (it plugs into the Pi inside a case with a USB opening, so it must be short), formatted **exFAT** with the volume label **`TRELLIS`** ([7.5](#75-swapping-the-usb-stick-safely)).
+
+> **USB stick storage needs installing once.** The maintainer runs `sudo bash device/install.sh --usb-storage` and prints the case with the `usb_a_cutout` option (the logo then moves to the side wall). If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md) (final case design pending).
+
+### 6.5 Image quality: averaging and RAW
+
+| Option | What it does | Recommendation |
+|---|---|---|
+| **Noise reduction: average N frames** | Takes N full-resolution frames in a row and averages them into one photo. Noise falls by √N (4 frames = half the noise). Each photo takes ~N frame times (~0.1 s each). | **4** on the Pi 5 for still seedlings. Lock the exposure first (wizard step 7 or **Calibrate & lock**). Plants must not move during the burst. |
+| **Save RAW (DNG)** | Also saves the sensor's raw data as a `.dng` next to the JPEG. The DNG is the **first frame** of the burst, **not averaged**. | **Every photo** if the storage allows (keeps colour correctable later, [6.6](#66-grey-card-or-not)); otherwise **every 6th photo**. Needs a board with at least 1 GB RAM (not a Pi Zero 2 W). |
+| **JPEG quality** | Compression. | Keep **93** (90–95). Below ~85, artefacts can affect image analysis. |
+
+### 6.6 Grey card or not?
+
+How to keep colours comparable. Pick one in wizard step 7 or **Settings → Automatic adjustment**:
+
+| Situation | Choose | What's in the frame |
+|---|---|---|
+| Grow lights on a timer, you compare plants within one experiment | **Locked** (default): **Set colour & lock** once | Nothing. Optional: hold a grey/white card under the camera for that one shot, for a true neutral and so several cameras match. |
+| Daylight greenhouse, mixed light, lamp ageing | **Daily**: colour re-measured once a day after lights-on, then fixed for the day | Nothing |
+| You **measure colour** under mixed or changing light | **Reference** (advanced): a permanent grey card or white PTFE tab stays in view and the camera keeps it neutral | A spectrally flat card in a printed holder, in every photo ([10.4](#104-permanent-grey-card-or-ptfe-reference-advanced)) |
+| — | **auto** | Not for research: colour changes on every photo. The UI warns. |
+
+**Because RAW is saved on every photo, white balance can always be fixed later on the PC.** That's why **Locked** is enough for most experiments.
+
+---
+
+## 7. Running an experiment day to day
+
+### 7.1 The camera page at a glance
+
+<a id="4-web-interface-tour"></a>
+
+The camera page has a green header, four tabs (**Live**, **Status**, **Settings**, **Gallery**) and a notice area. It refreshes every 10 seconds while open. Times are shown in your **phone's** time zone, except "Pi local time".
+
+**Header:** `Trellis · <camera_id>` and a dot: **green** = schedule running (with "next in …"), **yellow** = paused, **red** = the last capture failed. `(mock)` after the name means a test mode without camera hardware.
+
+| | | |
+|---|---|---|
+| ![Live tab](user_guide/img/live.png) | ![Status tab](user_guide/img/status.png) | ![Gallery, one day](user_guide/img/gallery.png) |
+| *Live: aim, exposure and focus checks* | *Status: last capture and state* | *Gallery: thumbnails with SD and DNG badges* |
+
+*Screenshots from the test mode (mock camera); your camera shows real photos.*
+
+| Tab | What's on it |
 |---|---|
-| Time | When the photo was taken (your phone's time zone), and how long ago |
-| Pi local time | The same moment in the camera's own time zone, with UTC offset |
-| File | File name |
-| Exposure | Exposure time in microseconds (µs) |
-| Gain | Analogue gain |
-| Colour gains | White-balance red and blue gains |
-| Lens position | Focus setting in dioptres |
-| Lux | The camera's estimate of scene brightness |
+| **Live** | **Start live view** / **Stop live view**, **Grid**, **Full screen**; **Quick actions**: **Capture now**, **Pause schedule** / **Resume schedule**; **Exposure check**; **Focus check** with **−0.1** / **+0.1**. Live view stops when you leave the tab or lock the phone, and after 10 minutes. Scheduled photos still run. |
+| **Status** | **Last capture** (thumbnail, values, histogram), **Status**, **Automatic adjustment**, **USB stick** (if installed), **Actions** (**Capture now**, **Calibrate & lock**, **Pause schedule**, **Setup wizard**, **Measurement calibration**, **Lock only**), links to **Download captures.csv** and **events.csv**, and the **Event log**. |
+| **Settings** | Every setting ([8](#8-settings-reference)), **Save settings**, **Reset**, and **Copy settings to another camera**. |
+| **Gallery** | **Days** (newest first) with **ZIP** / **+RAW** buttons, links to the three log files; tap a day for thumbnails, tap a thumbnail for the viewer (**←**, **→**, **Download**, **DNG**, **Close**). |
 
-**Status:**
+**Status fields:**
 
 | Field | Meaning |
 |---|---|
 | Schedule | `running` or `PAUSED` |
-| Interval | Time between photos |
-| Active hours | `always`, or the time window with "(now active)" / "(outside window)" |
-| Next capture | When the next scheduled photo is due |
-| Captures | Number of photos in the data folder |
-| Light (last frame) | Mean brightness (0–255) and lux of the most recent frame, including frames skipped as dark. Use it to choose dark-skip thresholds. |
-| Skipped (dark) | `off`, or the number of scheduled photos skipped as dark **since the camera software last started**, and when the last one was skipped. The full history is in `skipped.csv`. |
-| Disk free | Free space on the microSD card |
-| Pi clock | The camera's current time, and "(NTP synced)" or "(not NTP synced)" |
-| Camera | `Camera Module`, or `mock (no camera hardware)` |
-| Version | Software version |
-| Error | The last error, if any |
+| Interval / Active hours / Next capture | The schedule; "(outside window)" means you're outside the active hours. |
+| Captures | Number of photos stored |
+| Light (last frame) | Brightness (0–255) and lux of the latest frame, including frames skipped as dark |
+| Skipped (dark) | Photos skipped as dark since the software last started (full history in `skipped.csv`) |
+| Noise reduction | "average N frames", or "off" |
+| RAW (DNG) | "every photo" / "every Nth photo" and how many were saved since the start |
+| Disk use (estimate) | MB per day and "~N days left" |
+| Disk free / Saving to | Free space, and whether photos go to the **USB stick** or the **SD card** |
+| Pi clock / Pi time zone / Real-time clock | The camera's clock, whether it's NTP-synced, and whether an RTC is fitted |
+| Camera / Version / Error | Camera type, software version, last error |
 
-**Actions:**
+**Notices** at the top of the page:
 
-- **Capture now**, **Pause schedule** / **Resume schedule**: as on the Live tab.
-- **Calibrate & lock**: after you confirm, the camera runs its automatic exposure, white balance and autofocus once (a few seconds), then copies the measured values into the **manual** settings. Every later photo uses exactly those values, so changes you see in the data come from the plants, not the camera. Before you tap it, make sure the scene is lit as it will be during the experiment, and that nothing is between the camera and the plants. The result is shown in the Settings tab. You can undo it by setting the modes back to `auto`.
-- **Download captures.csv**: the log of all photos ([9.4](#94-capturescsv)). The **events.csv** link next to it downloads the event log ([9.5](#95-skippedcsv)).
+| Notice | What to do |
+|---|---|
+| **Camera error: …** (red) | The last capture failed. It clears after the next good capture. If it repeats, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md). |
+| **Low disk space: N MB free on the …** (yellow) | Shown below 1 GB free. Copy data off or swap the stick. |
+| **RAW is on: the SD card is full in about N days …** | Swap or empty the storage, or save DNGs less often. |
+| **USB stick missing, saving to SD** (or similar) | The stick is missing, ejected, read-only or full. Photos go to the SD card (or are skipped, if set so). Insert a stick ([7.5](#75-swapping-the-usb-stick-safely)). |
+| **The Pi clock is not NTP-synced, but it agrees with this phone (within 5 s).** | Fine. |
+| **The Pi clock was off by N s and has been set from this phone's clock.** | The clock was wrong (e.g. after a power cut without an RTC) and the page fixed it. Check your phone's time; note the period in your log. |
+| **Pi clock is off by N s and could not be corrected: … Photo timestamps will be wrong.** (red) | Fix before you go on ([TROUBLESHOOTING.md](TROUBLESHOOTING.md)). |
+| **Cannot reach the camera: …** | You left the camera's Wi-Fi, or the camera is restarting. |
 
-### 4.4 Settings tab
+### 7.2 The event log
 
-The form has five groups: **Schedule**, **Exposure**, **White balance**, **Focus** and **Image**. Every field is described in [section 5](#5-settings-reference).
+**Status → Event log** lists the latest events; the full list is in `events.csv`. Anything that can cause a jump in the data is logged: calibrations, settings changes, pauses, clock corrections, restarts, USB stick changes and automatic adjustments. You don't need to write these down yourself, but do note **why** in your lab log (for example "bumped the mount while watering").
 
-- **Save settings** saves the whole form. Changes take effect immediately, including the schedule. If a value is invalid, the message under the buttons says "Not saved: …" and why, and nothing is changed.
-- **Reset** throws away unsaved edits and reloads the settings from the camera.
-- The hint under the interval shows it in minutes/hours. The hint under the lens position shows the focus distance (≈ cm). The hint under the dark-skip thresholds shows the brightness and lux of the last frame.
-- The line at the bottom, "Last photo used: exposure … µs, gain …, colour gains …, lens …", shows the values the camera actually used for the last photo. In auto mode, this is what auto chose.
+### 7.3 Routine check (every few days)
 
-### 4.5 Gallery tab
+On the **Status** tab:
 
-- **Days** lists every day folder, newest first, with the number of photos. Each has a **ZIP** button that downloads that day's photos and JSON sidecars as `<camera_id>_<YYYY-MM-DD>.zip`.
-- Tap a day to see its thumbnails, labelled with the time. Use **← Days** to go back, and **ZIP** for that day.
-- Tap a thumbnail to open the viewer: full-size photo, **←** / **→** (or swipe) for the previous/next photo, **Download** for the original JPEG, and **Close**. The caption shows the file name, time, position, and exposure, gain, lens position and lux.
+- [ ] Dot green, **Schedule** `running`, **Next capture** in the future
+- [ ] **Last capture** recent; **Captures** went up by about the expected number
+- [ ] No red **Camera error** notice
+- [ ] **Saving to: USB stick** (if you use one) and enough **days left** for the rest of the run
+- [ ] **Pi clock** matches your phone
+- [ ] **Skipped (dark)** plausible for the light schedule
+- [ ] Latest photos in **Gallery**: sharp, plants in frame, framing as on day 1, lens not fogged or dirty
+- [ ] Event log: no unexpected entries (e.g. focus-drift warnings, `usb_lost`)
 
-The day folders use the **camera's local date** ([9.2](#92-file-naming-and-time-zones)). There's no delete button. To remove photos, see [6.7](#67-starting-the-next-experiment).
+Write anything unusual (a bump, a lights failure, maintenance) with date and time in the lab log.
+
+### 7.4 Automatic adjustment
+
+![Status tab, Automatic adjustment card](user_guide/img/status_aa.png)
+
+The **Automatic adjustment** card on the Status tab shows the current white balance, exposure and focus modes and has two buttons:
+
+- **Set colour & lock**: measure colour and brightness now and lock them (lights on, as during the experiment).
+- **Recalibrate now**: re-run the daily measurement now (lights must be on).
+
+What runs by itself, depending on the modes ([8.2](#82-automatic-adjustment)):
+
+- **Daily** white balance or exposure: re-measured once a day, a few minutes after the lights come on, then fixed for the day.
+- **Daily focus** (default on the Camera Module 3): one autofocus run after lights-on, then fixed.
+- **Focus-drift alert:** if the photos get noticeably less sharp than the reference (about 30 % for 3 photos in a row), a `focus_drift` event is logged. Check that the camera hasn't moved or fogged.
+- **Bounded** exposure: brightness is nudged toward a target in small, logged steps.
+
+Every change is written to `events.csv` and to the next photo's sidecar, so you can always see which photos were taken with which settings.
+
+### 7.5 Swapping the USB stick safely
+
+![USB stick card on the Status tab](user_guide/img/status_usb.png)
+
+The **USB stick** card on the Status tab shows the **State** (`in use (photos are saved here)`, `not inserted`, `plugged in, not mounted`, `ejecting…`, **Safe to remove**), the label, size and free space, photos and **Days left (stick)**, and the same for the SD card.
+
+> **⚠ Always tap Eject USB stick before pulling the stick out.** Pulling a stick while a photo is being written can lose that photo and corrupt the stick.
+
+To swap the stick:
+
+1. On the **Status** tab, tap **Eject USB stick** and confirm. The camera finishes a photo in progress, writes everything to the stick and unmounts it.
+2. Wait until **State** says **Safe to remove**. Pull the stick out.
+3. Insert the new stick (exFAT, label `TRELLIS`). The camera mounts it and **resumes saving to it by itself** within a few seconds. No button needed.
+4. Photos taken while no stick was in went to the SD card (shown with an **SD** badge in the Gallery). Tap **Move N photos from SD to USB** to move them: each file is copied, checked (size and SHA-256) and only then deleted from the SD card. Progress shows under **Moving photos**.
+
+If you ejected by mistake and the stick is still in, tap **Mount USB stick**.
+
+**Preparing a new stick.** Use a new or empty stick. On Windows, in File Explorer right-click the stick → **Format…** → File system **exFAT**, Volume label **TRELLIS**, **Quick Format** → **Start**. Or in an administrator PowerShell (replace `E` with the stick's drive letter, and double-check it: this erases the drive):
+
+```powershell
+Format-Volume -DriveLetter E -FileSystem exFAT -NewFileSystemLabel TRELLIS
+```
+
+The camera writes a `TRELLIS_CAMERA.txt` marker file the first time it uses the stick. Label the stick physically with the camera ID and the date range.
+
+**If the stick is missing:** by default photos fall back to the SD card, with a yellow warning, and RAW stops first if the card gets full. In **Settings → USB stick storage** you can instead skip photos while no stick is in (each skipped slot is logged as `no_storage` in `skipped.csv`), and mark the stick as required (a missing stick then shows as a red error).
+
+### 7.6 What dark-skip does
+
+With **Skip scheduled photos when it's dark (lights off)** on (the default), the camera checks each scheduled photo before saving it. If it's dark (mean brightness below **Min. brightness (0–255)** *or* the camera's light estimate below **Min. light (lux)**), the photo is not saved and a line is added to `skipped.csv`. This saves space and keeps night frames out of your videos.
+
+- The wizard's lights step sets the thresholds from a lights-on and a lights-off measurement. To tune them by hand, look at **Status → Light (last frame)** with the lights on and off and pick values in between ([CALIBRATION.md, "Dark-skip thresholds"](CALIBRATION.md#7-dark-skip-thresholds)).
+- **Capture now** is never skipped.
+- Turn dark-skip **off** if you image at night with IR or dim light, or need every slot for timing analysis.
+
+### 7.7 Power cuts
+
+The camera restarts by itself and resumes the schedule; settings are kept. After a power cut:
+
+1. Open the camera page from a phone **with the correct time**. Without a real-time clock battery, the camera's clock may be wrong until a phone corrects it (notice "The Pi clock was off by N s…"). Photos taken before that have wrong time stamps: note the period.
+2. Check **Saving to** and the **USB stick** card: the stick is mounted again automatically.
+3. Note the outage in the lab log. `events.csv` shows `service_stop` / `service_start`, and missing slots appear as a gap.
+
+At most the photo being written at the moment of the cut is lost: every photo, sidecar and CSV row is flushed to the storage as it's written.
+
+### 7.8 Pausing and changing things mid-run
+
+- **Pause schedule** / **Resume schedule** stops and restarts scheduled photos; a paused camera stays paused after a restart. It's logged.
+- You **can** change the interval or other settings during a run. Every change is logged in `events.csv`, but frames before and after may not be comparable. Avoid re-locking colour or focus mid-run unless something went wrong.
 
 ---
 
-## 5. Settings reference
+## 8. Settings reference
 
-Settings are stored in `~/trellis/config.yaml` on the camera (the home folder of the camera's user, for example `/home/pi/trellis/config.yaml`). Most can be changed in the **Settings** tab. Some can only be changed in the file ([5.2](#52-file-only-settings)).
+Settings are stored in `~/trellis/config.yaml` on the camera. Most can be changed on the **Settings** tab; tap **Save settings** to apply (it takes effect immediately). If a value is invalid you see "Not saved: …" and nothing changes. **Reset** throws away unsaved edits. The line at the bottom, "Last photo used: …", shows the values the camera really used for the last photo.
 
-### 5.1 Settings in the web interface
+![Settings: noise reduction, RAW and USB stick](user_guide/img/settings_raw.png)
 
-| UI label | Config key | Default | Valid values | Effect | Research advice |
-|---|---|---|---|---|---|
-| Scheduled capture enabled | `schedule.enabled` | `true` | on / off | Turns scheduled photos on or off. Same as **Pause/Resume schedule**. | Leave on. Pause only for maintenance, and note when. |
-| Interval (seconds) | `schedule.interval_seconds` | `600` (10 min) | ≥ 10 | Time between photos. Photos are aligned to the clock (UTC): with 600 they're taken at hh:00, hh:10, hh:20 … | Use a value that divides an hour or a day evenly (60, 300, 600, 900, 1800, 3600) so the times stay regular. 10 min suits most growth studies; 1–5 min for fast movements (circumnutation, leaf movement). Check storage ([6.1](#61-plan)). |
-| Only capture between these local times — From / Until | `schedule.active_hours` | off (`null`) | Two `HH:MM` times in the camera's local time. The window can run past midnight (e.g. 20:00 → 06:00). "Until" is exclusive. Equal times = always. | Outside the window, no photos are taken. When off, the form shows 06:00 / 22:00 as a starting point. | Match it to the photoperiod if you don't need night frames. It saves space and avoids dark frames. |
-| Skip scheduled photos when it's dark (lights off) | `schedule.skip_dark.enabled` | `true` | on / off | Before saving a scheduled photo, the camera checks whether it's dark. If so, the photo is thrown away and a line is added to `skipped.csv`. **Capture now** is never skipped. | Keep on for day/night lighting. Turn **off** if you image at night with IR light or very dim light, or if you need every slot for timing analysis. |
-| Min. brightness (0–255) | `schedule.skip_dark.min_brightness` | `10` | 0–255 | A photo counts as dark if its mean brightness is below this. Works when exposure is locked (manual). | Look at "Light (last frame)" with the lights on and off, and pick a value between them. |
-| Min. light (lux) | `schedule.skip_dark.min_lux` | `5` | 0–100000 | …or if the camera's lux estimate is below this. Works when exposure is auto, which would otherwise brighten a dark scene. | As above. A photo is dark if it's below **either** threshold. |
-| Exposure → Mode | `camera.exposure.mode` | `auto` | `auto`, `manual` | `auto` lets the camera choose for each photo; `manual` uses the two values below. | Use `manual` for research, via **Calibrate & lock**. |
-| Exposure time (µs) | `camera.exposure.exposure_time_us` | `20000` (1/50 s) | ≥ 1 | Shutter time, used in manual mode. | Under LED grow lights, flicker can cause banding. Multiples of 10000 µs (50 Hz mains) or 8333 µs (60 Hz) help. |
-| Analogue gain | `camera.exposure.analogue_gain` | `1.0` | ≥ 1.0 (the sensor's useful range is about 1–16) | Sensor amplification, used in manual mode. Higher = brighter but noisier. | Keep it low (1–2). Prefer a longer exposure over more gain. |
-| White balance → Mode | `camera.white_balance.mode` | `auto` | `auto`, `manual` | `auto` adjusts colour per photo; `manual` uses the gains below. | Use `manual` so colours are comparable between frames. |
-| Red gain / Blue gain | `camera.white_balance.colour_gains` | `2.0` / `1.6` | > 0 | White-balance gains for manual mode. | Set them with **Calibrate & lock**, ideally with a grey card in view ([CALIBRATION.md](CALIBRATION.md)). |
-| Focus → Mode | `camera.focus.mode` | `auto` | `auto` (focus before each shot), `continuous`, `manual` | `auto` runs one autofocus cycle before every photo; `continuous` keeps refocusing; `manual` holds the lens at a fixed position. | Use `manual` once focused. Autofocus can shift focus (and slightly the image scale) between frames, for example onto a different leaf. |
-| Lens position (dioptres = 1 / distance in m) | `camera.focus.lens_position` | `2.0` (50 cm) | 0–15 in the form (0 = infinity) | Focus distance in manual mode. The hint shows ≈ cm. | Set it by calibrating, then fine-tune in steps of 0.05–0.1 while checking a full-size test photo. |
-| Camera ID (used in file names) | `camera_id` | `trellis-01` (the installer sets it to the camera's hostname) | 1–64 letters, digits, `.`, `_`, `-`; must start with a letter or digit | Appears at the start of every file name and in the ZIP name. Doesn't rename existing files or the hotspot. | One ID per physical camera, for example `trellis-03`. Don't use it as the only separation between experiments ([6.7](#67-starting-the-next-experiment)). |
-| JPEG quality (1–100) | `camera.jpeg_quality` | `93` | 1–100 | Compression quality. Higher = better quality and larger files. | Keep 90–95. Below about 85, compression artefacts can affect image analysis. |
-| Flip horizontally / Flip vertically | `camera.hflip` / `camera.vflip` | on / on | on / off | Mirrors or flips the image. Both on = rotated 180°. That is the default, because the Trellis Cam case mounts the camera upside down (ribbon connector at the top). | Leave both on for a camera in the case; turn both off for an upright camera (for example without the case). Set it before the experiment; don't change it mid-run. |
+### 8.1 Settings tab
 
-**Exposure, white balance and focus: auto vs manual.** In manual mode the values in the form are used exactly. In auto mode they're ignored, and the actual values for each photo are recorded in its sidecar and in `captures.csv`.
+| UI label | Default | Valid values | When to change it |
+|---|---|---|---|
+| **Schedule** | | | |
+| Scheduled capture enabled | on | on / off | Same as **Pause/Resume schedule**. |
+| Interval (seconds) | 600 (10 min) | ≥ 10 | See [6.3](#63-interval). |
+| Only capture between these local times — From / Until | off (form shows 06:00 / 22:00) | two `HH:MM` local times; may wrap midnight; "Until" excluded | If you don't need night frames. |
+| Skip scheduled photos when it's dark (lights off) | on | on / off | Off for IR/night imaging ([7.6](#76-what-dark-skip-does)). |
+| Min. brightness (0–255) | 10 | 0–255 | Set by the wizard's lights step. A photo is dark if below **either** threshold. |
+| Min. light (lux) | 5 | ≥ 0 | As above. |
+| **Automatic adjustment (colour, brightness, focus)** | | | See [8.2](#82-automatic-adjustment). |
+| **Exposure** — Mode | auto (locked by the wizard / **Calibrate & lock**) | auto, manual | Use manual (locked) for research. |
+| Exposure time (µs) | 20000 | ≥ 1 | Under LED lights, multiples of 10000 µs (50 Hz mains) or 8333 µs (60 Hz) avoid banding. |
+| Analogue gain | 1.0 | ≥ 1.0 | Keep low (1–2); prefer longer exposure. |
+| **White balance** — Mode | auto (locked by the wizard) | auto, manual | Manual keeps colours comparable. |
+| Red gain / Blue gain | 2.0 / 1.6 | > 0 | Set by **Set colour & lock** or **Calibrate & lock**. |
+| **Focus** — Mode | auto (focus before each shot) | auto, continuous, manual | Manual once focused (the wizard does this). |
+| Lens position (dioptres = 1 / distance in m) | 2.0 (50 cm) | 0–15 (0 = infinity) | Fine-tune in steps of 0.05–0.1 with **Focus check**. |
+| **Image** — Camera ID (used in file names) | the hostname, e.g. `trellis-01` | letters, digits, `.`, `_`, `-` | One ID per camera. Doesn't rename the hotspot or old files. |
+| JPEG quality (1–100) | 93 | 1–100 | Keep 90–95. |
+| Flip horizontally / Flip vertically | on / on | on / off | Both on = the camera is upside down in the case (normal). Both off for an upright camera. Don't change mid-run. |
+| **Noise reduction & RAW** — Noise reduction: average N frames | 1 (off) | 1, 2, 4, 8, 16 | 4 (or 8) for still plants, with exposure locked. A warning appears if exposure is on auto. |
+| Save RAW (DNG) as well | off | on / off | On for colour work and long runs, if storage allows ([6.4](#64-storage-how-long-will-it-last)). |
+| Save a DNG on every Nth photo (1 = every photo) | 1 | ≥ 1 | 6 to save space. |
+| **USB stick storage** — Save photos to the USB stick (label TRELLIS) | off (on after `install.sh --usb-storage`) | on / off | On for removable storage. |
+| When the stick is missing / ejected / full | save to the SD card (default) | save to the SD card / skip the photo (logged as no_storage) | "skip" protects the SD card in very long runs with RAW. |
+| Stick required: show a missing stick as an error | off | on / off | On if a missing stick must never go unnoticed. |
 
-### 5.2 File-only settings
+**Copy settings to another camera.** **Export settings** (or **JSON**) downloads the camera and schedule settings; on another camera, choose the file under "Import a settings file". The camera ID, storage and network settings are not copied. The import is logged.
 
-These aren't in the web interface. To change them, edit `~/trellis/config.yaml` over SSH and restart the service:
+### 8.2 Automatic adjustment
+
+![Settings: Automatic adjustment](user_guide/img/settings_aa.png)
+
+**Settings → Automatic adjustment (colour, brightness, focus)**:
+
+| Control | Choices (default first) | Meaning |
+|---|---|---|
+| **Set colour & lock** + "A grey or white card is under the camera" | — | One tap: measure colour and brightness, then lock them. For a neutral result, hold a grey or white card flat under the camera during this step, tick the box, then remove the card. |
+| **White balance (colour)** | **locked (recommended)**, daily: for changing light, reference: advanced, grey card in view, auto: not for research | See [6.6](#66-grey-card-or-not). **reference** shows **Set reference patch** (draw a box round the card), **Read patch now** and **Clear patch**. |
+| **Exposure (brightness)** | **locked (recommended)**, daily, bounded: small steps toward a target | **bounded** is for daylight; normalise brightness afterwards with exposure time × gain from the CSV. |
+| **Focus** | **daily (recommended)**, locked | Daily = one autofocus after lights-on. Hidden on cameras without autofocus (HQ). |
+| **Recalibrate now** | — | Re-runs the daily measurement now. |
+
+> **Measurement calibration and daily focus.** A lens calibration ([10](#10-measurement-calibration)) is only valid while the focus stays where it was. If you calibrate for mm measurements, set **Focus** to **locked**.
+
+Advanced limits (deadband, step size, bounds, the daily timing) are in `camera.auto_adjust` in the config file; see `device/config.example.yaml` and the comments in `device/trellis_cam/autoadjust.py`.
+
+### 8.3 Settings only in the config file
+
+Change these over SSH ([4.5](#45-from-a-laptop-and-ssh)), then restart the service. Restart straight after editing, because saving in the web page rewrites the file.
 
 ```bash
 nano ~/trellis/config.yaml
 sudo systemctl restart trellis-cam
 ```
 
-Restart right after editing. The web interface rewrites this file when you save settings, so an edit made while the service is running is overwritten by the next save in the web interface. Saving also removes comments from the file.
+| Key | Default | Meaning |
+|---|---|---|
+| `data_dir` | `~/trellis-data` | Folder on the SD card for photos (and for the fallback when the stick is missing) |
+| `camera.resolution` | `[4608, 2592]` | Photo size. The HQ Camera uses `[4056, 3040]`. |
+| `storage.min_free_mb` | `500` | Reserve: below it, photos stop with an error. |
+| `storage.raw_reserve_mb` | `2048` | Extra reserve for RAW: DNGs stop first when space runs low. |
+| `storage.usb.label` / `storage.usb.mount_point` | `TRELLIS` / `/media/trellis-usb` | The stick's volume label and where it is mounted |
+| `storage.usb.sd_reserve_mb` | `2048` | Extra space kept free on the SD card while falling back to it |
+| `storage.thumbnail_width` | `480` | Gallery thumbnail width |
+| `live.width` / `live.height` | `1280` / `720` | Live-view size |
+| `experiment.*`, `tray_roi`, `setup_completed` | set by the wizard | Experiment name/notes/operator/planned days, the tray outline, and whether setup was finished |
+| `web.port` | `8080` | Ignored on an installed camera (the service always uses port 80) |
 
-| Config key | Default | Valid values | Effect |
-|---|---|---|---|
-| `data_dir` | `~/trellis-data` (installer: `/home/<user>/trellis-data`) | Any folder path | Where photos are stored. The folder is created if it doesn't exist. |
-| `camera.resolution` | `[4608, 2592]` | 64–16384 per side | Photo size in pixels. The full sensor is 4608 × 2592. |
-| `storage.min_free_mb` | `500` | ≥ 0 | Free-space reserve. Below this, captures stop with an error. |
-| `storage.thumbnail_width` | `480` | 32–4096 | Width of the thumbnails used by the web interface. |
-| `live.width` / `live.height` | `1280` / `720` | 64–4096 | Size of the live view. |
-| `web.host` | `0.0.0.0` | Address | Network address the web interface listens on. |
-| `web.port` | `8080` (installer: `80`) | 1–65535 | Ignored on an installed camera: the service always uses port 80, which the phone pop-up needs. |
-
-Unknown keys are rejected. See `device/config.example.yaml` in the project for an annotated example.
-
----
-
-## 6. Running an experiment
-
-Use this as a checklist.
-
-### 6.1 Plan
-
-**Storage.** A full-resolution photo is about **3–5 MB** (it depends on the scene and JPEG quality). Estimate:
-
-```
-photos per day  = active hours per day × 3600 ÷ interval_seconds
-MB per day      ≈ photos per day × 4
-days on card    ≈ (free MB on card − 500) ÷ MB per day
-```
-
-Rough figures at 4 MB per photo, capturing 24 h a day, with about 55 GB free on a 64 GB card and about 112 GB on a 128 GB card:
-
-| Interval | Photos/day | Per day | 64 GB card | 128 GB card |
-|---|---|---|---|---|
-| 1 min (60) | 1440 | ~5.6 GB | ~10 days | ~20 days |
-| 5 min (300) | 288 | ~1.1 GB | ~50 days | ~100 days |
-| 10 min (600) | 144 | ~0.56 GB | ~100 days | ~200 days |
-| 15 min (900) | 96 | ~0.38 GB | ~150 days | ~300 days |
-| 30 min (1800) | 48 | ~0.19 GB | ~300 days | ~600 days |
-
-Active hours and dark-skip reduce this. For example, 14 hours of light per day uses about 60% of the figures above. After the first day, check the real usage: compare **Disk free** on the Status tab with the day before.
-
-**Video length.** A timelapse's length is frames ÷ fps. 30 days at 10 min = 4320 frames = 144 s at 30 fps ([8.3](#83-choosing-fps-and-video-length)).
-
-**Write down** the camera ID, position, plant IDs, treatment and planned start/end in your lab notebook.
-
-### 6.2 Set up
-
-1. Mount the camera firmly at the planned distance. Check that the plants will still fit in the frame **at the end** of the experiment.
-2. If you need measurements, put a scale bar or ruler in the plant plane and a grey card or colour chart in a corner of the frame ([CALIBRATION.md](CALIBRATION.md)).
-3. Connect from a phone ([3](#3-connecting-with-a-phone)) and check the clock notices.
-4. Decide where this experiment's data will go. If the camera still holds data from a previous experiment, archive and clear it first ([6.7](#67-starting-the-next-experiment)).
-
-### 6.3 Calibrate
-
-1. Switch the lights to their experiment state.
-2. Frame and focus in **Live**.
-3. On **Status**, tap **Calibrate & lock**.
-4. Tap **Capture now** and inspect the full-size photo: sharp where it matters, not over-exposed, colours plausible.
-5. If needed, adjust the **Lens position** or **Exposure time** by hand in **Settings**, save, and test again.
-
-For scale, colour and lens calibration for quantitative work, follow [CALIBRATION.md](CALIBRATION.md).
-
-**Don't recalibrate during an experiment.** If you must, write down the date and time; frames before and after won't match exactly.
-
-### 6.4 Start
-
-1. In **Settings**, set **Camera ID**, **Interval (seconds)**, active hours and dark-skip. Tap **Save settings**.
-2. Make sure **Scheduled capture enabled** is ticked and the header dot is green.
-3. Wait for the first scheduled photo ("Next capture" on Status) and check it in **Gallery**.
-4. Note the start time. You can now leave. If you switched the hotspot on over Bluetooth, it switches itself off after 30 minutes without a phone connected; a hotspot that came on at start-up stays on.
-
-### 6.5 Mid-experiment checks
-
-Check every few days, or after any power cut or disturbance:
-
-- [ ] Header dot green, Schedule `running`, **Next capture** in the future
-- [ ] **Captures** count has gone up by about the expected number
-- [ ] No red **Camera error** notice
-- [ ] **Pi clock** correct (no red clock notice)
-- [ ] **Disk free** comfortably above what the rest of the experiment needs
-- [ ] **Skipped (dark)** plausible for your light schedule
-- [ ] Latest photos in **Gallery**: in focus, plants in frame, camera not moved, lens not fogged or dirty
-- [ ] Optional: download `captures.csv` and check that `exposure_time_us`, `analogue_gain` and `lens_position` stay constant (manual lock)
-
-Write down anything unusual (a bumped mount, a lights failure, maintenance) with the date and time.
-
-### 6.6 Ending
-
-1. Take a final **Capture now** if useful.
-2. Tap **Pause schedule**.
-3. Copy the data off ([7](#7-getting-photos-off-the-camera)) and also copy `~/trellis/config.yaml` and `skipped.csv`.
-4. **Verify the copy.** The number of `.jpg` files on the desktop should match the Gallery counts and the number of rows in `captures.csv`, unless you deleted photos.
-5. Archive ([7.5](#75-recommended-folder-layout-on-the-desktop)): keep the originals unchanged and read-only, add your notes, and store a second copy (for example on a network drive).
-6. If you're storing the camera, shut it down properly ([7.4](#74-removing-the-microsd-card)).
-
-### 6.7 Starting the next experiment
-
-Keep each experiment's photos in their own folder. The desktop tools take **every** photo they find in a folder, so if two experiments share a data folder they get mixed together. Changing only the **Camera ID** doesn't separate them, because new photos go into the same day folders.
-
-Choose one of these, after you've **verified the backup** (6.6):
-
-**A. Move the old data aside (recommended).** Over SSH ([section 10](#10-maintenance) explains how to connect):
-```bash
-sudo systemctl stop trellis-cam
-mkdir -p ~/archive
-mv ~/trellis-data ~/archive/exp-07
-sudo systemctl start trellis-cam      # creates a new, empty ~/trellis-data
-```
-This keeps the old data on the card as an extra copy until you need the space.
-
-**B. Use a new data folder.** Set `data_dir` in `~/trellis/config.yaml`, for example `data_dir: /home/<user>/trellis-data-exp08`, then `sudo systemctl restart trellis-cam`.
-
-**C. Delete the old data** when the card is full and you have two verified copies:
-```bash
-sudo systemctl stop trellis-cam
-rm -rf ~/trellis-data
-sudo systemctl start trellis-cam
-```
-Deleted photos can't be recovered. Double-check the path before pressing Enter.
-
-Or swap in a fresh, prepared microSD card (the builder needs to set it up; see [BUILD.md](BUILD.md)).
-
-Then recalibrate ([6.3](#63-calibrate)), because the scene, lights and distance are probably different. If the camera ID should change, change it in **Settings**.
+`device/config.example.yaml` in the project lists every key with comments.
 
 ---
 
-## 7. Getting photos off the camera
+## 9. Getting the data out
 
-### 7.1 Day ZIPs and captures.csv from the web interface
+<a id="7-getting-photos-off-the-camera"></a>
 
-Good for a few days of data. No need to stop the camera.
+| Method | Best for | Camera keeps running? |
+|---|---|---|
+| **USB stick → PC** | Every experiment with stick storage. Fastest. | Yes (photos go to the SD card while the stick is out) |
+| **Day ZIPs** in the Gallery | A few days of data, from a phone or laptop | Yes |
+| **scp over the hotspot** | Weeks of data on the SD card | Yes |
+| **microSD card** | Last resort | No: shut down first |
 
-1. Join the hotspot and open `http://10.42.0.1` **in your full browser** (not the pop-up sheet). A laptop works too.
-2. **Gallery** → **ZIP** next to each day. You get `<camera_id>_<YYYY-MM-DD>.zip` with a `YYYY-MM-DD/` folder holding that day's `.jpg` and `.json` files. ZIPs aren't compressed (JPEGs don't compress further), so a day can be several hundred MB to over 1 GB.
-3. **Status** → **Download captures.csv**.
-4. Extract all ZIPs into one folder per experiment ([7.5](#75-recommended-folder-layout-on-the-desktop)).
+### 9.1 USB stick → PC
 
-`skipped.csv` has no link in the web interface, but you can download it at `http://10.42.0.1/download/skipped.csv` (or use 7.2). `events.csv` is linked next to **Download captures.csv**. A ZIP of today contains the photos up to the moment you download it.
+1. **Eject** the stick on the Status tab and wait for **Safe to remove** ([7.5](#75-swapping-the-usb-stick-safely)). Insert a fresh stick if the run continues.
+2. Plug the stick into the PC. Windows, macOS and Linux all read exFAT without extra software.
+3. The photos are in `trellis-data\<camera_id>\` on the stick, for example `E:\trellis-data\trellis-01\`, with the same layout as on the SD card ([9.5](#95-folder-layout-and-file-names)).
+4. Copy that folder into your library on the PC ([9.7](#97-folder-layout-on-the-pc)), for example to `D:\plantcam\exp-07_trellis-01\`. **Check the copy** (same number of `.jpg` files) before you wipe the stick.
 
-### 7.2 Copying everything over the hotspot (scp)
+**If photos went to the SD card meanwhile**, move them to the stick first (**Move N photos from SD to USB**), or copy them separately (9.3). Each medium keeps its own `captures.csv`, `skipped.csv` and `events.csv`; moving photos merges their CSV rows into the stick's files.
 
-Faster for weeks of data, and gets every file including `skipped.csv`. You need the camera's SSH username and password. Windows 10/11 has `scp` in PowerShell.
+### 9.2 Day ZIPs from the Gallery
 
-1. Join the laptop to the camera's hotspot.
-2. In PowerShell:
-   ```powershell
-   scp -r <username>@10.42.0.1:trellis-data D:\plantcam\exp-07_trellis-01
-   ```
-   If `D:\plantcam\exp-07_trellis-01` doesn't exist yet, it's created and becomes the copy of `trellis-data`. If it already exists, a `trellis-data` subfolder is created inside it.
-3. Also copy the settings:
-   ```powershell
-   scp <username>@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
-   ```
+1. Join the hotspot and open `http://10.42.0.1` **in a full browser** (not the pop-up sheet). A laptop works too.
+2. **Gallery** → **ZIP** next to a day: `<camera_id>_<YYYY-MM-DD>.zip` with the day's JPEGs and sidecars. **+RAW** (or **ZIP + RAW** inside a day) gives `<camera_id>_<YYYY-MM-DD>_with_raw.zip` including the DNGs (large: up to ~3.5 GB per day).
+3. Every day ZIP also contains the log files under `_meta/` (`captures.csv`, `skipped.csv`, `events.csv`), so it describes itself.
+4. Extract all ZIPs into one dataset folder per experiment.
 
-The camera keeps taking photos while you copy. The copy also includes `.thumbs/` (small previews). You can delete that folder on the desktop; the desktop tools ignore it.
+ZIPs aren't compressed (JPEGs don't compress further); a day of JPEGs is several hundred MB. A ZIP of today contains the photos up to the moment you download it. The three log files can also be downloaded on their own from the Gallery's **Logs:** line.
 
-### 7.3 On the same network
+### 9.3 Copying everything over the hotspot (scp)
 
-If the camera's hotspot is off and it's on your lab network, the same downloads work at `http://<hostname>.local/` and the same scp command works with `<username>@<hostname>.local` instead of `10.42.0.1`.
+Faster for weeks of data on the SD card, and gets every file. Join the laptop to the hotspot, then in PowerShell:
 
-### 7.4 Removing the microSD card
+```powershell
+scp -r <username>@10.42.0.1:trellis-data D:\plantcam\exp-07_trellis-01
+scp <username>@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
+```
 
-**Shut down first.** There's no shutdown button in the web interface. Shut down over SSH:
+If `D:\plantcam\exp-07_trellis-01` doesn't exist yet, it becomes the copy of `trellis-data`; if it does, a `trellis-data` subfolder is created inside it. A stick that is still in the camera can be copied the same way from `/media/trellis-usb/trellis-data/<camera_id>`. On the lab network use `<username>@<hostname>.local` instead of `10.42.0.1`.
 
-1. `ssh <username>@10.42.0.1`, then `sudo shutdown -h now`.
-2. Wait until the green activity LED has stayed **off** for at least 10 seconds. Then unplug the power.
-3. Remove the card.
+### 9.4 Taking out the microSD card
 
-If you can't log in: tap **Pause schedule**, wait at least 30 seconds after the last photo, then unplug. This lowers the risk of corruption but doesn't remove it.
+<a id="74-removing-the-microsd-card"></a>
 
-**Reading the card on Windows.** The photos are on the card's Linux (ext4) partition, which Windows can't open. Windows only shows the small `bootfs` partition. **If Windows offers to format the card, click Cancel.** Options:
-- Use a Linux computer, or a Linux live USB.
-- On Windows 11, use WSL (`wsl --mount`, needs administrator rights). Not every card reader works with it.
-- Use a read-only ext4 reader tool for Windows.
-- Simplest: put the card back in the camera and copy the data over the network (7.2).
+Only when you have to (the photos are on the card's Linux partition, which Windows can't read without extra tools).
 
-### 7.5 Recommended folder layout on the desktop
+1. **Shut down:** press the power button once through the pin hole in the floor of the case (a paper clip), **or** run `ssh <username>@10.42.0.1` and then `sudo shutdown -h now`.
+2. Wait until the LED (visible through the floor) has stopped flashing green for at least 10 seconds (on the Pi 5 it turns red once shutdown is complete). Then unplug the power.
+3. Remove the card through the floor slot. **If Windows offers to format the card, click Cancel.**
 
-Keep one folder per camera per experiment, all under one **library** folder. The dashboard ([8.5](#85-the-dashboard)) expects this layout:
+To read the card, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md) ("Windows can't read the SD card"); usually it's simpler to put the card back and use scp (9.3).
+
+### 9.5 Folder layout and file names
+
+<a id="9-data-reference"></a>
+
+On the stick the data is in `<stick>/trellis-data/<camera_id>/`; on the SD card in `~/trellis-data/`. The layout is the same:
+
+```
+<data folder>/
+  YYYY-MM-DD/                               one folder per day (camera's LOCAL date)
+    <camera_id>_YYYYMMDDTHHMMSSZ.jpg        photo (UTC time in the name)
+    <camera_id>_YYYYMMDDTHHMMSSZ.json       sidecar: time, settings, metadata
+    <camera_id>_YYYYMMDDTHHMMSSZ.dng        RAW, if saved for this photo
+  .thumbs/YYYY-MM-DD/…                      small previews for the web page (not needed for analysis)
+  _calibration/<session>/…                  measurement-calibration shots (section 10), if any
+  captures.csv                              one row per saved photo
+  skipped.csv                               one row per scheduled photo that was not saved
+  events.csv                                anything that can cause a jump in the data
+  setup_report.json                         written by the setup wizard
+  TRELLIS_CAMERA.txt                        (stick only) which camera the stick belongs to
+```
+
+- **File names use UTC** (the `Z`): `trellis-01_20260501T070000Z.jpg` was taken at 07:00:00 UTC on 1 May 2026.
+- **Day folders use the camera's local date.** A photo taken at 00:30 local time goes into the new day's folder even though its UTC name may have the previous date.
+- Sidecars and CSVs contain both `timestamp_utc` and `timestamp_local` (with the UTC offset); daylight-saving changes show in the offset. For analysis, use these rather than your PC's clock.
+- With noise reduction on, the time is the **middle** of the burst.
+- If two photos would get the same name (only if the clock jumps back), the second gets `_2`.
+
+### 9.6 Data dictionary
+
+**Sidecar JSON** (one per photo, same name as the JPEG):
+
+| Key | Meaning |
+|---|---|
+| `camera_id`, `file`, `hostname`, `software_version`, `resolution` | Which camera, file, software and size |
+| `trigger` | `schedule`, `manual` (**Capture now**), or `calibration` (calibration shots, only in `_calibration/`) |
+| `timestamp_utc`, `timestamp_local`, `timestamp_unix` | Capture time (UTC; local with offset; seconds since 1970) |
+| `ntp_synced` | `true` if the clock was synced to internet time; `false`; `null` if unknown |
+| `settings` | The complete camera settings at capture time (modes, values, flips, JPEG quality, `averaging`, `raw`, `auto_adjust`) |
+| `metadata` | What the camera actually used and measured: `ExposureTime` (µs), `AnalogueGain`, `DigitalGain`, `ColourGains` [red, blue], `Lux`, `ColourTemperature` (K), `LensPosition` (dioptres), `SensorTemperature` (°C), `FocusFoM` (sharpness score), `MeanBrightness` (0–255), `Histogram` (64 bins, % of pixels), `ClippedHighPct`, `ClippedLowPct`, `FrameWallTime`, and more |
+| `metadata.AveragedFrames` | Frames averaged into this photo (1 = off) |
+| `metadata.AveragingSpanS` | Seconds from the first to the last frame of the burst |
+| `metadata.AveragingEvSpreadPct` | How much exposure differed between the frames (> ~1 % means auto exposure was hunting) |
+| `metadata.AveragingWithAutoExposure` | `true` if averaging ran with exposure on auto (not recommended) |
+| `metadata.AveragingRequestedFrames` | Present if fewer frames were used than requested (e.g. capped on a small board) |
+| `metadata.RawError` | Why a DNG was not saved (e.g. low space) |
+| `raw_file` | Name of the `.dng` saved with this photo (first frame, not averaged), or `null` |
+| `storage` | Where the photo was **written**: `usb` or `sd` |
+| `volume` | `{label, uuid}` of the stick (or the SD card) it was written to |
+| `migrated` | Only for photos moved from SD to USB: `{from, to, utc, volume_label, volume_uuid, size, sha256}` |
+| `auto_adjust` | Auto-adjust record: `modes` (white balance/exposure/focus), `applied` (gains, exposure, lens actually used), `wb_lock` (how colour was locked, incl. whether a card was used), `reference_patch` (patch colour, `error_pct`, as-shot neutral, quality), `focus` (sharpness drop), `changes_after_this_frame` |
+| `calib_step`, `calib_session`, `calib_index`, `calib_params` | Only on calibration shots |
+| `mock`, `mock_raw` | Only in test mode without camera hardware |
+
+**captures.csv** (one row per saved photo):
+
+| Column | Meaning |
+|---|---|
+| `timestamp_utc`, `timestamp_local` | Capture time |
+| `file` | Path relative to the data folder, e.g. `2026-05-01/trellis-01_20260501T070000Z.jpg` |
+| `trigger` | `schedule` or `manual` |
+| `exposure_time_us`, `analogue_gain` | Exposure used |
+| `colour_gain_r`, `colour_gain_b` | White-balance gains used |
+| `lens_position` | Focus (dioptres) |
+| `lux`, `colour_temperature`, `sensor_temperature` | Camera estimates (sensor temperature blank if not reported) |
+| `clipped_high_pct` | % of pixels clipped white |
+| `storage`, `volume_label`, `volume_uuid` | Medium and volume the photo was written to |
+| `migrated_utc` | When it was moved from SD to USB (empty if never) |
+| `wb_mode`, `exposure_mode`, `focus_mode` | Auto-adjust modes at capture time |
+| `patch_r`, `patch_g`, `patch_b`, `patch_error_pct` | Reference patch colour and its error from neutral (reference mode) |
+| `asshot_neutral_r`, `asshot_neutral_b` | As-shot neutral, for re-doing white balance from RAW |
+| `sharpness_drop_pct` | Sharpness drop vs the focus reference |
+| `wb_referenced` | Whether the colour lock used a card |
+| `auto_adjust_changes` | Parts changed after this frame (e.g. `white_balance;exposure`) |
+
+A `captures.csv` started by an older software version keeps its original columns; newer columns are only added to new files.
+
+**skipped.csv** (one row per scheduled photo that was not saved):
+
+| Column | Meaning |
+|---|---|
+| `timestamp_utc`, `timestamp_local` | When the slot was due |
+| `reason` | e.g. `brightness 3.2 < 10`, `lux 0.80 < 5`, or `no_storage` (no stick and fallback "skip") |
+| `brightness`, `lux` | Measured on the test frame |
+| `exposure_time_us`, `analogue_gain` | Exposure of the test frame |
+
+**events.csv** (columns `timestamp_utc`, `timestamp_local`, `event`, `details` as JSON):
+
+| Event | Meaning |
+|---|---|
+| `service_start`, `service_stop` | Camera software started/stopped (restart, power cut, update) |
+| `schedule_paused`, `schedule_resumed` | **Pause/Resume schedule** |
+| `config_change`, `config_import` | Settings changed / imported (`details.changes` lists old → new) |
+| `calibrate` | **Calibrate & lock** or **Lock only** (parts, values, whether the camera had settled) |
+| `set_colour_lock` | **Set colour & lock** |
+| `auto_adjust`, `auto_adjust_daily`, `auto_adjust_roi`, `auto_adjust_recalibrate` | Automatic changes, the daily run, a new reference patch, **Recalibrate now** |
+| `auto_adjust_failed`, `auto_adjust_daily_failed` | An automatic step failed (reason in details) |
+| `focus_drift` | Sharpness dropped: check the camera hasn't moved or fogged |
+| `clock_set` | The page set the clock from a phone (old and new time) |
+| `setup` | One per setup wizard step (step, result, values) |
+| `usb_ready`, `usb_lost`, `usb_unavailable`, `usb_removed` | Stick mounted / lost / not available at start / removed |
+| `usb_eject`, `usb_eject_failed`, `usb_io_error` | **Eject USB stick**, or a write error on the stick |
+| `usb_migration_start`, `usb_migration_done` | **Move photos from SD to USB** |
+| `calibration_session_start`, `calibration_session` | Measurement-calibration session started / finished |
+
+Gaps that are **not** in these files: outside the active hours, no power, the reserve reached (shown as an error), and slots more than 60 s late after a clock jump.
+
+**Render report CSV** (`trellis_render --report FILE`): one row per photo found: `index` (position in the video), `file`, `timestamp_utc`, `timestamp_local`, `ts_source` (`sidecar`, `filename` or `mtime`), `status` (`kept` or `dropped:date|hours|every|dark|unreadable`), `luma`, `mean_b/g/r`, `gain_b/g/r` (deflicker gains), `luma_corrected`, `dx`, `dy`, `angle_deg` (stabilisation shift), `ecc` (alignment score, 1 = perfect), `align` (`reference`, `key`, `rekey`, `failed`, `off`). Large `dx`/`dy` or `failed` point to a bumped camera.
+
+**Plant analysis CSVs** ([11.4](#114-plant-analysis-with-sam-31)): `plants.csv` has one row per plant per frame (`plant_id`, `cell`, `genotype`, `treatment`, `area_px`, `area_mm2`, bounding box, centroid, mean colour, `exg_mean`, perimeter, solidity, `score`, `flags`); `summary.csv` has one row per plant per day (`area_px_median`, `area_mm2_median`, `area_mm2_max`, `rgr_per_day`, `emergence_utc`, …).
+
+### 9.7 Folder layout on the PC
+
+Keep one folder per camera per experiment, all under one **library** folder. The dashboard and the analysis tools expect this:
 
 ```
 D:\plantcam\                         ← library
-  exp-07_trellis-01\                 ← one dataset = a copy of the camera's trellis-data
-    2026-05-01\
-      trellis-01_20260501T070000Z.jpg
-      trellis-01_20260501T070000Z.json
-      …
-    2026-05-02\ …
-    captures.csv
-    skipped.csv
-    config.yaml                      ← copied from the camera
-    NOTES.txt                        ← your notes: plants, treatment, events
-    renders\                         ← videos made by the dashboard (created automatically)
+  exp-07_trellis-01\                 ← dataset = a copy of the camera's data folder
+    2026-05-01\ …                    day folders (photos, sidecars, DNGs)
+    captures.csv  skipped.csv  events.csv
+    config.yaml                      copied from the camera (9.3)
+    tray.yaml                        your tray layout (6.2)
+    NOTES.txt                        your notes: plants, treatment, incidents
+    _calibration\<session>\          calibration session + profile (section 10)
+    _analysis\segment\               plant analysis results (created by trellis_segment)
+    renders\                         videos made by the dashboard
   exp-07_trellis-02\ …
-  exp-08_trellis-01\ …
 ```
 
-Keep the original photos unchanged. Put videos, crops and analysis outputs next to them, not over them.
+Keep the original photos unchanged and read-only. Put videos, crops and analysis next to them, never over them.
 
 ---
 
-## 8. Making timelapses on the desktop
+## 10. Measurement calibration
 
-### 8.1 Setup
+"Calibrate & lock" makes frames **consistent**. **Measurement calibration** turns pixels into **millimetres** and comparable **colour**: scale (mm per pixel), lens distortion, a colour chart, a flat field and, optionally, a reference patch. The camera only takes tagged calibration photos; the desktop computes the profile. The background and the manual method (ImageJ, scale bars) are in [CALIBRATION.md](CALIBRATION.md).
 
-The desktop tools run on Windows (and also Linux/macOS) with Python. The one-time setup (create `.venv` in the project folder, install `desktop\requirements.txt`) is described in [BUILD.md, section 8.1](BUILD.md). `ffmpeg` is included through the `imageio-ffmpeg` package.
+**When you need it:** when you report sizes in mm², compare cameras, or measure colour. **Do it once per installation** (per camera, height and focus), after the setup wizard and before the experiment starts.
 
-The commands below run from the project's `desktop` folder in PowerShell. Set this once per window:
+> **The profile is invalidated when the camera is moved or refocused.** If anything changes the geometry (a bump, a new height, **Calibrate & lock** with focus, a changed lens position or flip), take a new calibration session. The desktop tool checks `events.csv` and reports the profile as `valid`, `warn` or `invalid`.
+
+### 10.1 The calibration wizard on the phone
+
+![Measurement calibration wizard](user_guide/img/calibrate.png)
+
+Tap **Status → Measurement calibration**, or open **`http://10.42.0.1/calibrate`**. (This page is new: if your camera doesn't have the button, update the software, [13.3](#133-updating-the-software).) You need: the printed scale bar (`docs/calibration/scale_bars_120mm_A4.svg`), the printed checkerboard (`docs/calibration/checkerboard_9x6_25mm_A4.svg`, glued flat on rigid board), and optionally a colour chart, a matte white or grey sheet that covers the tray, and the lens cap or a black cloth. Print both targets at **100 % / Actual size** and measure them with a steel ruler ([docs/calibration/TARGETS.md](calibration/TARGETS.md)). Turn RAW on (the page offers **Turn RAW on**).
+
+Optionally enter a **Note for this session** (e.g. "tray A, after remount"), then **Start new session**. Every step can be skipped (**Skip step**).
+
+| Step | What to do |
+|---|---|
+| **1. Scale (mm per pixel)** | Enter the **Measured bar length (mm)**. Lay the bar flat on the tray, facing up, at **canopy height** (on a block as high as the leaves), near the centre. **Take scale shot.** For parallax correction take a second one at **Soil level** (**Bar position**, **Height of the bar above the soil (mm)**). |
+| **2. Lens distortion (checkerboard)** | Enter the **Measured square size (mm)** (10 squares must measure 250 mm). Hold the board at plant distance; take **10–20 shots**, covering every zone of the frame including the corners, tilted up to 30–45°. All 9 × 6 inner corners must be visible and sharp. The **Zone checklist** shows which zones are covered. |
+| **3. Colour chart** | Place the chart at plant height, lit like the plants, tilted 10–20° so lamp reflections miss the lens. Choose the **Chart**. **Take chart shot.** The white patch must not clip. |
+| **4. Flat field (vignetting + uneven light)** | Cover the tray with a uniform matte white or light-grey sheet; take 2–3 **sheet shots**, shifting it a little each time. Optional: **Take dark frame** with the lens covered. |
+| **5. Reference patch (optional)** | If a permanent grey card or PTFE tab stays in view ([10.4](#104-permanent-grey-card-or-ptfe-reference-advanced)): **Get snapshot**, drag a box over the patch, **Take reference shot**, and optionally **Use as auto-adjust reference**. |
+| **6. Summary** | **Finish session**, then download the session ZIP. |
+
+Calibration photos go to a separate `_calibration/<session>/` folder. They never appear in the gallery, the day ZIPs, the timelapse or the analysis.
+
+> **Under red/blue LED grow lights** a colour-chart correction is only exact for colours like the chart's. Calibrate under the experiment's light; broad-spectrum white light is best for colour work.
+
+### 10.2 Computing the profile on the desktop
+
+1. Copy the session to the PC, so you get `<dataset>\_calibration\<session>\` next to the day folders and `events.csv` (unzip the session ZIP there, or copy the whole data folder from the stick).
+2. From the `desktop` folder ([11.1](#111-one-time-setup)):
+
+   ```powershell
+   & $py -m trellis_calib "D:\plantcam\exp-07_trellis-01\_calibration\<session>"
+   ```
+
+3. Open the `report.html` it writes in the session folder. Check every step's result and the validity.
+
+The review dashboard ([11.3](#113-the-review-dashboard)) also has a calibration page at `http://127.0.0.1:8090/calib/`, where you can look through the shots, click scale points and exclude bad shots.
+
+The profile is `calibration_profile.json` (+ `.npz`) in the session folder. Useful options: `--square-mm` / `--bar-mm` (override the measured sizes), `--status` (list sessions and whether each profile is still valid), `--no-report`. `& $py -m trellis_calib --help` lists them all.
+
+### 10.3 Using the profile
+
+- **Timelapse:** `trellis_render` takes `--calibration auto` (the newest profile in the dataset's `_calibration` folder) or a path, plus `--undistort`, `--colour-correct` and `--flat-field` ([11.2](#112-rendering-a-4k-timelapse)).
+- **Plant areas in mm²:** see [11.4](#114-plant-analysis-with-sam-31). Without a profile or scale, areas are in pixels.
+
+### 10.4 Permanent grey card or PTFE reference (advanced)
+
+**Most experiments don't need this.** Use it only if you **measure colour** under **mixed or changing light** (daylight plus LEDs, dimming), or want per-frame colour correction later from RAW. It goes with the **reference** white-balance mode ([6.6](#66-grey-card-or-not)).
+
+- **What:** a spectrally flat reference in **every** photo: a commercial 18 % grey card, or a printed tab wrapped in 8+ layers of **white PTFE thread-seal tape** (a few euros). **Printed or painted grey is not neutral** under grow lights; don't use it.
+- **Holder:** a printed matte-black holder with ArUco markers, so the camera finds the patch automatically: **clip** (tray rim), **stake** (spare cell) or **stand** (height-adjustable, keeps it at canopy height). Files and print notes: [hardware/grey_card_holder/README.md](../hardware/grey_card_holder/README.md); marker stickers: `docs/calibration/grey_reference/markers.pdf` (print at 100 %).
+- **Placement:** at canopy height, in a corner of the frame, lit like the plants, clear of leaves and lamp reflections. Raise it as the plants grow.
+- **Set up:** **Settings → Automatic adjustment → White balance (colour): reference**, then **Set reference patch** (or step 5 of the calibration wizard).
+- **Care:** wipe weekly; re-wrap the PTFE tab at the start of every experiment.
+
+![Grey card holder variants](../hardware/grey_card_holder/preview.png)
+
+*Clip, stake and stand holders. Full guide: [docs/calibration/grey_reference/README.md](calibration/grey_reference/README.md).*
+
+---
+
+## 11. On the desktop: videos, dashboard, plant analysis
+
+<a id="8-making-timelapses-on-the-desktop"></a>
+
+### 11.1 One-time setup
+
+The desktop tools run on Windows (and Linux/macOS) with Python. The one-time install (Python, the `.venv` folder, `desktop\requirements.txt`) is in [BUILD.md, "Render the timelapse on Windows"](BUILD.md#8-render-the-timelapse-on-windows). `ffmpeg` comes with the `imageio-ffmpeg` package.
+
+Run all commands in PowerShell **from the project's `desktop` folder**. Set this once per window:
 
 ```powershell
-cd "<project folder>\desktop"
+cd "C:\Users\<you>\Documents\trellis plant cam\desktop"
 $py = "..\.venv\Scripts\python.exe"
 ```
 
-Input folder = the dataset folder that contains the `YYYY-MM-DD` day folders. It's searched recursively; hidden folders such as `.thumbs` are skipped.
+The input is always a **dataset folder** (the one with the `YYYY-MM-DD` day folders).
 
-### 8.2 Recipes
+### 11.2 Rendering a 4K timelapse
 
-By default, `trellis_render` makes a **3840 × 2160 (4K), H.264, 30 fps** video. It **stabilises** small camera movements, **deflickers** in `smooth` mode, and **drops dark frames** (mean brightness below 10 out of 255).
+By default `trellis_render` makes a **3840 × 2160 (4K), H.264, 30 fps** video. It **stabilises** small camera movements, **deflickers** (`smooth`) and **drops dark frames** (mean brightness below 10).
 
 | Goal | Command |
 |---|---|
-| Check what would be included, without rendering | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 --dry-run` |
+| See what would be included | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 --dry-run` |
 | Default 4K timelapse | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07.mp4` |
+| Scheduled photos only (no test shots) | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07.mp4 --triggers schedule` |
 | Daytime only | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_day.mp4 --hours 07:00-21:00` |
-| One part of the experiment | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o week2.mp4 --start 2026-05-08 --end 2026-05-14` |
-| Constant brightness, for comparison or analysis, with report | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_flat.mp4 --deflicker flat --report exp07_frames.csv` |
+| One week | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o week2.mp4 --start 2026-05-08 --end 2026-05-14` |
+| Constant brightness + report | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_flat.mp4 --deflicker flat --report exp07_frames.csv` |
 | Crop to one plant | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o plant3.mp4 --crop 1200,400,1920,1080` |
-| Smooth slow motion (4× more frames, 4× longer) | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_smooth.mp4 --interpolate 4` |
-| Date/time burned into each frame | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_ts.mp4 --overlay` |
-| Per-frame report CSV | add `--report frames.csv` to any command |
-| Shorter video from a long run | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_fast.mp4 --every 3` |
-| Smaller file | add `--codec h265` |
-| Full HD instead of 4K | add `--size 1920x1080` |
+| Date and time burned in | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_ts.mp4 --overlay` |
+| Shorter video | add `--every 3` (every 3rd frame) or a higher `--fps` |
+| Smaller file / Full HD | add `--codec h265` / `--size 1920x1080` |
+| HQ Camera (4:3), full frame | add `--size 2880x2160` |
+| With the calibration profile | `& $py -m trellis_render D:\plantcam\exp-07_trellis-01 -o exp07_cal.mp4 --calibration auto --undistort --colour-correct --flat-field` |
 
 Notes:
-- `--crop x,y,w,h` is in full-resolution pixels (the 4608 × 2592 photo), measured from the top-left. It's applied after stabilisation and then trimmed to the output aspect ratio (16:9 by default). Find the coordinates in any image viewer that shows pixel positions, or with the dashboard's crop tool.
-- `--hours`, `--start` and `--end` use the camera's local time, as recorded in each photo's sidecar.
-- `--interpolate N` invents in-between frames (ffmpeg motion interpolation). It looks smooth, but the extra frames aren't real data. Don't use interpolated videos for measurements.
-- If a night still shows up, raise `--min-brightness`. If dim real frames are being dropped, lower it (`--min-brightness 0` keeps everything).
 
-All options:
+- `--crop x,y,w,h` is in full-resolution pixels from the top-left, applied after stabilisation.
+- `--hours`, `--start` and `--end` use the camera's local time from the sidecars.
+- `--interpolate N` invents in-between frames for smooth slow motion. **Not for measurements.**
+- Video length = frames ÷ fps. 30 days at 10 min = 4320 frames = 144 s at 30 fps. `--dry-run` prints the frame count and length.
+- `& $py -m trellis_render --help` lists every option (also `--min-brightness`, `--deflicker-window`, `--no-stabilize`, `--crf`, `--save-frames`, `--workers`).
 
-| Option | Default | Meaning |
-|---|---|---|
-| `input_dir` | — | Dataset folder |
-| `-o`, `--output` | `timelapse.mp4` | Output video |
-| `--fps` | `30` | Output frame rate |
-| `--start`, `--end` | — | First/last local date to include (`YYYY-MM-DD`, inclusive) |
-| `--hours` | — | Local time window `HH:MM-HH:MM` (may wrap midnight) |
-| `--every` | `1` | Keep every Nth frame after the date/hour filters |
-| `--min-brightness` | `10` | Drop frames with mean brightness below this (0–255) |
-| `--deflicker` | `smooth` | `smooth` (rolling median, keeps slow changes), `flat` (same brightness and colour for every frame), `off` |
-| `--deflicker-window` | `15` | Frames in the rolling median (smooth mode) |
-| `--no-stabilize` | stabilise on | Turn stabilisation off |
-| `--crop` | — | `x,y,w,h` in full-resolution pixels |
-| `--size` | `3840x2160` | Output `WxH` (even numbers) |
-| `--codec` | `h264` | `h264` or `h265` |
-| `--crf` | `18` | Quality: lower = better and larger |
-| `--interpolate N` | `1` | Generate N× frames (video N× longer) |
-| `--rife EXE` | — | Experimental: use an external `rife-ncnn-vulkan` for interpolation |
-| `--overlay` | off | Burn the local date and time into each frame |
-| `--report FILE` | — | Write a per-frame CSV report ([9.6](#96-render-report-csv)) |
-| `--save-frames DIR` | — | Also save the processed frames as PNG |
-| `--dry-run` | off | List and filter frames only |
-| `--workers` | up to 8 | Parallel worker count |
+**Measure from the original photos, never from the video:** the video is rescaled, colour-adjusted and compressed. Use `--report` to document the processing for your methods section.
 
-### 8.3 Choosing fps and video length
+### 11.3 The review dashboard
 
-```
-video length (s) = frames ÷ fps
-with --interpolate N:  ((frames − 1) × N + 1) ÷ fps
-```
+<a id="85-the-dashboard"></a>
 
-`--dry-run` prints the frame count and estimated length (before dark frames are removed).
-
-| Data | Frames | 24 fps | 30 fps | 60 fps |
-|---|---|---|---|---|
-| 7 days, 10 min, 24 h | 1008 | 42 s | 34 s | 17 s |
-| 30 days, 10 min, 24 h | 4320 | 180 s | 144 s | 72 s |
-| 30 days, 10 min, 14 h light | 2520 | 105 s | 84 s | 42 s |
-| 3 days, 1 min, 24 h | 4320 | 180 s | 144 s | 72 s |
-
-To make a long experiment shorter, use `--every N` or a higher `--fps`. To make a short one longer and smoother, use a lower `--fps`, or `--interpolate` if the result is only for viewing.
-
-### 8.4 Videos and analysis
-
-The video is rescaled, colour-adjusted and compressed. **For measurements** (leaf area, colour indices, angles), **analyse the original JPEGs**, not the video. Use `--report` to document the processing for your methods section and to trace a video frame back to its original photo.
-
-### 8.5 The dashboard
-
-`trellis_dashboard` is a local web page for reviewing datasets and starting renders. It runs on your computer only and doesn't connect to the camera.
+`trellis_dashboard` is a local web page for reviewing datasets, starting renders and looking at plant results. It runs on your PC only and never connects to the camera.
 
 ```powershell
 & $py -m trellis_dashboard D:\plantcam
 ```
 
-It opens `http://127.0.0.1:8090/` in your browser. Press Ctrl+C in PowerShell to stop it.
+It opens `http://127.0.0.1:8090/`. Press Ctrl+C in PowerShell to stop it. Options: `--port` (default 8090), `--no-browser`, `--no-warm` (don't pre-make thumbnails). Keep the default `--host 127.0.0.1`: anything else shows your data, without a password, to the whole network.
 
-| Option | Default | Meaning |
+A folder counts as a dataset if it has `captures.csv` or day folders with photos. Each dataset has these tabs:
+
+| Tab | What it does |
+|---|---|
+| **Review** | Step through frames with charts of the camera metadata over time (brightness, exposure, gain, colour, lux, temperature, focus), gaps, and each sidecar. Also where you set a scale (`scale.json`) by clicking a known length. |
+| **Compare** | Two frames side by side, or swipe/blend/difference |
+| **Videos** | Videos in the dataset's `renders\` folder |
+| **Render** | A form for the `trellis_render` options; output goes to `renders\<name>.mp4` with a report CSV |
+| **Notes** | Notes and tags on frames, saved in `annotations.json`; **Export CSV** |
+| **Plants** | Results of the plant analysis (11.4): plants per tray cell, area over time, masks over the photos |
+
+The dashboard adds a `.dashboard_cache\` folder (thumbnails) to each dataset; you can delete it at any time. It never changes your photos.
+
+### 11.4 Plant analysis with SAM 3.1
+
+`trellis_segment` finds each plant in every photo, follows it over time, matches it to a tray cell (and so to a genotype and treatment from `tray.yaml`, [6.2](#62-tray-layout-file)) and measures it. It has two backends:
+
+| Backend | How | Needs |
 |---|---|---|
-| `library` | — | Library folder holding one or more datasets ([7.5](#75-recommended-folder-layout-on-the-desktop)) |
-| `--port` | `8090` | Port |
-| `--host` | `127.0.0.1` | Address to listen on. Anything else exposes your data, without a password, to anyone on the network. |
-| `--allow-host NAME` | — | Extra host name to accept (needed only with `--host`) |
-| `--no-browser` | off | Don't open a browser tab |
-| `--no-warm` | off | Don't pre-generate thumbnails in the background |
+| `color` (default, fallback) | Fast green-pixel threshold (ExG or HSV) | The normal `.venv` |
+| `sam3` | Meta's **SAM 3 / SAM 3.1** text-prompted segmentation ("seedling", "plant") — better with touching plants and soil algae | A separate `.venv-sam`, an NVIDIA GPU (CPU works, slowly), and the licence-gated model weights |
 
-A folder counts as a dataset if it contains `captures.csv` or `YYYY-MM-DD` day folders with photos. The library page lists the datasets (**Rescan** re-reads the folder). Each dataset has these tabs:
+**One-time setup for SAM** (Windows, from the project folder; needs Python 3.12 via pyenv):
 
-- **Review**: step through frames, with charts of camera metadata over time (brightness, exposure, gain, colour temperature, lux, sensor temperature, lens position, colour gains), gaps in the data, and each frame's sidecar.
-- **Compare**: two frames side by side, or with swipe, blend or difference views.
-- **Videos**: videos already rendered into the dataset's `renders\` folder.
-- **Render**: a form for the `trellis_render` options above. Output goes to `renders\<name>.mp4` with a report CSV next to it. One render runs at a time.
-- **Notes**: notes and tags attached to frames, saved in the dataset's `annotations.json`. **Export CSV** exports them.
-
-The dashboard also creates a `.dashboard_cache\` folder in each dataset for thumbnails; you can delete it at any time. It doesn't change your photos.
-
-The dashboard is new. If what you see differs from this description, the dashboard is right.
-
----
-
-## 9. Data reference
-
-### 9.1 Folder layout on the camera
-
-```
-<data_dir>/                                   default ~/trellis-data
-  YYYY-MM-DD/                                 one folder per day (camera's LOCAL date)
-    <camera_id>_YYYYMMDDTHHMMSSZ.jpg          photo (UTC time in the name)
-    <camera_id>_YYYYMMDDTHHMMSSZ.json         metadata sidecar
-  .thumbs/YYYY-MM-DD/<same name>.jpg          small previews for the web interface
-  captures.csv                                one row per saved photo
-  skipped.csv                                 one row per scheduled photo skipped as dark
-  events.csv                                  service starts/stops, pause/resume, settings changes, calibrations
+```powershell
+pyenv install 3.12.9
+& "$env:USERPROFILE\.pyenv\pyenv-win\versions\3.12.9\python.exe" -m venv .venv-sam
+.venv-sam\Scripts\python -m pip install torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+.venv-sam\Scripts\python -m pip install -r desktop\requirements-sam.txt
 ```
 
-### 9.2 File naming and time zones
+**The weights are licence-gated.** You must do this yourself, with your own account:
 
-- **File names use UTC**, marked by the trailing `Z`: `trellis-01_20260501T070000Z.jpg` was taken at 07:00:00 UTC on 1 May 2026.
-- **Day folders use the camera's local date** (its time zone, set when the SD card was prepared). A photo taken at 23:30 local time in UTC+2 has a UTC time of 21:30 the same day; a photo taken at 00:30 local time goes into the new day's folder even though its UTC name has the previous date.
-- The sidecar and CSV contain both `timestamp_utc` and `timestamp_local` (with the UTC offset, e.g. `2026-05-01T09:00:00+02:00`). Daylight-saving changes show up in the offset.
-- **Active hours** use the camera's local time. The **interval** alignment uses UTC; with intervals that divide an hour evenly, this makes no difference.
-- The time comes from the camera's clock. Without internet or an RTC, this clock can be wrong after a power cut until a phone corrects it ([4.1](#41-header-and-notices)). The sidecar field `ntp_synced` records whether the clock was synced to internet time when the photo was taken.
-- If two photos would get the same name (only possible if the clock jumps backwards), the second gets a suffix: `…Z_2.jpg`.
-- The JPEG's EXIF `DateTime` is the camera's local time; Make/Model/Software are set to Raspberry Pi / Camera Module 3 (IMX708) / trellis-cam version.
-- The web interface and the desktop tools show times in the time zone of the device you're using (except fields marked "local" from the sidecar). If you analyse data in another time zone, use `timestamp_local` or `timestamp_utc` from the sidecar or CSV, not your computer's clock.
+1. Create a free Hugging Face account, open <https://huggingface.co/facebook/sam3.1> (and <https://huggingface.co/facebook/sam3>), read the licence and accept it.
+2. Log in on the PC (paste a read token from your Hugging Face settings when asked):
 
-### 9.3 Sidecar JSON
-
-One `.json` per photo, same name:
-
-| Field | Meaning |
-|---|---|
-| `camera_id` | Camera ID at the time of capture |
-| `file` | Photo file name |
-| `trigger` | `schedule` or `manual` (**Capture now**) |
-| `timestamp_utc` | Capture time, UTC, `YYYY-MM-DDTHH:MM:SSZ` |
-| `timestamp_local` | Capture time, camera local time with offset |
-| `timestamp_unix` | Seconds since 1970-01-01 UTC (3 decimals) |
-| `ntp_synced` | `true` / `false` if the clock was synced to internet time; `null` if unknown |
-| `hostname` | The camera's network name |
-| `software_version` | Camera software version |
-| `resolution` | `[width, height]` of the photo |
-| `settings` | The complete `camera` settings block at capture time (exposure, white balance and focus modes and values, JPEG quality, flips, resolution) |
-| `metadata` | What the camera actually used and measured, including `ExposureTime` (µs), `AnalogueGain`, `DigitalGain`, `ColourGains` [red, blue], `Lux`, `ColourTemperature` (K), `LensPosition` (dioptres), `SensorTemperature` (°C), `FocusFoM` (focus sharpness score), `MeanBrightness` (0–255, computed by Trellis Cam), plus other camera fields |
-| `mock` | Only present (`true`) for test-mode photos without camera hardware |
-
-The photo time is the sensor's frame time when the camera provides it, otherwise the time the photo was requested.
-
-### 9.4 captures.csv
-
-One row per saved photo, added at capture time.
-
-| Column | Meaning |
-|---|---|
-| `timestamp_utc` | UTC time |
-| `timestamp_local` | Local time with offset |
-| `file` | Path relative to the data folder, e.g. `2026-05-01/trellis-01_20260501T070000Z.jpg` |
-| `trigger` | `schedule` or `manual` |
-| `exposure_time_us` | Exposure time (µs) |
-| `analogue_gain` | Analogue gain |
-| `colour_gain_r`, `colour_gain_b` | White-balance gains |
-| `lens_position` | Focus (dioptres) |
-| `lux` | Scene brightness estimate |
-| `colour_temperature` | Estimated colour temperature (K) |
-| `sensor_temperature` | Sensor temperature (°C); blank if not reported |
-| `clipped_high_pct` | Percentage of pixels clipped at white (overexposed). Added in a later version: a `captures.csv` started by an older version keeps its original columns. |
-
-### 9.5 skipped.csv
-
-One row per scheduled photo that was skipped as dark. Use it to explain gaps.
-
-| Column | Meaning |
-|---|---|
-| `timestamp_utc`, `timestamp_local` | When the slot was due |
-| `reason` | e.g. `brightness 3.2 < 10` or `lux 0.80 < 5` |
-| `brightness` | Mean brightness (0–255) |
-| `lux` | Lux estimate |
-| `exposure_time_us`, `analogue_gain` | Exposure used for the test frame |
-
-**events.csv** records things that can cause a discontinuity in the data, one row each, with columns `timestamp_utc`, `timestamp_local`, `event` and `details` (JSON). Events include `service_start`, `service_stop`, `schedule_paused`, `schedule_resumed`, `config_change`, `calibrate`, `config_import` and `clock_set` (the web page set the clock from a phone); `details` lists what changed.
-
-Other reasons for gaps aren't logged in these files: outside active hours, camera without power, low disk space (shown as an error), and slots more than 60 seconds late because the clock jumped (for example when the time was corrected). Pauses and restarts can be read from `events.csv`.
-
-### 9.6 Render report CSV
-
-Written by `trellis_render --report FILE`. One row per photo found, including dropped ones.
-
-| Column | Meaning |
-|---|---|
-| `index` | Position in the video (before interpolation); blank for dropped frames |
-| `file` | Path relative to the input folder |
-| `timestamp_utc`, `timestamp_local` | Photo time |
-| `ts_source` | Where the time came from: `sidecar`, `filename` or `mtime` (file date; least reliable) |
-| `status` | `kept`, or `dropped:date`, `dropped:hours`, `dropped:every`, `dropped:dark`, `dropped:unreadable` |
-| `luma` | Mean brightness (0–255) |
-| `mean_b`, `mean_g`, `mean_r` | Mean of each colour channel |
-| `gain_b`, `gain_g`, `gain_r` | Deflicker gain applied to each channel (0.5–2) |
-| `luma_corrected` | Brightness after deflicker |
-| `dx`, `dy`, `angle_deg` | Stabilisation shift (full-resolution pixels) and rotation |
-| `ecc` | Alignment match score (1 = perfect) |
-| `align` | `reference` (first frame), `key`, `rekey` (scene changed; new reference), `failed` (previous shift reused), `off` |
-
-With `--interpolate N`, video frame ≈ `index × N`. Large or sudden `dx`/`dy`, or `failed` alignments, point to a bumped camera.
-
----
-
-## 10. Maintenance
-
-Most maintenance needs SSH access. Connect from a laptop on the camera's hotspot with `ssh <username>@10.42.0.1` (or `<hostname>.local` on the same network). Ask the builder for the username and password.
-
-### 10.1 Updating the software
-
-Updates need internet, so the camera must be on a normal network (switch the hotspot off) or connected by Ethernet. Updating restarts the camera service, which interrupts capture for a few seconds; your settings and photos are kept.
-
-1. If possible, update between experiments. If not, write down the time of the update.
-2. Connect over SSH, note the hotspot name (`sudo /opt/trellis-cam/hotspot.sh status`), then switch the hotspot off so the camera can join the lab Wi-Fi (this drops your connection):
-   ```bash
-   sudo /opt/trellis-cam/hotspot.sh down
+   ```powershell
+   .venv-sam\Scripts\hf auth login
    ```
-3. Reconnect at `<username>@<hostname>.local` on the lab network, then update and reinstall:
+
+Never share your token or put it in project files. If the weights aren't accessible, the tool tells you why (not accepted, not logged in). The first run downloads the checkpoint (~3.4 GB); try it on 3 frames first by adding `--limit 3`. Full details, speed and accuracy notes: [desktop/trellis_segment/README.md](../desktop/trellis_segment/README.md).
+
+**Running it** (from the `desktop` folder; results go to `<dataset>\_analysis\segment\`; it can be stopped and resumed):
+
+```powershell
+$sam = "..\.venv-sam\Scripts\python.exe"
+& $sam -m trellis_segment D:\plantcam\exp-07_trellis-01 --backend sam3 --triggers schedule --overlays 50
+& $py  -m trellis_segment D:\plantcam\exp-07_trellis-01 --triggers schedule          # colour backend
+```
+
+| Output | What |
+|---|---|
+| `plants.csv` | One row per plant per frame: cell, plant ID, genotype, treatment, area (px and mm²), colour, shape, flags |
+| `summary.csv` | One row per plant per day: median area, maximum, relative growth rate, emergence time |
+| `tracks.json`, `masks\`, `frames\` | Plant registry, per-frame masks and results |
+| `overlays\`, `overlays.mp4` | QC images every N frames (`--overlays N`, `--video`) |
+
+Useful options: `--dry-run`, `--limit N` (process N frames now, the rest later), `--start`/`--end`/`--hours`/`--every`, `--layout FILE`, `--tile auto` (small seedlings), `--force` (start over), `--prompts "seedling,plant"`. **Areas are in mm²** only if a scale is known (a calibration profile, or `scale.json` from the dashboard); otherwise they're in pixels. Check the overlays before you trust the numbers. Open the **Plants** tab in the dashboard to browse the results.
+
+### 11.5 The calibration profile on the desktop
+
+See [10.2](#102-computing-the-profile-on-the-desktop) and [10.3](#103-using-the-profile). `& $py -m trellis_calib D:\plantcam\exp-07_trellis-01 --status` shows which profile belongs to the dataset and whether it is still valid for the whole run.
+
+---
+
+## 12. Ending an experiment and good research practice
+
+<a id="6-running-an-experiment"></a>
+
+### 12.1 Ending
+
+1. Take a final **Capture now** if useful, then tap **Pause schedule**.
+2. **Eject** the stick and copy it to the PC ([9.1](#91-usb-stick--pc)); copy any SD-card photos and `config.yaml` too (9.3).
+3. **Verify the copy:** the number of `.jpg` files matches the Gallery counts and the rows in `captures.csv` (on every medium used).
+4. **Archive:** keep the originals unchanged and read-only, add `NOTES.txt` and your lab log, and store a second copy (e.g. a network drive).
+5. Only then wipe the stick (reformat, [7.5](#75-swapping-the-usb-stick-safely)) and clear the SD card for the next run.
+6. Shut the camera down properly if you store it ([9.4](#94-taking-out-the-microsd-card)).
+
+### 12.2 Starting the next experiment
+
+Keep each experiment in its own folder: the desktop tools take **every** photo in a dataset folder. With a USB stick, simply use a **fresh (or freshly formatted) stick** per experiment. Then re-run the **setup wizard** (the scene, lights and height are probably different), and take a new measurement calibration if you need one.
+
+To clear old data from the SD card (after **two verified copies**), over SSH:
+
+```bash
+sudo systemctl stop trellis-cam
+mkdir -p ~/archive
+mv ~/trellis-data ~/archive/exp-07
+sudo systemctl start trellis-cam
+```
+
+This keeps the old data on the card as an extra copy until you need the space. To delete it instead, replace the `mv` line with `rm -rf ~/trellis-data` (it can't be undone: check the path before you press Enter).
+
+### 12.3 Good research practice
+
+- **Lock settings before collecting data** (setup wizard), and don't re-lock mid-run unless something went wrong.
+- **Log every change**: the camera logs *what* changed in `events.csv`; you log *why* in the lab log (a bump, a lights failure, watering, maintenance).
+- **Calibrate per installation**: a new height, camera, lens or focus needs a new measurement calibration ([10](#10-measurement-calibration)).
+- **Keep RAW** if storage allows: it lets you redo white balance and exposure later without loss.
+- **Keep the light constant** (timer-controlled grow lights). Daylight changes colour and brightness through the day.
+- **Exclude test shots** in analysis: use `--triggers schedule` (they're marked `manual` in the sidecars and CSV).
+- **Analyse the original photos**, not videos.
+- **Report** camera model, height, px/mm, interval, settings (from `config.yaml`) and software version in your methods.
+
+---
+
+## 13. Maintenance
+
+<a id="10-maintenance"></a>
+
+### 13.1 Routine checks and cleaning
+
+| When | What |
+|---|---|
+| Every few days | The routine check ([7.3](#73-routine-check-every-few-days)) |
+| Weekly | Wipe the grey card or reference (if used): dry, then lightly damp microfibre with distilled water |
+| **Monthly** | **Inspect the mount:** GoPro thumb screw tight, no sag or creep, tether in place, case not cracked, label still stuck. Tighten the GoPro screw **finger-tight plus about ¼ turn** — no tools, don't force it. Check the lens for dust and condensation. |
+| Between experiments | Clean the lens (blower, then microfibre, no solvents); re-check focus afterwards. Re-wrap the PTFE tab. Replace or reformat the stick. |
+
+> **(being finalised — verify against the device UI)** The strengthened back GoPro mount and its tightening guidance (finger-tight + ¼ turn) are part of the final case design, which was still pending. Check [hardware/case/README.md](../hardware/case/README.md) for your case version.
+
+### 13.2 microSD card and USB stick
+
+- **microSD:** use a high-endurance card. Replace it after repeated save errors, a failed start or corrupted files; as a precaution after about a year of continuous use. A replacement must be prepared with the software ([BUILD.md](BUILD.md), sections 4–5).
+- **USB stick:** use one stick per experiment and keep it as the raw-data archive until it's copied twice. Replace a stick that showed `usb_io_error` events or a "read-only" state. Format it exFAT, label `TRELLIS` ([7.5](#75-swapping-the-usb-stick-safely)).
+
+### 13.3 Updating the software
+
+Updates need internet, so the camera must be on the lab network (hotspot off) or on Ethernet. Updating restarts the camera software (a few seconds without capture); settings and photos are kept. **Update between experiments** if you can; otherwise note the time.
+
+1. Connect over SSH ([4.5](#45-from-a-laptop-and-ssh)) and note the hotspot name: `sudo /opt/trellis-cam/hotspot.sh status`
+2. Switch the hotspot off (this drops your connection): `sudo /opt/trellis-cam/hotspot.sh down`
+3. Reconnect with `ssh <username>@<hostname>.local` on the lab network, then **re-run the installer** with the same options as the first installation (add `--usb-storage` if the camera uses a stick, `--no-ble` if Bluetooth was skipped):
+
    ```bash
    cd ~/trellis-plant-cam
    git pull
-   sudo bash device/install.sh
+   sudo bash device/install.sh --usb-storage
    ```
-   If the project was copied rather than cloned, copy the new `device` folder over instead of `git pull` (see [BUILD.md](BUILD.md)). Add `--no-ble` if Bluetooth was skipped at installation. The installer never overwrites `~/trellis/config.yaml` or the Bluetooth PIN.
-4. Turn the hotspot back on. The existing password is kept, but without arguments the name is set to the default `Trellis-<camera_id>`. If your camera uses a different name (check with `status` before step 2), give it again:
-   ```bash
-   sudo /opt/trellis-cam/hotspot.sh up              # default name
-   sudo /opt/trellis-cam/hotspot.sh up <name>       # keep a custom name
-   ```
-5. Join the hotspot from a phone, check the version on **Status**, and check that photos are still being taken.
 
-### 10.2 Changing the hotspot password
+   The installer never overwrites `~/trellis/config.yaml` or the Bluetooth PIN.
+4. Turn the hotspot back on, with its name if it isn't the default: `sudo /opt/trellis-cam/hotspot.sh up` or `sudo /opt/trellis-cam/hotspot.sh up <name>`
+5. Join the hotspot, check **Status → Version**, and that photos are being taken.
 
-```bash
-sudo /opt/trellis-cam/hotspot.sh status                    # current name, password, connected phones
-sudo /opt/trellis-cam/hotspot.sh up <name> <new-password>  # 8–63 characters
-```
+Changing the hotspot password or the Bluetooth PIN is a maintainer task ([BUILD.md](BUILD.md), "Turn on the hotspot" and "Bluetooth hotspot toggle"). Update the lab password store afterwards.
 
-`up` restarts the hotspot, so all phones are disconnected; rejoin with the new password. Give the name again (from `status`), or use `""` to get the default name: `up "" <new-password>`. Changing the Camera ID doesn't rename the hotspot; run `up` with the new name if you want that.
-
-### 10.3 New Bluetooth PIN
-
-From the project folder on the camera:
-
-```bash
-sudo bash ~/trellis-plant-cam/device/ble/install_ble.sh --new-pin    # random 6-digit PIN, printed at the end
-sudo bash ~/trellis-plant-cam/device/ble/install_ble.sh --pin 4711   # a PIN of your choice (4–16 letters/digits)
-```
-
-The PIN is stored in `/etc/trellis/ble.conf` (readable by root only). To see it: `sudo grep '^pin' /etc/trellis/ble.conf`. You can also change `auto_off_minutes` there (0 = a hotspot switched on over Bluetooth never switches itself off; a hotspot that is on at start-up is never switched off anyway), then run `sudo systemctl restart trellis-ble`.
-
-Change the PIN if it may have leaked, and update the lab password store entry. Restarting the Bluetooth service (`sudo systemctl restart trellis-ble`) also clears a wrong-PIN lockout.
-
-### 10.4 microSD card health and replacement
-
-- Use **high-endurance** cards; they're designed for continuous writing.
-- Replace the card if you see repeated save errors, the camera fails to start, or files are corrupted. As a precaution, consider replacing it after a year of continuous use.
-- Keep at least the reserve (500 MB) free; better, clear data between experiments.
-- A replacement card must be prepared with the software ([BUILD.md](BUILD.md), sections 4–5). Copy all data off the old card first.
-
-### 10.5 Diagnostics
-
-The diagnostics script (installed by `install.sh` as `/opt/trellis-cam/diagnose.sh`) checks the system, camera, service, data, clock, network/hotspot, Bluetooth and the installation, and prints a PASS/WARN/FAIL summary. It only reads; it never changes or restarts anything. It also writes a support bundle, `trellis-diag-<hostname>-<UTC timestamp>.tar.gz`, to your home folder, with logs and configuration and with passwords and PINs removed, to send to whoever maintains the camera. Look through it before you share it.
-
-```bash
-sudo bash /opt/trellis-cam/diagnose.sh                # full check + support bundle
-sudo bash /opt/trellis-cam/diagnose.sh --quick        # quick check only
-sudo bash /opt/trellis-cam/diagnose.sh --no-logs      # leave logs out of the bundle
-sudo bash /opt/trellis-cam/diagnose.sh --out DIR      # write the bundle to DIR
-```
-
-If `/opt/trellis-cam/diagnose.sh` doesn't exist on your camera, the software is older than the script: update it ([10.1](#101-updating-the-software)) or run it from the project folder instead: `sudo bash ~/trellis-plant-cam/device/diagnose.sh`. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for how to read the results.
-
-Useful commands:
-```bash
-systemctl status trellis-cam          # is the camera service running?
-journalctl -u trellis-cam -f          # live log (Ctrl+C to stop)
-journalctl -u trellis-ble -f          # Bluetooth toggle log
-timedatectl                           # clock, time zone, NTP status
-df -h ~                               # free space
-```
-
-### 10.6 Backing up the configuration
-
-Keep a copy of the settings with each experiment's data, and before any update:
+### 13.4 Backing up the settings
 
 ```powershell
 scp <username>@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
 ```
 
-`/etc/trellis/ble.conf` contains the Bluetooth PIN; if you back it up, store it somewhere private.
+Or **Settings → Export settings**. To restore over SSH: copy the file back to `~/trellis/config.yaml` and run `sudo systemctl restart trellis-cam`.
 
-To restore: copy the file back to `~/trellis/config.yaml` and run `sudo systemctl restart trellis-cam`.
+### 13.5 Labels
 
----
+`hardware/label/make_labels.py` prints a label per camera with the camera ID, the Wi-Fi name, a QR code to `http://10.42.0.1/`, the power rating and the shutdown hint. It **never** prints the password or PIN (it refuses secret-looking columns). From the project folder on the PC:
 
-## 11. FAQ
+```powershell
+.venv\Scripts\python hardware\label\make_labels.py my_cams.csv -o labels_out --sizes case
+```
 
-**Does the camera need my phone to keep running?**
-No. Once the schedule is running, it captures on its own, with or without the hotspot.
+`my_cams.csv` needs at least a `camera_id` column; see [hardware/label/README.md](../hardware/label/README.md) for the other columns, label sizes, materials for humid rooms and where to stick it.
 
-**Why can't I see the camera's Wi-Fi?**
-The hotspot is probably off (someone switched it off over Bluetooth, or it was switched on over Bluetooth and turned itself off after 30 minutes without a phone). Turn it on with Bluetooth ([3.3](#33-turning-the-hotspot-on-with-bluetooth)). If you can't, a restart of the camera brings a boot-time hotspot back ([3.3](#33-turning-the-hotspot-on-with-bluetooth)); shut it down properly if you can ([7.4](#74-removing-the-microsd-card)). Also stand closer; the range is limited.
+### 13.6 The case
 
-**What happens after a power cut?**
-The camera restarts and resumes the schedule automatically. Without an RTC, its clock may be wrong until you open the web interface from a phone with the correct time. Check the clock notice and write down the affected period.
+The case variants (standard and Wide camera, short or folded 200 mm cable, the Trellis logo on the lid top or side wall, a USB-stick opening, back or bottom GoPro mount, and a bio-inspired style option) are described in [hardware/case/README.md](../hardware/case/README.md). Assembly is shown in the [assembly video](assembly_video/README.md).
 
-**Why are there gaps in my photos?**
-Dark frames skipped (see `skipped.csv`), outside active hours, schedule paused, a power cut or restart, a full card, or a clock correction. See [9.5](#95-skippedcsv).
+> **(being finalised — verify against the device UI)** The final case design (folded-cable variant with the logo, the strengthened back mount, the `usb_a_cutout` with the logo moved to the side, and the bio-inspired style) was still pending when this guide was written. The case README is the reference.
 
-**Does "Capture now" respect dark-skip and active hours?**
-No. Manual photos are always saved. They're marked `manual` in the sidecar and CSV, so you can exclude them.
+![Assembly video contact sheet](assembly_video/contact_sheet.png)
 
-**Can I change the interval during an experiment?**
-Yes, it takes effect immediately. Write down when you changed it.
-
-**Can I delete photos or shut the camera down from the web interface?**
-No. Use SSH ([6.7](#67-starting-the-next-experiment), [7.4](#74-removing-the-microsd-card)).
-
-**Why did "Skipped (dark)" go back to 0?**
-It counts since the camera software last started. `skipped.csv` keeps the full history.
-
-**Can two people connect at once?**
-Yes, one or two phones is fine. Live view on several phones at once is slower.
-
-**The live view is jerky or shows still images.**
-In the pop-up sign-in sheet, the page falls back to refreshed snapshots. Open `http://10.42.0.1` in your full browser. On the Pi Zero 2 W, an active Bluetooth connection also slows Wi-Fi; disconnect Bluetooth once the hotspot is on.
-
-**Is it safe to unplug the camera?**
-Shut it down first if you can ([7.4](#74-removing-the-microsd-card)).
-
-For anything else, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+*Frames from the assembly video ([docs/assembly_video/](assembly_video/README.md)).*
 
 ---
 
-## 12. Glossary
+## 14. Troubleshooting summary
+
+The full, symptom-first guide is [TROUBLESHOOTING.md](TROUBLESHOOTING.md). The most common problems:
+
+| Symptom | First thing to try |
+|---|---|
+| No Trellis Wi-Fi | Wait 1–2 minutes after power-on. Switch the hotspot on over Bluetooth ([4.4](#44-turning-the-hotspot-on-with-bluetooth)), or power-cycle the camera. Stand closer. |
+| Page won't open | Type `http://10.42.0.1` (not https). Turn off mobile data, VPN and Private DNS. Check you're still on the Trellis Wi-Fi. |
+| Photos missing | **PAUSED** → **Resume schedule**. "(outside window)" → active hours. **Skipped (dark)** rising with lights on → dark-skip thresholds ([7.6](#76-what-dark-skip-does)). |
+| "USB stick missing, saving to SD" | Insert the stick (exFAT, label `TRELLIS`). If it's in: **Mount USB stick**; else reformat it. |
+| Stick "mounted but not used" / read-only | The stick is full, has errors or the wrong file system. Eject, check it on a PC, reformat or replace. |
+| Wrong time | Open the page from a phone with the right time; note the affected period. |
+| Blurry photos | **Focus check**; re-lock focus; clean the lens; check for fog and for `focus_drift` events. |
+| Colours or brightness jump | Look at `events.csv` for `calibrate` / `auto_adjust` entries; check the modes ([8.2](#82-automatic-adjustment)). |
+| Disk full | Swap the stick, or copy data off and clear the card. Capture stops at the reserve; nothing is deleted. |
+
+### 14.1 The health check and the support bundle
+
+For anything else, run the health check over SSH. It never stops the camera or changes settings (it only writes one test file to the USB stick and deletes it again) and prints a PASS / WARN / FAIL summary of the system, camera, service, data, USB stick storage, time, network, Bluetooth and installation:
+
+```bash
+sudo bash /opt/trellis-cam/diagnose.sh
+```
+
+Options: `--quick` (skip slow checks), `--no-logs` (leave logs out of the bundle), `--out DIR` (write the bundle elsewhere).
+
+It also writes a **support bundle**, `trellis-diag-<hostname>-<UTC timestamp>.tar.gz`, in your home folder on the camera. Passwords, Wi-Fi keys and the Bluetooth PIN are removed from it. To share it:
+
+1. Copy it to your laptop (in PowerShell, on the hotspot):
+
+   ```powershell
+   scp "<username>@10.42.0.1:trellis-diag-*.tar.gz" .
+   ```
+
+2. Look through it before you send it (7-Zip or `tar -xzf` opens it).
+3. Send it to the maintainer with a short description: what you saw, when, and what you already tried.
+
+---
+
+## 15. Glossary and FAQ
+
+<a id="12-glossary"></a>
+
+### 15.1 Glossary
 
 | Term | Meaning |
 |---|---|
-| **Exposure (time)** | How long the sensor collects light for one photo, in microseconds (µs). 20000 µs = 1/50 s. Longer = brighter, but moving leaves blur. |
-| **Gain (analogue gain)** | Amplification of the sensor signal. Brightens the image but adds noise. 1.0 = no amplification. |
-| **White balance** | Correction that makes white and grey objects look neutral under a given light. Set by red and blue **colour gains**. Auto white balance changes from frame to frame; manual keeps colours comparable. |
-| **Dioptres / lens position** | Focus distance expressed as 1 ÷ distance in metres. 2.0 = 50 cm, 4.0 = 25 cm, 0 = infinity. |
-| **Calibrate & lock** | Run auto exposure, white balance and focus once and keep the result as fixed manual settings. |
-| **Lux** | Unit of illuminance. The camera's lux value is an estimate, useful for telling light from dark, not a calibrated light meter reading. |
-| **Deflicker** | Desktop correction that evens out brightness and colour jumps between frames. `smooth` keeps slow changes such as day/night; `flat` makes every frame the same overall brightness and colour. |
-| **Stabilisation** | Desktop correction that aligns each frame to the previous ones, removing small camera shifts and rotations. |
-| **Interpolation** | Creating artificial in-between frames for smoother slow motion. For viewing only, not for measurements. |
-| **fps** | Frames per second of the output video. |
-| **Sidecar** | The `.json` file stored next to each photo with its time and camera settings. |
-| **UTC** | Coordinated Universal Time; time zone–independent. File names use UTC (the `Z`). |
-| **RTC** | Real-time clock: a small battery-powered clock board that keeps the time while the camera is unpowered. Optional on Trellis Cam. |
-| **NTP** | Network Time Protocol: how computers set their clock from the internet. Not available while the camera runs its own hotspot. |
-| **Hotspot** | The camera's own Wi-Fi network, for connecting a phone without a router. |
-| **Captive portal** | The "sign in to network" page phones show after joining some Wi-Fi networks. Trellis Cam uses it to open its own page automatically. |
-| **BLE** | Bluetooth Low Energy. Used here only to switch the hotspot on and off. |
-| **SSH / scp** | Secure remote login (SSH) and file copying (scp) to the camera, from a computer. |
-| **ext4** | The Linux file system on the microSD card. Windows can't read it without extra tools. |
+| **Averaging (noise reduction)** | Combining N frames into one photo; noise falls by √N. |
+| **Calibrate & lock** | Run auto exposure, white balance and focus once and keep the result as fixed settings. |
+| **Captive page** | The "sign in to network" pop-up phones show after joining some Wi-Fi networks. Trellis uses it to open its page. |
+| **Dark-skip** | Not saving scheduled photos taken while the lights are off. |
+| **Deflicker** | Desktop correction that evens out brightness and colour jumps between video frames. |
+| **Dioptres / lens position** | Focus distance as 1 ÷ distance in metres: 2.0 = 50 cm, 0 = infinity. |
+| **DNG / RAW** | The sensor's unprocessed data. Lets you redo white balance and exposure later. |
+| **events.csv** | The camera's log of anything that can cause a jump in the data. |
+| **exFAT** | The file system of the USB stick; readable on Windows and macOS without extra software. |
+| **Exposure / gain** | How long the sensor collects light (µs) / how much the signal is amplified. |
+| **Flat field** | A photo of a uniform sheet, used to correct darker corners and uneven light. |
+| **Hotspot** | The camera's own Wi-Fi network. |
+| **Lux** | Light level. The camera's lux value is an estimate, good for telling light from dark. |
+| **Mock** | Test mode without camera hardware. |
+| **NTP / RTC** | Internet time sync / a battery-backed clock that keeps time during power cuts. |
+| **PTFE tape** | White thread-seal tape; a cheap, spectrally neutral white reference. |
+| **px/mm** | Pixels per millimetre on the tray: the image's resolution on the plants. |
+| **SAM 3.1** | Meta's "Segment Anything" model, used on the desktop to find plants. |
+| **Sidecar** | The `.json` file next to each photo with its time and settings. |
+| **SSH / scp** | Remote command line / file copying to the camera from a computer. |
+| **UTC** | Time-zone-independent time. File names use UTC (the `Z`). |
+| **White balance** | The red/blue gains that make grey look grey under a given light. |
 
-<!--
-Notes for maintainers (things in this manual I could not confirm from the code, or that deserve a check):
+### 15.2 FAQ
 
-1. diagnose.sh: resolved. install.sh installs it to /opt/trellis-cam/diagnose.sh; section 10.5 matches
-   device/diagnose.sh (options --out/--no-logs/--quick, bundle trellis-diag-<hostname>-<UTC timestamp>.tar.gz).
-2. "What's in the box" is generic (based on hardware/BOM.md and BUILD.md: Pi Zero 2 W, Camera Module 3, PSU,
-   microSD, optional DS3231, GoPro-style mount). Adjust to what is actually shipped.
-3. Case: resolved. hardware/case/README.md confirms floor and side vents and PETG; "can soften in sun" is general advice.
-4. Photo size 3-5 MB is an estimate (BUILD.md says 3-6 MB). Storage table assumes ~55 GB / ~112 GB free on 64/128 GB cards.
-5. iOS captive-sheet behaviour (downloads not working, "use without internet" prompt) and the WSL card-reader caveat
-   are based on general platform behaviour, not tested with this camera.
-6. Lens cleaning: "pressing the lens can shift focus" is general advice for the Camera Module 3, not tested.
-7. Exposure-time flicker advice (multiples of 10000/8333 µs) is general advice, not tested with this camera.
-8. Dashboard (desktop/trellis_dashboard) was being written concurrently; section 8.5 describes the code as found
-   (CLI options, tabs Review/Compare/Videos/Render/Notes, renders/, annotations.json, .dashboard_cache). Re-check labels.
-9. toggle.html hosting: no hosted URL exists in the repo; the manual tells users to ask the builder.
-10. Update procedure assumes the checkout is at ~/trellis-plant-cam (as in BUILD.md) and that it is a git clone.
-11. The FrameWallTime metadata key is used for the photo timestamp if present; whether Picamera2 provides it on all
-    versions was not verified.
-12. "Replace the SD card after a year" is a precaution, not a measured lifetime.
--->
+<a id="11-faq"></a>
+
+**Does the camera need my phone to keep running?** No. Once the experiment is started it captures on its own, with or without the hotspot.
+
+**Why isn't the analysis done on the camera?** The Pi only captures. Segmenting plants (SAM 3.1), calibrating lenses and rendering 4K video need far more computing power (a GPU) than the Pi has, and doing it on the camera could delay or disturb photos. Keeping the camera simple also keeps the raw data untouched: every analysis can be redone later, with better tools.
+
+**Why did a photo go to the SD card when I use a USB stick?** The stick was missing, ejected, read-only or full at that moment. The photo has an **SD** badge in the Gallery; move it with **Move N photos from SD to USB**.
+
+**Can I pull the USB stick without ejecting?** Don't. Always tap **Eject USB stick** and wait for **Safe to remove**.
+
+**What happens after a power cut?** The camera restarts and resumes by itself. Without an RTC battery, open the page from a phone so the clock gets corrected ([7.7](#77-power-cuts)).
+
+**Why are there gaps in my photos?** Dark-skip (`skipped.csv`), active hours, a pause, a power cut or restart (`events.csv`), a full disk, or no stick with fallback "skip" (`no_storage` in `skipped.csv`).
+
+**Does "Capture now" respect dark-skip and active hours?** No. Manual photos are always saved and marked `manual`.
+
+**Can I change the interval during an experiment?** Yes; it takes effect immediately and is logged.
+
+**Do I need a grey card?** Usually not: **Set colour & lock** once, keep RAW, and you can correct colour later. See [6.6](#66-grey-card-or-not).
+
+**Can I delete photos or shut the camera down from the web page?** No. Shut down with the power button through the pin hole, or over SSH ([9.4](#94-taking-out-the-microsd-card)). Delete data over SSH ([12.2](#122-starting-the-next-experiment)).
+
+**Can two people connect at once?** Yes, one or two phones is fine. Live view on several phones is slower.
+
+**Where are the hotspot password and the Bluetooth PIN?** In the lab password store. Never on the camera, the label or the quick start card.
+
+---
+
+### Building the PDF
+
+The printable guide `docs/user_guide/Trellis_Cam_User_Guide.pdf` is built from this file. From the project folder on Windows:
+
+```powershell
+python docs\user_guide\md2html.py docs\USER_MANUAL.md docs\user_guide\Trellis_Cam_User_Guide.pdf
+```
+
+It uses headless Microsoft Edge. The phone screenshots in `docs/user_guide/img/` were taken from the camera software in test mode (`python -m trellis_cam --mock`) at 390 × 844.

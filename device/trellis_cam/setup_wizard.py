@@ -355,7 +355,7 @@ def detect_features(status: dict, cfg: dict, service=None, url_rules=()) -> dict
     storage = status.get("storage") if isinstance(status.get("storage"), dict) else None
     usb_cfg = ((cfg.get("storage") or {}).get("usb") or {}) if isinstance(cfg.get("storage"), dict) else {}
     usb_block = storage.get("usb") if storage else None
-    rules = [str(r) for r in url_rules]
+    rules = [r for r, _m in _rule_methods(url_rules)]
     model = status.get("sensor_model") or getattr(getattr(service, "camera", None), "model", None)
     if not model and status.get("mock"):
         model = os.environ.get("TRELLIS_MOCK_MODEL", "mock")
@@ -375,11 +375,23 @@ def detect_features(status: dict, cfg: dict, service=None, url_rules=()) -> dict
         if callable(getattr(service, name, None)):
             one_tap = name
             break
+    # HTTP API of the auto-adjust feature (/api/auto_adjust...): a POST route whose path names
+    # the one-tap action ("set colour & lock") is used when there is no service method.
+    aa_routes = [r for r in rules if r.startswith("/api/auto_adjust")]
+    one_tap_route = None
+    for r, methods in _rule_methods(url_rules):
+        low = r.lower()
+        if (low.startswith("/api/auto_adjust") and "POST" in methods and "<" not in r
+                and any(k in low for k in ("colour", "color", "lock", "one_tap"))):
+            one_tap_route = r
+            break
     return {
         "usb": storage is not None and "usb" in storage,
         "usb_enabled": bool(usb_block) or bool(usb_cfg.get("enabled")),
         "usb_api": any(r.startswith("/api/usb") for r in rules),
-        "auto_adjust": aa_cfg is not None,
+        "auto_adjust": aa_cfg is not None or bool(aa_routes),
+        "auto_adjust_api": aa_routes,
+        "one_tap_route": one_tap_route,
         "auto_adjust_modes": aa_modes,
         "one_tap": one_tap,
         "reference_roi": aa_cfg is not None and "reference_roi" in aa_cfg,
@@ -394,6 +406,19 @@ def detect_features(status: dict, cfg: dict, service=None, url_rules=()) -> dict
         "mock": bool(status.get("mock")),
         "rtc": status.get("rtc_present"),
     }
+
+
+def _rule_methods(url_rules):
+    """[(path, {methods})] from Flask Rule objects, (path, methods) pairs or plain strings."""
+    out = []
+    for r in url_rules or ():
+        if isinstance(r, (tuple, list)) and len(r) == 2:
+            out.append((str(r[0]), set(r[1] or ())))
+        elif hasattr(r, "rule"):
+            out.append((str(r.rule), set(getattr(r, "methods", None) or ())))
+        else:
+            out.append((str(r), {"GET", "POST"}))
+    return out
 
 
 def _raw_allowed() -> bool:
@@ -621,7 +646,7 @@ def make_blueprint(service) -> Blueprint:
             return {"error": str(e)}
 
     def features(st=None, cfg=None):
-        rules = [r.rule for r in current_app.url_map.iter_rules()]
+        rules = list(current_app.url_map.iter_rules())
         return detect_features(st if st is not None else status(), cfg if cfg is not None else service.cfg,
                                service, rules)
 
@@ -913,8 +938,17 @@ def make_blueprint(service) -> Blueprint:
         b = body()
         feats = features()
         method = feats.get("one_tap")
+        route = feats.get("one_tap_route")
         try:
-            if method:
+            if not method and route:
+                # the auto-adjust HTTP API, called in-process
+                with current_app.test_client() as c:
+                    r = c.post(route, json={"card": bool(b.get("card"))})
+                    result = r.get_json(silent=True) or {}
+                if r.status_code >= 400:
+                    return err(result.get("error") or f"Set colour & lock failed (HTTP {r.status_code})", r.status_code)
+                how = f"auto_adjust:{route}"
+            elif method:
                 fn = getattr(service, method)
                 try:
                     result = fn(card=bool(b.get("card")))
@@ -939,9 +973,10 @@ def make_blueprint(service) -> Blueprint:
             check = {"warning": f"Exposure check failed: {e}"}
         cam = service.cfg["camera"]
         settled = (cal or {}).get("settled")
-        good = not check.get("warning") and settled is not False
+        good = not check.get("warning") and settled is not False and not (cal or {}).get("warning")
         _log(service, {"step": "colour", "action": "set_colour_lock", "result": "ok" if good else "warn",
                        "values": {"method": how, "card": bool(b.get("card")), "settled": settled,
+                                  "referenced": (cal or {}).get("referenced"),
                                   "exposure": cam["exposure"], "white_balance": cam["white_balance"],
                                   "clipped_high_pct": check.get("ClippedHighPct"),
                                   "clipped_low_pct": check.get("ClippedLowPct")}})
@@ -1012,6 +1047,8 @@ def make_blueprint(service) -> Blueprint:
 
     @bp.post("/api/setup/test_capture")
     def test_capture():
+        t_arrival = time.time()  # compare the phone clock before the (possibly slow) capture
+        phone_ms = body().get("phone_epoch_ms")
         try:
             rec = service.capture_now(trigger="manual")
         except Exception as e:
@@ -1027,9 +1064,8 @@ def make_blueprint(service) -> Blueprint:
         feats = features(st, cfg)
         drift = None
         try:
-            phone_ms = body().get("phone_epoch_ms")
             if phone_ms is not None:
-                drift = float(phone_ms) / 1000.0 - time.time()
+                drift = float(phone_ms) / 1000.0 - t_arrival
         except (TypeError, ValueError):
             drift = None
         items = checklist(rec or {}, cfg, st, feats, drift)

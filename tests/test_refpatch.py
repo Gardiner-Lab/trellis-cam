@@ -76,7 +76,7 @@ def holder_canvas(layout="card85", ppm=6.0, card_refl=GREY, markers=True, plate=
         for side in (0, 1):
             if hide_marker == side:
                 continue
-            mid = 8 * holder + 2 * lay["type"] + side
+            mid = refpatch.IDS_PER_HOLDER * holder + 2 * lay["type"] + side
             cx = -mx if side == 0 else mx
             a, b, c, d = box(cx - 20, my - 20, cx + 20, my + 20)
             can[b:d, a:c] = 0.85
@@ -215,14 +215,15 @@ class MarkerDetection(Helpers):
                 img, truth = make_scene(px_per_mm=ppm, angle=8, seed=int(ppm * 10))
                 r = refpatch.find_reference(img)
                 self.assertEqual(r.method, "markers", r.reason)
-                self.assertQuadClose(r.quad, truth, 3.5)
+                # within half the 12 % measurement inset: the measured region stays on the card
+                self.assertQuadClose(r.quad, truth, max(3.5, 0.06 * 82.0 * ppm))
                 self.assertTrue(r.usable)
 
     def test_off_centre_and_other_inserts(self):
-        for lay, holder in (("tile50", 0), ("card4x6", 1), ("ptfe_tab", 2)):
+        for lay, holder in (("tile50", 0), ("card4x6", 1), ("ptfe_tab", 2), ("mini109", 4)):
             with self.subTest(layout=lay):
                 img, truth = make_scene(layout=lay, holder=holder, centre=(330, 470), angle=-20,
-                                        px_per_mm=1.0 if lay == "card4x6" else 1.4,
+                                        px_per_mm=1.0 if lay in ("card4x6", "mini109") else 1.4,
                                         card_refl=(0.5, 0.5, 0.5) if lay == "ptfe_tab" else GREY)
                 r = refpatch.find_reference(img)
                 self.assertEqual(r.insert, lay)

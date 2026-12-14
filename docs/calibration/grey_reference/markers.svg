@@ -1,0 +1,253 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="297mm" viewBox="0 0 210 297" font-family="Arial, Helvetica, sans-serif">
+<rect width="210" height="297" fill="#fff"/>
+<text x="12" y="17" font-size="6" font-weight="bold">Trellis Cam: reference-holder markers</text>
+<text x="12" y="23.5" font-size="3.2">ArUco 4x4 (DICT_4X4_50), 30 mm black square, 40 mm sticker. Use one LEFT + RIGHT pair per holder; triangle = BACK (tongue).</text>
+<text x="12" y="28.5" font-size="3.3" font-weight="bold">PRINT AT 100 % / "Actual size" (no "Fit to page"). Then check the 100 mm ruler below.</text>
+<text x="12" y="33" font-size="3.0">Mono: any laser printer. Matte paper or matte label; in a humid room cover with matte tape or laminate. Cut on the dashed lines.</text>
+<g transform="translate(13.00,38.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM15.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM15.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">85 x 55 card: LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 0 - holder 0</text>
+</g>
+<g transform="translate(59.00,38.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM15.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM25.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM15.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">85 x 55 card: RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 1 - holder 0</text>
+</g>
+<g transform="translate(105.00,38.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM15.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">PTFE tab (white): LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 6 - holder 0</text>
+</g>
+<g transform="translate(151.00,38.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM25.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM15.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">PTFE tab (white): RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 7 - holder 0</text>
+</g>
+<g transform="translate(13.00,87.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM15.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">109 x 63.5 mini card: LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 8 - holder 0</text>
+</g>
+<g transform="translate(59.00,87.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM25.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">109 x 63.5 mini card: RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 9 - holder 0</text>
+</g>
+<g transform="translate(105.00,87.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM15.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM15.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM20.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">50 x 50 tile: LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 2 - holder 0</text>
+</g>
+<g transform="translate(151.00,87.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM15.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM15.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">50 x 50 tile: RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 3 - holder 0</text>
+</g>
+<g transform="translate(13.00,136.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">4 x 6 in card: LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 4 - holder 0</text>
+</g>
+<g transform="translate(59.00,136.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM15.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM20.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">4 x 6 in card: RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 5 - holder 0</text>
+</g>
+<g transform="translate(105.00,136.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM15.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM15.000,25.000h5.000v5.000h-5.000ZM20.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">85 x 55 card: LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 10 - holder 1</text>
+</g>
+<g transform="translate(151.00,136.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM15.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM15.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">85 x 55 card: RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 11 - holder 1</text>
+</g>
+<g transform="translate(13.00,185.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM20.000,10.000h5.000v5.000h-5.000ZM25.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM20.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">PTFE tab (white): LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 16 - holder 1</text>
+</g>
+<g transform="translate(59.00,185.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM25.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM10.000,25.000h5.000v5.000h-5.000ZM15.000,25.000h5.000v5.000h-5.000ZM20.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">PTFE tab (white): RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 17 - holder 1</text>
+</g>
+<g transform="translate(105.00,185.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM25.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM20.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM10.000,20.000h5.000v5.000h-5.000ZM20.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM25.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">109 x 63.5 mini card: LEFT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 18 - holder 1</text>
+</g>
+<g transform="translate(151.00,185.00)">
+<rect x="0" y="0" width="40.0" height="40.0" fill="none" stroke="#000" stroke-width="0.15" stroke-dasharray="1.2,1.2"/>
+<path d="M5.000,5.000h5.000v5.000h-5.000ZM10.000,5.000h5.000v5.000h-5.000ZM15.000,5.000h5.000v5.000h-5.000ZM20.000,5.000h5.000v5.000h-5.000ZM25.000,5.000h5.000v5.000h-5.000ZM30.000,5.000h5.000v5.000h-5.000ZM5.000,10.000h5.000v5.000h-5.000ZM10.000,10.000h5.000v5.000h-5.000ZM30.000,10.000h5.000v5.000h-5.000ZM5.000,15.000h5.000v5.000h-5.000ZM10.000,15.000h5.000v5.000h-5.000ZM25.000,15.000h5.000v5.000h-5.000ZM30.000,15.000h5.000v5.000h-5.000ZM5.000,20.000h5.000v5.000h-5.000ZM15.000,20.000h5.000v5.000h-5.000ZM25.000,20.000h5.000v5.000h-5.000ZM30.000,20.000h5.000v5.000h-5.000ZM5.000,25.000h5.000v5.000h-5.000ZM30.000,25.000h5.000v5.000h-5.000ZM5.000,30.000h5.000v5.000h-5.000ZM10.000,30.000h5.000v5.000h-5.000ZM15.000,30.000h5.000v5.000h-5.000ZM20.000,30.000h5.000v5.000h-5.000ZM25.000,30.000h5.000v5.000h-5.000ZM30.000,30.000h5.000v5.000h-5.000Z" fill="#000" shape-rendering="crispEdges"/>
+<path d="M18.5,1.7999999999999998 L21.5,1.7999999999999998 L20.0,3.3 Z" fill="#000"/>
+<text x="20.0" y="43.6" font-size="3" text-anchor="middle">109 x 63.5 mini card: RIGHT</text>
+<text x="20.0" y="47.0" font-size="2.6" text-anchor="middle">id 19 - holder 1</text>
+</g>
+<g transform="translate(15,236.0)">
+<rect x="0" y="0" width="100" height="4" fill="none" stroke="#000" stroke-width="0.25"/>
+<rect x="0" y="0" width="10" height="4" fill="#000"/>
+<rect x="20" y="0" width="10" height="4" fill="#000"/>
+<rect x="40" y="0" width="10" height="4" fill="#000"/>
+<rect x="60" y="0" width="10" height="4" fill="#000"/>
+<rect x="80" y="0" width="10" height="4" fill="#000"/>
+<line x1="0" y1="4" x2="0" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="1" y1="4" x2="1" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="2" y1="4" x2="2" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="3" y1="4" x2="3" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="4" y1="4" x2="4" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="5" y1="4" x2="5" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="6" y1="4" x2="6" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="7" y1="4" x2="7" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="8" y1="4" x2="8" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="9" y1="4" x2="9" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="10" y1="4" x2="10" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="11" y1="4" x2="11" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="12" y1="4" x2="12" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="13" y1="4" x2="13" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="14" y1="4" x2="14" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="15" y1="4" x2="15" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="16" y1="4" x2="16" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="17" y1="4" x2="17" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="18" y1="4" x2="18" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="19" y1="4" x2="19" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="20" y1="4" x2="20" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="21" y1="4" x2="21" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="22" y1="4" x2="22" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="23" y1="4" x2="23" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="24" y1="4" x2="24" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="25" y1="4" x2="25" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="26" y1="4" x2="26" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="27" y1="4" x2="27" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="28" y1="4" x2="28" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="29" y1="4" x2="29" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="30" y1="4" x2="30" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="31" y1="4" x2="31" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="32" y1="4" x2="32" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="33" y1="4" x2="33" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="34" y1="4" x2="34" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="35" y1="4" x2="35" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="36" y1="4" x2="36" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="37" y1="4" x2="37" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="38" y1="4" x2="38" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="39" y1="4" x2="39" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="40" y1="4" x2="40" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="41" y1="4" x2="41" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="42" y1="4" x2="42" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="43" y1="4" x2="43" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="44" y1="4" x2="44" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="45" y1="4" x2="45" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="46" y1="4" x2="46" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="47" y1="4" x2="47" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="48" y1="4" x2="48" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="49" y1="4" x2="49" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="50" y1="4" x2="50" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="51" y1="4" x2="51" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="52" y1="4" x2="52" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="53" y1="4" x2="53" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="54" y1="4" x2="54" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="55" y1="4" x2="55" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="56" y1="4" x2="56" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="57" y1="4" x2="57" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="58" y1="4" x2="58" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="59" y1="4" x2="59" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="60" y1="4" x2="60" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="61" y1="4" x2="61" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="62" y1="4" x2="62" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="63" y1="4" x2="63" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="64" y1="4" x2="64" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="65" y1="4" x2="65" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="66" y1="4" x2="66" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="67" y1="4" x2="67" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="68" y1="4" x2="68" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="69" y1="4" x2="69" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="70" y1="4" x2="70" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="71" y1="4" x2="71" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="72" y1="4" x2="72" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="73" y1="4" x2="73" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="74" y1="4" x2="74" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="75" y1="4" x2="75" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="76" y1="4" x2="76" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="77" y1="4" x2="77" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="78" y1="4" x2="78" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="79" y1="4" x2="79" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="80" y1="4" x2="80" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="81" y1="4" x2="81" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="82" y1="4" x2="82" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="83" y1="4" x2="83" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="84" y1="4" x2="84" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="85" y1="4" x2="85" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="86" y1="4" x2="86" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="87" y1="4" x2="87" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="88" y1="4" x2="88" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="89" y1="4" x2="89" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="90" y1="4" x2="90" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<line x1="91" y1="4" x2="91" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="92" y1="4" x2="92" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="93" y1="4" x2="93" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="94" y1="4" x2="94" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="95" y1="4" x2="95" y2="6.0" stroke="#000" stroke-width="0.15"/>
+<line x1="96" y1="4" x2="96" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="97" y1="4" x2="97" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="98" y1="4" x2="98" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="99" y1="4" x2="99" y2="5.2" stroke="#000" stroke-width="0.15"/>
+<line x1="100" y1="4" x2="100" y2="7.0" stroke="#000" stroke-width="0.15"/>
+<text x="0" y="11.5" font-size="2.6" text-anchor="middle">0</text>
+<text x="10" y="11.5" font-size="2.6" text-anchor="middle">10</text>
+<text x="20" y="11.5" font-size="2.6" text-anchor="middle">20</text>
+<text x="30" y="11.5" font-size="2.6" text-anchor="middle">30</text>
+<text x="40" y="11.5" font-size="2.6" text-anchor="middle">40</text>
+<text x="50" y="11.5" font-size="2.6" text-anchor="middle">50</text>
+<text x="60" y="11.5" font-size="2.6" text-anchor="middle">60</text>
+<text x="70" y="11.5" font-size="2.6" text-anchor="middle">70</text>
+<text x="80" y="11.5" font-size="2.6" text-anchor="middle">80</text>
+<text x="90" y="11.5" font-size="2.6" text-anchor="middle">90</text>
+<text x="100" y="11.5" font-size="2.6" text-anchor="middle">100</text>
+<text x="104" y="4" font-size="3.2" font-weight="bold">100 mm</text>
+<text x="104" y="8.5" font-size="2.8">Measure it. If it is not 100 +-1 mm,</text>
+<text x="104" y="11.8" font-size="2.8">reprint at 100 % (markers must be 30 mm).</text>
+</g>
+<g transform="translate(12,253.0)">
+<rect x="0" y="0" width="186" height="38" fill="none" stroke="#000" stroke-width="0.8"/>
+<rect x="4" y="4" width="46" height="30" fill="#808080"/>
+<text x="27" y="20.5" font-size="3.2" text-anchor="middle" fill="#fff" font-weight="bold">PLACEHOLDER</text>
+<text x="56" y="9" font-size="4.6" font-weight="bold">Do NOT use printed grey as the reference</text>
+<text x="56" y="15.0" font-size="3.1">This grey box is only a placeholder for testing the frame and the detector.</text>
+<text x="56" y="19.3" font-size="3.1">Printed grey (toner or ink) is metameric: it looks neutral under daylight</text>
+<text x="56" y="23.6" font-size="3.1">but NOT under red/blue grow LEDs, so white balance from it is wrong.</text>
+<text x="56" y="27.9" font-size="3.1">In the holder use a commercial spectrally flat grey card, or a printed tab</text>
+<text x="56" y="32.2" font-size="3.1">wrapped in 8+ layers of white PTFE thread-seal tape (see README.md).</text>
+</g>
+</svg>
