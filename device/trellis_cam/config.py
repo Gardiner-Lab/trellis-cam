@@ -9,6 +9,8 @@ from pathlib import Path
 
 import yaml
 
+from . import autoadjust as _autoadjust  # no package imports there: no import cycle
+
 DEFAULTS = {
     "camera_id": "trellis-01",
     "data_dir": "~/trellis-data",
@@ -62,6 +64,12 @@ DEFAULTS = {
             "enabled": False,
             "every_n": 1,
         },
+        # Automatic, logged camera-setting adjustment (autoadjust.py has every key and its meaning).
+        # white_balance: locked (set once by "Set colour & lock") | daily (once after lights-on;
+        # for daylight / mixed light) | reference (advanced: grey card permanently in view) | auto.
+        # exposure: locked | daily | bounded. focus: daily (AF once after lights-on; ignored without
+        # autofocus) | locked. Every change goes to events.csv and the photo's sidecar.
+        "auto_adjust": copy.deepcopy(_autoadjust.DEFAULTS),
     },
     "storage": {
         "min_free_mb": 500,

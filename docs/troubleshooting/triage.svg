@@ -1,0 +1,94 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='900' height='832' viewBox='0 0 900 832'>
+<defs><marker id='a' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto'><path d='M0,0 L10,5 L0,10 z' fill='#444'/></marker></defs>
+<rect width='900' height='832' fill='white'/>
+<text x='20' y='30' font-family='Segoe UI, Arial, sans-serif' font-size='19' font-weight='bold' text-anchor='start' fill='#1b241e'>Trellis Cam quick triage: work down; at the first NO, go right</text>
+<text x='20' y='52' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='normal' text-anchor='start' fill='#5d6b62'>Start at the top even if you think you know the problem: later steps depend on earlier ones.</text>
+<rect x='20' y='70' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='92' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>1.</text>
+<text x='56' y='92' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Power: is the status LED lit (Pi 5: green, or red</text>
+<text x='56' y='110' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>when halted)?</text>
+<line x1='490' y1='99.0' x2='556' y2='99.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='93.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='74' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='94' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>No LED, flash code, reboots</text>
+<text x='570' y='112' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§1.1 power · §1.3 LED &amp; button · §1.2 SD card</text>
+<line x1='80' y1='128' x2='80' y2='151' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='88' y='146' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='normal' text-anchor='start' fill='#2f6b45'>yes</text>
+<rect x='20' y='154' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='176' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>2.</text>
+<text x='56' y='176' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Hotspot: does the camera&#x27;s Wi-Fi (Trellis-…) show on</text>
+<text x='56' y='194' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>the phone?</text>
+<line x1='490' y1='183.0' x2='556' y2='183.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='177.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='158' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='178' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>No hotspot</text>
+<text x='570' y='196' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§3.1 · §4 Bluetooth · §0.5 locked out</text>
+<line x1='80' y1='212' x2='80' y2='235' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='88' y='230' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='normal' text-anchor='start' fill='#2f6b45'>yes</text>
+<rect x='20' y='238' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='260' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>3.</text>
+<text x='56' y='260' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Page: after joining, does http://10.42.0.1/ open?</text>
+<line x1='490' y1='267.0' x2='556' y2='267.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='261.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='242' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='262' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>Joined, but no page</text>
+<text x='570' y='280' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§3.2–3.5 · §5.1 · §2.1 (service crash)</text>
+<line x1='80' y1='296' x2='80' y2='319' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='88' y='314' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='normal' text-anchor='start' fill='#2f6b45'>yes</text>
+<rect x='20' y='322' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='344' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>4.</text>
+<text x='56' y='344' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Live view: does Start live view show a picture?</text>
+<line x1='490' y1='351.0' x2='556' y2='351.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='345.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='326' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='346' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>No picture / frozen</text>
+<text x='570' y='364' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§5.2 · §2.1–2.2 camera · §5.3</text>
+<line x1='80' y1='380' x2='80' y2='403' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='88' y='398' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='normal' text-anchor='start' fill='#2f6b45'>yes</text>
+<rect x='20' y='406' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='428' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>5.</text>
+<text x='56' y='428' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Photos: are new photos arriving (Status → Last</text>
+<text x='56' y='446' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>capture)?</text>
+<line x1='490' y1='435.0' x2='556' y2='435.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='429.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='410' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='430' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>Missing or skipped</text>
+<text x='570' y='448' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§6 schedule · §19.3 skipped.csv · §14.6</text>
+<line x1='80' y1='464' x2='80' y2='487' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='88' y='482' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='normal' text-anchor='start' fill='#2f6b45'>yes</text>
+<rect x='20' y='490' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='512' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>6.</text>
+<text x='56' y='512' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Image: do the photos look right (sharp, colour,</text>
+<text x='56' y='530' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>exposure)?</text>
+<line x1='490' y1='519.0' x2='556' y2='519.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='513.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='494' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='514' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>Blurry, tinted, noisy</text>
+<text x='570' y='532' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§2.3–2.7 · §15 RAW/averaging · §16 auto-adjust</text>
+<line x1='80' y1='548' x2='80' y2='571' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='88' y='566' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='normal' text-anchor='start' fill='#2f6b45'>yes</text>
+<rect x='20' y='574' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='596' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>7.</text>
+<text x='56' y='596' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Storage: stick mounted, space left, files where</text>
+<text x='56' y='614' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>expected?</text>
+<line x1='490' y1='603.0' x2='556' y2='603.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='597.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='578' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='598' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>Stick / disk problem</text>
+<text x='570' y='616' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§14 USB stick · §6.4 · §8 SD card</text>
+<line x1='80' y1='632' x2='80' y2='655' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='88' y='650' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='normal' text-anchor='start' fill='#2f6b45'>yes</text>
+<rect x='20' y='658' width='470' height='58' rx='8' fill='#e3f3e8' stroke='#2f6b45' stroke-width='1.5'/>
+<text x='32' y='680' font-family='Segoe UI, Arial, sans-serif' font-size='15' font-weight='bold' text-anchor='start' fill='#2f6b45'>8.</text>
+<text x='56' y='680' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>Desktop: do render, dashboard, calibration,</text>
+<text x='56' y='698' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='normal' text-anchor='start' fill='#1b241e'>segmentation run?</text>
+<line x1='490' y1='687.0' x2='556' y2='687.0' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<text x='502' y='681.0' font-family='Segoe UI, Arial, sans-serif' font-size='12' font-weight='bold' text-anchor='start' fill='#a12020'>NO</text>
+<rect x='560' y='662' width='320' height='50' rx='6' fill='#fff4d6' stroke='#8a5a00' stroke-width='1.2'/>
+<text x='570' y='682' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='bold' text-anchor='start' fill='#8a5a00'>Error on the PC</text>
+<text x='570' y='700' font-family='Segoe UI, Arial, sans-serif' font-size='12.5' font-weight='normal' text-anchor='start' fill='#1b241e'>§9 · §10 · §17.3 · §18</text>
+<line x1='80' y1='716' x2='80' y2='746' stroke='#444' stroke-width='1.5' marker-end='url(#a)'/>
+<rect x='20' y='750' width='860' height='48' rx='8' fill='#f2f2f2' stroke='#777'/>
+<text x='32' y='772' font-family='Segoe UI, Arial, sans-serif' font-size='14' font-weight='bold' text-anchor='start' fill='#1b241e'>All yes, but something is still odd: run sudo bash /opt/trellis-cam/diagnose.sh (§13)</text>
+<text x='32' y='790' font-family='Segoe UI, Arial, sans-serif' font-size='13' font-weight='normal' text-anchor='start' fill='#1b241e'>and check the dataset (§20 research data integrity). Then collect a bundle (§12).</text>
+</svg>

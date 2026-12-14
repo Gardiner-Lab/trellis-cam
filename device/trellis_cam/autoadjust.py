@@ -69,6 +69,9 @@ DEFAULTS = {
         "deadband_pct": 2.0,  # start correcting when the patch is off neutral by more than this
         "persist_frames": 3,  # ... for this many consecutive frames
         "max_step_pct": 10.0,  # largest gain change per adjustment
+        # fraction of the measured correction applied per step (< 1: no overshoot when the ISP's
+        # tone curve is steeper than sRGB); halved automatically if a correction reverses
+        "damping": 0.7,
         "min_gain": 0.5,
         "max_gain": 8.0,
     },
@@ -205,6 +208,7 @@ def validate(aa) -> dict:
     w["deadband_pct"] = float(_num(f"{q}.deadband_pct", w["deadband_pct"], minimum=0.2, maximum=50))
     w["persist_frames"] = _num(f"{q}.persist_frames", w["persist_frames"], integer=True, minimum=1, maximum=100)
     w["max_step_pct"] = float(_num(f"{q}.max_step_pct", w["max_step_pct"], minimum=0.5, maximum=100))
+    w["damping"] = float(_num(f"{q}.damping", w["damping"], minimum=0.1, maximum=1.0))
     w["min_gain"] = float(_num(f"{q}.min_gain", w["min_gain"], minimum=0.1, maximum=32))
     w["max_gain"] = float(_num(f"{q}.max_gain", w["max_gain"], minimum=0.1, maximum=32))
     if w["min_gain"] >= w["max_gain"]:
@@ -461,6 +465,10 @@ def _from_refpatch(stats, roi, source: str) -> dict:
     if isinstance(clipped, (int, float)) and not isinstance(clipped, bool):
         out["clipped_pct"] = round(float(clipped), 3)
     out.update(neutral_error(lin))
+    for k in ("headroom_ev", "white", "flags", "glare_pct", "occluded_pct", "clipped_channels"):
+        v = _field(stats, k)  # refpatch extras (white references need ~1 EV headroom)
+        if v is not None and v != []:
+            out[k] = round(v, 3) if isinstance(v, float) else v
     usable = _field(stats, "usable")
     ok, text = _quality_ok(_field(stats, "quality", "quality_flag", "flag", "ok"))
     if isinstance(usable, bool):  # refpatch: usable covers good and marginal readings
@@ -613,10 +621,13 @@ def detect_card(image, refpatch=None) -> dict | None:
             stats, roi, source = _refpatch_result(rp, arr, found, None)
             if stats is not None:
                 st = _from_refpatch(stats, roi, source)
-                return st if st.get("valid") else None
-            return None
+                if st.get("valid"):
+                    return st
+                if _field(found, "method") == "markers":
+                    return None  # the holder's card is in view but unusable (glare...): no guessing
         except Exception:
-            pass  # fall through to the built-in centre check
+            pass
+        # nothing usable from refpatch: fall through to the (strict) built-in centre check
     st = patch_stats(image, CARD_CENTRE)
     if not st.get("valid") or st.get("error_pct") is None:
         return None
@@ -665,17 +676,20 @@ class WhiteBalanceController:
 
     Hysteresis: a correction starts only after the error exceeded ``deadband_pct`` for
     ``persist_frames`` consecutive valid frames; once correcting it continues every frame until
-    the error is below half the deadband. Each step is limited to ``max_step_pct`` and the gains
-    are clamped to [min_gain, max_gain]."""
+    the error is below half the deadband. Each step applies ``damping`` of the measured
+    correction (in log space), is limited to ``max_step_pct``, and the gains are clamped to
+    [min_gain, max_gain]. If a channel's correction reverses direction (overshoot: the real
+    tone curve is steeper than modelled) its damping is halved for the rest of the run."""
 
     def __init__(self, params: dict):
         self.p = dict(params)
-        self.count = 0
-        self.active = False
+        self.reset()
 
     def reset(self):
         self.count = 0
         self.active = False
+        self.damp = [self.p.get("damping", 0.7)] * 2
+        self.last_dir = [0, 0]
 
     def update(self, gains, patch: dict) -> dict:
         """-> {"action": "hold"|"adjust", "gains": new gains or None, "reason", "ideal_gains"}."""
@@ -688,8 +702,7 @@ class WhiteBalanceController:
         err = float(patch["error_pct"])
         dead = self.p["deadband_pct"]
         if self.active and err < dead / 2.0:
-            self.active = False
-            self.count = 0
+            self.reset()
         if not self.active:
             if err <= dead:
                 self.count = 0
@@ -702,7 +715,14 @@ class WhiteBalanceController:
             self.active = True
         step = self.p["max_step_pct"] / 100.0
         new, notes = [], []
-        for cur, want, name in ((gains[0], ideal[0], "red"), (gains[1], ideal[1], "blue")):
+        for i, (cur, full, name) in enumerate(((gains[0], ideal[0], "red"), (gains[1], ideal[1], "blue"))):
+            d = 1 if full > cur * 1.0005 else (-1 if full < cur * 0.9995 else 0)
+            if d and self.last_dir[i] and d != self.last_dir[i]:
+                self.damp[i] = max(0.1, self.damp[i] / 2.0)
+                notes.append(f"{name} reversed, damping {self.damp[i]:.2f}")
+            if d:
+                self.last_dir[i] = d
+            want = cur * (full / cur) ** self.damp[i]
             v = min(max(want, cur * (1 - step)), cur * (1 + step))
             if v != want:
                 notes.append(f"{name} step limited")
@@ -712,8 +732,7 @@ class WhiteBalanceController:
                 notes.append(f"{name} clamped to [{lo:g}, {hi:g}]")
             new.append(round(v, 4))
         if [round(g, 4) for g in gains] == new:
-            self.active = False
-            self.count = 0
+            self.reset()
             return {"action": "hold", "gains": None, "ideal_gains": ideal,
                     "reason": f"patch off neutral by {err:.2f}% but gains are at their limits"}
         reason = f"reference patch off neutral by {err:.2f}% (R/G {patch['r_over_g']}, B/G {patch['b_over_g']})"
@@ -748,12 +767,13 @@ class ExposureController:
 
     def __init__(self, params: dict):
         self.p = dict(params)
-        self.count = 0
-        self.active = False
+        self.reset()
 
     def reset(self):
         self.count = 0
         self.active = False
+        self.step_scale = 1.0  # halved when a step reverses direction (overshoot)
+        self.last_dir = 0
 
     def desired_ev(self, stats: dict) -> tuple:
         """(EV change wanted, reason). Positive = brighter."""
@@ -777,8 +797,7 @@ class ExposureController:
         ev, reason = self.desired_ev(stats)
         dead = p["deadband_ev"]
         if self.active and abs(ev) < dead / 2.0:
-            self.active = False
-            self.count = 0
+            self.reset()
         if not self.active:
             if abs(ev) <= dead:
                 self.count = 0
@@ -788,12 +807,17 @@ class ExposureController:
                 return {"action": "hold", "ev": round(ev, 3),
                         "reason": f"{reason} ({self.count}/{p['persist_frames']} frames)"}
             self.active = True
-        step = max(-p["max_step_ev"], min(p["max_step_ev"], ev))
+        d = 1 if ev > 0 else -1
+        if self.last_dir and d != self.last_dir:
+            self.step_scale = max(0.125, self.step_scale / 2.0)
+            reason += f"; reversed, step x{self.step_scale:g}"
+        self.last_dir = d
+        lim = p["max_step_ev"] * self.step_scale
+        step = max(-lim, min(lim, ev * self.step_scale))
         total = float(exposure_us) * float(gain) * (2.0 ** step)
         et, ag = allocate_exposure(total, p)
         if et == int(round(float(exposure_us))) and ag == round(float(gain), 4):
-            self.active = False
-            self.count = 0
+            self.reset()
             return {"action": "hold", "ev": round(ev, 3), "reason": reason + " (at exposure/gain bounds)"}
         if abs(step) < abs(ev):
             reason += f"; step limited to {step:+.2f} EV"

@@ -52,7 +52,7 @@ ECHO_VARS = [
     "front_out", "lens_d", "cam_zt", "cam_zb", "hq_ring_u", "lens_adapter",
     # optional parameters a strengthened mount may introduce
     "mount_fillet_r", "mount_web_t", "mount_rib", "mount_block", "mount_pad", "prong_fillet",
-    "prong_gusset", "style",
+    "prong_gusset", "prong_end_fillet", "prong_fillet_out", "ef_chamfer", "style",
 ]
 
 FEA_BLOCK = r"""

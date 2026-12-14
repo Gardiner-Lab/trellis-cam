@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d3b2a">
+<meta name="format-detection" content="telephone=no">
+<title>Measurement calibration - Trellis Cam</title>
+{% raw %}
+<style>
+:root{--bg:#f4f6f3;--card:#fff;--ink:#1b241e;--muted:#5d6b62;--line:#dfe5e0;--accent:#2f6b45;--accent-ink:#fff;--warn:#8a5a00;--warn-bg:#fff4d6;--err:#a12020;--err-bg:#fde5e5;--ok-bg:#e3f3e8}
+@media (prefers-color-scheme:dark){:root{--bg:#101512;--card:#18201b;--ink:#e6ece8;--muted:#9aa89f;--line:#2b362f;--accent:#4f9a6a;--accent-ink:#06110a;--warn:#ffd27a;--warn-bg:#3a2e10;--err:#ff9a9a;--err-bg:#3a1515;--ok-bg:#16301f}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);padding:env(safe-area-inset-top) 0 0}
+header .bar{display:flex;align-items:center;gap:.5rem;padding:.55rem .8rem}
+header h1{font-size:1.05rem;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header a{color:var(--accent-ink);font-size:.9rem}
+.steps{display:flex;gap:2px;padding:0 .8rem .5rem}
+.steps span{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.3)}
+.steps span.done{background:rgba(255,255,255,.75)}.steps span.on{background:#fff}
+main{max-width:720px;margin:0 auto;padding:.7rem .7rem 5rem}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem;margin-bottom:.8rem}
+.card h2{font-size:1.05rem;margin:0 0 .5rem}
+.card h3{font-size:.95rem;margin:.6rem 0 .3rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;min-height:44px;padding:.5rem .9rem;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;text-decoration:none;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn:disabled{opacity:.5}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.grow{flex:1}
+.notice{border-radius:10px;padding:.6rem .8rem;margin:.5rem 0;font-size:.92rem}
+.notice.warn{background:var(--warn-bg);color:var(--warn)}.notice.err{background:var(--err-bg);color:var(--err)}.notice.ok{background:var(--ok-bg)}
+ol,ul{padding-left:1.2rem;margin:.3rem 0}li{margin:.2rem 0}
+.hint{font-size:.83rem;color:var(--muted)}
+.f{display:flex;flex-direction:column;gap:.2rem;margin-bottom:.6rem}
+.f label{font-size:.86rem;color:var(--muted)}
+input[type=number],input[type=text],select{font:inherit;font-size:16px;padding:.5rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px;width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+#live{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;margin-bottom:.6rem}
+#live img{width:100%;height:100%;object-fit:contain;display:block}
+#live-msg{position:absolute;left:0;right:0;bottom:0;color:#ccc;font-size:.85rem;text-align:center;padding:.4rem}
+#live-img:not([src]){visibility:hidden}
+#ovl{position:absolute;inset:0;pointer-events:none}
+.ov-box{position:absolute;border:2px dashed rgba(255,230,0,.9);border-radius:4px;color:#ffe600;font-size:.75rem;text-shadow:0 0 3px #000;padding:2px 4px}
+.ov-cell{position:absolute;border:1px solid rgba(255,255,255,.5);color:#fff;font-size:.8rem;text-shadow:0 0 3px #000;display:flex;align-items:center;justify-content:center}
+.ov-cell.ok{background:rgba(47,160,80,.35)}
+.zones{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-width:330px}
+.zones button{min-height:52px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:.85rem}
+.zones button.ok{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.zones button.guess{outline:2px dashed var(--accent);outline-offset:-4px}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:5px;margin-top:.5rem}
+.shots figure{margin:0;position:relative}
+.shots img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:5px;background:#0002}
+.shots figcaption{font-size:.72rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shots .x{position:absolute;right:2px;top:2px;border:0;border-radius:5px;background:#000a;color:#fff;font-size:.8rem;padding:2px 7px;min-height:28px}
+.shots .lvl{position:absolute;left:3px;top:3px;font-size:.65rem;font-weight:700;border-radius:3px;padding:0 3px;color:#fff;background:#2f6b45}
+.shots .lvl.warn{background:#8a5a00}
+.checks{list-style:none;padding:0;margin:.4rem 0;font-size:.9rem}
+.checks li{padding:.15rem 0}.checks li.warn::before{content:"\26A0  ";color:var(--warn)}.checks li.ok::before{content:"\2713  ";color:var(--accent)}
+.nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.5rem .7rem calc(.5rem + env(safe-area-inset-bottom));display:flex;gap:.5rem;z-index:6}
+.nav .btn{flex:1}
+#roi-wrap{position:relative;display:inline-block;max-width:100%;touch-action:none}
+#roi-img{max-width:100%;display:block;border-radius:6px}
+#roi-box{position:absolute;border:2px solid #ffe600;box-shadow:0 0 0 1px #000;display:none;pointer-events:none}
+table.sum{border-collapse:collapse;width:100%;font-size:.92rem}table.sum td{border-bottom:1px solid var(--line);padding:.35rem .2rem}
+code,pre{font-size:.82rem;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.1rem .3rem;word-break:break-all}
+pre{padding:.5rem;white-space:pre-wrap}
+</style>
+{% endraw %}
+</head>
+<body>
+<header>
+  <div class="bar"><h1 id="title">Measurement calibration</h1><a href="/">Back to camera</a></div>
+  <div class="steps" id="progress"></div>
+</header>
+<main>
+  <div id="live-card" class="card" style="display:none">
+    <div id="live"><img id="live-img" alt=""><div id="ovl"></div><div id="live-msg">Live view is off: tap Start live view to aim.</div></div>
+    <div class="row"><button class="btn grow" id="live-btn">Start live view</button></div>
+  </div>
+
+  <!-- 0: intro -->
+  <section id="s-intro" data-step="intro">
+    <div class="card">
+      <h2>Calibrate measurements</h2>
+      <p>This wizard takes <b>calibration photos</b> so the analysis on your computer can report true <b>millimetres</b>, remove <b>lens distortion</b>, make <b>colours consistent</b> and correct <b>uneven lighting</b>. The camera only takes the photos; the computer does the maths (<code>python -m trellis_calib</code>).</p>
+      <p class="hint">Not the same as <b>Calibrate &amp; lock</b> (exposure, white balance and focus), which you do first in the setup wizard. Every step below can be skipped. Calibration photos are kept apart in a <code>_calibration</code> folder and never appear in the timelapse or the analysis.</p>
+      <div id="intro-checks"></div>
+      <div class="f"><label for="note">Note for this session (optional)</label><input type="text" id="note" maxlength="200" placeholder="e.g. tray A, after remount"></div>
+      <div class="row"><button class="btn primary grow" id="start-btn">Start new session</button></div>
+      <div id="resume"></div>
+    </div>
+    <div class="card"><h2>You will need</h2>
+      <ul>
+        <li>The printed <b>scale bar</b> (<code>docs/calibration/scale_bars_120mm_A4.svg</code>) - or a steel ruler.</li>
+        <li>The printed <b>checkerboard</b> (<code>checkerboard_9x6_25mm_A4.svg</code>, 9&times;6 inner corners, 25 mm squares) glued flat on rigid board.</li>
+        <li>Optional: a <b>colour chart</b> (ColorChecker Classic / Mini / Passport or similar), a <b>matte white or grey sheet</b> large enough to cover the tray, the lens cap or a black cloth.</li>
+      </ul>
+      <p class="hint">Keep the camera exactly as it will be for the experiment: same mount, height and locked focus. Moving or refocusing the camera later makes this calibration invalid.</p>
+    </div>
+  </section>
+
+  <!-- 1: scale -->
+  <section id="s-scale" data-step="scale">
+    <div class="card">
+      <h2>1. Scale (mm per pixel)</h2>
+      <ol>
+        <li>Print the scale bar at <b>100 % / Actual size</b>, then measure the 0-120 mm bar with a steel ruler.</li>
+        <li>Lay it flat on the tray, facing the camera, <b>at canopy height</b> (on a block as high as the leaves you will measure), near the centre.</li>
+        <li>Take the shot. For parallax correction, take a second shot with the bar <b>at soil level</b>.</li>
+      </ol>
+      <div class="two">
+        <div class="f"><label for="bar-mm">Measured bar length (mm)</label><input type="number" id="bar-mm" step="0.1" value="120"></div>
+        <div class="f"><label for="sc-label">Bar position</label><select id="sc-label"><option value="canopy">Canopy height</option><option value="soil">Soil level</option><option value="other">Other height</option></select></div>
+      </div>
+      <div class="f"><label for="sc-height">Height of the bar above the soil (mm)</label><input type="number" id="sc-height" step="1" placeholder="e.g. 40"></div>
+      <button class="btn primary" data-capture="scale">Take scale shot</button>
+      <div class="result" data-result="scale"></div>
+    </div>
+  </section>
+
+  <!-- 2: distortion -->
+  <section id="s-distortion" data-step="distortion">
+    <div class="card">
+      <h2>2. Lens distortion (checkerboard)</h2>
+      <ol>
+        <li>Print the checkerboard at <b>100 %</b> and check it: 10 squares must measure <b>250 mm</b>. Enter the real square size below.</li>
+        <li>Hold the board at about plant distance. Take <b>10-20 shots</b>, moving it so it is seen in <b>every zone</b> of the frame, including the corners, and <b>tilt</b> it up to 30-45&deg; in different directions.</li>
+        <li>All 9&times;6 inner corners must be visible and sharp. Hold still for each shot.</li>
+      </ol>
+      <div class="f"><label for="sq-mm">Measured square size (mm)</label><input type="number" id="sq-mm" step="0.01" value="25.00"></div>
+      <h3>Zone checklist <span class="hint" id="zone-count"></span></h3>
+      <div class="zones" id="zones"></div>
+      <p class="hint">Dashed = the camera thinks it saw the board there in the last shot (quick guess). Tap a zone to tick or untick it.</p>
+      <button class="btn primary" data-capture="distortion">Take checkerboard shot</button>
+      <div class="result" data-result="distortion"></div>
+    </div>
+  </section>
+
+  <!-- 3: colour -->
+  <section id="s-colour" data-step="colour">
+    <div class="card">
+      <h2>3. Colour chart</h2>
+      <ol>
+        <li>Place the chart in the tray at plant height, lit by the <b>same light as the plants</b>, not shaded.</li>
+        <li>Tilt it 10-20&deg; so lamp reflections miss the lens. The white patch must not clip.</li>
+        <li>Patches should be at least ~20 px wide: the whole chart at least 1/8 of the frame width.</li>
+      </ol>
+      <div class="f"><label for="chart">Chart</label><select id="chart"><option>ColorChecker Classic</option><option>ColorChecker Classic Mini</option><option>ColorChecker Passport</option><option>SpyderCheckr 24</option><option>Other 24-patch</option></select></div>
+      <div class="notice warn">Under narrow-band (red/blue) LED grow lights a chart-based correction is only exact for colours like the chart's; leaf colours can still be off. Calibrate under the experiment's light; broad-spectrum white light is best for colour work.</div>
+      <button class="btn primary" data-capture="colour">Take chart shot</button>
+      <div class="result" data-result="colour"></div>
+    </div>
+  </section>
+
+  <!-- 4: flat field -->
+  <section id="s-flat" data-step="flat">
+    <div class="card">
+      <h2>4. Flat field (vignetting + uneven light)</h2>
+      <ol>
+        <li>Cover the <b>whole tray</b> with a uniform <b>matte</b> white or light-grey sheet (card, foam board). No wrinkles, shadows or glare.</li>
+        <li>Take <b>2-3 shots</b>, shifting the sheet a little between them.</li>
+        <li>Optional: <b>dark frame</b> - cover the lens completely (cap or black cloth) and take one shot.</li>
+      </ol>
+      <div class="row"><button class="btn primary" data-capture="flat">Take sheet shot</button><button class="btn" data-capture="dark">Take dark frame</button></div>
+      <div class="result" data-result="flat"></div>
+      <div class="result" data-result="dark"></div>
+    </div>
+  </section>
+
+  <!-- 5: reference -->
+  <section id="s-reference" data-step="reference">
+    <div class="card">
+      <h2>5. Reference patch (optional)</h2>
+      <p>If a permanent grey card or PTFE tab stays in the frame for the whole experiment, mark it so its colour can be tracked against this calibration.</p>
+      <div class="row"><button class="btn" id="roi-snap">Get snapshot</button><span class="hint">then drag a box over the patch</span></div>
+      <div id="roi-wrap"><img id="roi-img" alt=""><div id="roi-box"></div></div>
+      <p class="small hint" id="roi-info"></p>
+      <div class="row"><button class="btn primary" data-capture="reference">Take reference shot</button><button class="btn" id="roi-save" style="display:none">Use as auto-adjust reference</button></div>
+      <div class="result" data-result="reference"></div>
+    </div>
+  </section>
+
+  <!-- 6: summary -->
+  <section id="s-summary" data-step="summary">
+    <div class="card">
+      <h2>6. Summary</h2>
+      <table class="sum" id="sum-table"></table>
+      <div class="shots" id="sum-shots"></div>
+      <div class="row" style="margin-top:.7rem"><button class="btn primary grow" id="finish-btn">Finish session</button></div>
+      <div id="finish-out"></div>
+    </div>
+    <div class="card"><h2>Copy to your computer</h2>
+      <ol>
+        <li>Download the session ZIP (above), or copy the camera's whole data folder (USB stick / SD).</li>
+        <li>Unzip it <b>into the dataset folder</b>, so you get <code>&lt;dataset&gt;/_calibration/&lt;session&gt;/</code> next to the day folders and <code>events.csv</code>.</li>
+        <li>Run <code>python -m trellis_calib "&lt;dataset&gt;/_calibration/&lt;session&gt;"</code> and open <code>report.html</code>. Or use the dashboard's calibration page (<code>/calib/</code>).</li>
+      </ol>
+    </div>
+  </section>
+</main>
+<div class="nav"><button class="btn" id="back-btn">Back</button><button class="btn" id="skip-btn">Skip step</button><button class="btn primary" id="next-btn">Next</button></div>
+
+<script>
+{% raw %}
+(function () {
+  "use strict";
+  var STEPS = ["intro", "scale", "distortion", "colour", "flat", "reference", "summary"];
+  var NAMES = { scale: "Scale", distortion: "Lens distortion", colour: "Colour chart", flat: "Flat field", dark: "Dark frame", reference: "Reference patch" };
+  var S = { step: 0, info: null, sid: null, shots: [], zones: {}, guess: [], skipped: {}, roi: null, live: false };
+  function $(s) { return document.querySelector(s); }
+  function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function api(path, method, body) {
+    var opt = { method: method || "GET", headers: {} };
+    if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    return fetch(path, opt).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { throw new Error(j.error || ("HTTP " + r.status)); }
+        return j;
+      });
+    });
+  }
+  function notice(el, msg, kind) { el.innerHTML = '<div class="notice ' + (kind || "") + '">' + esc(msg) + "</div>"; }
+
+  // ---------------------------------------------------------------- navigation
+  function show(i) {
+    S.step = Math.max(0, Math.min(STEPS.length - 1, i));
+    var name = STEPS[S.step];
+    $$("section").forEach(function (s) { s.classList.toggle("on", s.dataset.step === name); });
+    $("#progress").innerHTML = STEPS.map(function (_, k) { return '<span class="' + (k < S.step ? "done" : k === S.step ? "on" : "") + '"></span>'; }).join("");
+    var capture = ["scale", "distortion", "colour", "flat", "reference"].indexOf(name) >= 0;
+    $("#live-card").style.display = capture ? "" : "none";
+    if (!capture) { stopLive(); }
+    $("#back-btn").disabled = S.step === 0;
+    $("#skip-btn").style.display = capture ? "" : "none";
+    $("#next-btn").style.display = name === "summary" || name === "intro" ? "none" : "";
+    $("#next-btn").textContent = name === "reference" ? "Summary" : "Next";
+    overlay();
+    if (name === "summary") { summary(); }
+    window.scrollTo(0, 0);
+    if (S.sid) { try { sessionStorage.setItem("calib-step", String(S.step)); } catch (e) {} }
+  }
+  $("#back-btn").onclick = function () { show(S.step - 1); };
+  $("#next-btn").onclick = function () { show(S.step + 1); };
+  $("#skip-btn").onclick = function () {
+    var name = STEPS[S.step];
+    S.skipped[name] = true;
+    if (name === "flat") { S.skipped.dark = true; }
+    show(S.step + 1);
+  };
+
+  // ---------------------------------------------------------------- live view + overlays
+  function startLive() {
+    var img = $("#live-img");
+    img.onerror = function () { img.removeAttribute("src"); $("#live-msg").textContent = "Live view unavailable."; $("#live-msg").style.display = ""; S.live = false; $("#live-btn").textContent = "Start live view"; };
+    img.src = "/live.mjpg?t=" + Date.now();
+    $("#live-msg").style.display = "none";
+    S.live = true;
+    $("#live-btn").textContent = "Stop live view";
+  }
+  function stopLive() {
+    var img = $("#live-img");
+    img.removeAttribute("src");
+    $("#live-msg").style.display = "";
+    S.live = false;
+    $("#live-btn").textContent = "Start live view";
+  }
+  $("#live-btn").onclick = function () { if (S.live) { stopLive(); } else { startLive(); } };
+  document.addEventListener("visibilitychange", function () { if (document.hidden) { stopLive(); } });
+  window.addEventListener("pagehide", stopLive);
+
+  function overlay() {
+    var name = STEPS[S.step], o = $("#ovl"), h = "";
+    if (name === "scale") {
+      h = '<div class="ov-box" style="left:30%;top:40%;width:40%;height:20%">scale bar here, flat, at canopy height</div>';
+    } else if (name === "distortion") {
+      for (var z = 0; z < 9; z++) {
+        h += '<div class="ov-cell' + (S.zones[z] ? " ok" : "") + '" style="left:' + (z % 3) * 33.333 + "%;top:" + Math.floor(z / 3) * 33.333 + '%;width:33.333%;height:33.333%">' + (S.zones[z] ? "&#10003;" : "") + "</div>";
+      }
+    } else if (name === "colour") {
+      h = '<div class="ov-box" style="left:58%;top:58%;width:30%;height:30%">chart: plant height, tilted 10-20&deg;</div>';
+    } else if (name === "flat") {
+      h = '<div class="ov-box" style="left:2%;top:2%;width:96%;height:96%">sheet must fill the tray</div>';
+    } else if (name === "reference" && S.roi) {
+      var r = S.roi;
+      h = '<div class="ov-box" style="left:' + r[0] * 100 + "%;top:" + r[1] * 100 + "%;width:" + (r[2] - r[0]) * 100 + "%;height:" + (r[3] - r[1]) * 100 + '%">ref</div>';
+    }
+    o.innerHTML = h;
+  }
+
+  // ---------------------------------------------------------------- zones (distortion)
+  function renderZones() {
+    var labels = ["top left", "top", "top right", "left", "centre", "right", "bottom left", "bottom", "bottom right"];
+    $("#zones").innerHTML = labels.map(function (l, z) {
+      return '<button type="button" data-z="' + z + '" class="' + (S.zones[z] ? "ok " : "") + (S.guess.indexOf(z) >= 0 ? "guess" : "") + '">' + l + "</button>";
+    }).join("");
+    var n = Object.keys(S.zones).filter(function (k) { return S.zones[k]; }).length;
+    var shots = S.shots.filter(function (s) { return s.step === "distortion"; }).length;
+    $("#zone-count").textContent = "(" + n + "/9 zones, " + shots + " shots" + (shots < 10 ? ", aim for 10-20" : "") + ")";
+    overlay();
+  }
+  $("#zones").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-z]");
+    if (!b) { return; }
+    var z = +b.dataset.z;
+    S.zones[z] = !S.zones[z];
+    renderZones();
+  });
+
+  // ---------------------------------------------------------------- capture
+  function paramsFor(step) {
+    var p = {};
+    if (step === "scale") {
+      p.bar_measured_mm = $("#bar-mm").value === "" ? null : +$("#bar-mm").value;
+      p.label = $("#sc-label").value;
+      if ($("#sc-height").value !== "") { p.height_mm = +$("#sc-height").value; }
+    } else if (step === "distortion") {
+      p.square_measured_mm = $("#sq-mm").value === "" ? null : +$("#sq-mm").value;
+    } else if (step === "colour") {
+      p.chart = $("#chart").value;
+    } else if (step === "reference" && S.roi) {
+      p.roi = S.roi;
+    }
+    return p;
+  }
+
+  function shotHtml(s) {
+    var checks = ((s.sanity || {}).checks || []);
+    var warn = checks.some(function (c) { return c.level === "warn"; });
+    return '<figure><a href="' + esc(s.url) + '" target="_blank"><img loading="lazy" src="' + esc(s.thumb_url) + '" alt=""></a>' +
+      '<span class="lvl' + (warn ? " warn" : "") + '">' + (warn ? "check" : "ok") + "</span>" +
+      '<button class="x" data-del="' + esc(s.name) + '" title="Delete this shot">&times;</button>' +
+      "<figcaption>" + esc(s.name.split("_").slice(0, 2).join(" ")) + (s.raw ? " +DNG" : "") + "</figcaption></figure>";
+  }
+
+  function renderResults() {
+    $$("[data-result]").forEach(function (el) {
+      var step = el.dataset.result;
+      var mine = S.shots.filter(function (s) { return s.step === step; });
+      var last = mine[mine.length - 1];
+      var h = "";
+      if (last) {
+        h += '<ul class="checks">' + ((last.sanity || {}).checks || []).map(function (c) { return '<li class="' + esc(c.level) + '">' + esc(c.msg) + "</li>"; }).join("") + "</ul>";
+      }
+      if (mine.length) {
+        h += '<div class="hint">' + mine.length + " " + esc(NAMES[step] || step).toLowerCase() + " shot(s)</div><div class=\"shots\">" + mine.map(shotHtml).join("") + "</div>";
+      }
+      el.innerHTML = h;
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    var cap = e.target.closest("[data-capture]");
+    if (cap) { capture(cap.dataset.capture, cap); return; }
+    var del = e.target.closest("[data-del]");
+    if (del) {
+      e.preventDefault();
+      if (!confirm("Delete " + del.dataset.del + "?")) { return; }
+      api("/api/calib/sessions/" + S.sid + "/delete", "POST", { name: del.dataset.del }).then(function () {
+        S.shots = S.shots.filter(function (s) { return s.name !== del.dataset.del; });
+        renderResults();
+        if (STEPS[S.step] === "summary") { summary(); }
+      }).catch(function (err) { alert(err.message); });
+    }
+  });
+
+  function capture(step, btn) {
+    if (!S.sid) { alert("Start a session first."); show(0); return; }
+    var out = document.querySelector('[data-result="' + step + '"]');
+    var label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Taking photo...";
+    if (step === "reference" && !S.roi) { notice(out, "Tip: mark the patch first (Get snapshot), otherwise only the photo is stored.", "warn"); }
+    api("/api/calib/sessions/" + S.sid + "/capture", "POST", { step: step, params: paramsFor(step) }).then(function (r) {
+      delete S.skipped[step];
+      S.shots.push({ name: r.name, step: r.step, url: r.url, thumb_url: r.thumb_url, raw: r.raw, sanity: r.sanity, params: r.params });
+      if (step === "distortion") {
+        S.guess = (r.sanity && r.sanity.zones_guess) || [];
+        S.guess.forEach(function (z) { S.zones[z] = true; });
+        renderZones();
+      }
+      renderResults();
+    }).catch(function (err) { notice(out, err.message, "err"); }).then(function () { btn.disabled = false; btn.textContent = label; });
+  }
+
+  // ---------------------------------------------------------------- reference ROI
+  var drag = null;
+  $("#roi-snap").onclick = function () { $("#roi-img").src = "/api/preview.jpg?w=960&t=" + Date.now(); };
+  $("#roi-img").onload = drawRoi;
+  function rel(e) {
+    var r = $("#roi-img").getBoundingClientRect();
+    return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))];
+  }
+  $("#roi-wrap").addEventListener("pointerdown", function (e) { if (!$("#roi-img").src) { return; } drag = rel(e); e.preventDefault(); });
+  $("#roi-wrap").addEventListener("pointermove", function (e) {
+    if (!drag) { return; }
+    var p = rel(e);
+    S.roi = [Math.min(drag[0], p[0]), Math.min(drag[1], p[1]), Math.max(drag[0], p[0]), Math.max(drag[1], p[1])].map(function (v) { return Math.round(v * 1000) / 1000; });
+    drawRoi();
+  });
+  window.addEventListener("pointerup", function () { if (drag) { drag = null; overlay(); } });
+  function drawRoi() {
+    var b = $("#roi-box"), r = S.roi;
+    if (!r || !$("#roi-img").naturalWidth) { b.style.display = "none"; return; }
+    b.style.display = "block";
+    b.style.left = r[0] * 100 + "%"; b.style.top = r[1] * 100 + "%";
+    b.style.width = (r[2] - r[0]) * 100 + "%"; b.style.height = (r[3] - r[1]) * 100 + "%";
+    $("#roi-info").textContent = "Patch: x " + r[0] + "-" + r[2] + ", y " + r[1] + "-" + r[3] + " (fractions of the frame)";
+    $("#roi-save").style.display = S.info && S.info.reference_roi_supported ? "" : "none";
+  }
+  $("#roi-save").onclick = function () {
+    api("/api/auto_adjust/roi", "POST", { roi: S.roi }).then(function () {
+      alert("Saved as the auto-adjust reference patch.");
+    }).catch(function (err) { alert(err.message); });
+  };
+
+  // ---------------------------------------------------------------- summary / finish
+  function summary() {
+    var counts = {};
+    S.shots.forEach(function (s) { counts[s.step] = (counts[s.step] || 0) + 1; });
+    var rows = ["scale", "distortion", "colour", "flat", "dark", "reference"].map(function (k) {
+      var n = counts[k] || 0;
+      var st = n ? n + " shot(s)" : (S.skipped[k] ? "skipped" : "none");
+      var hint = k === "distortion" && n && n < 10 ? " - fewer than 10" : "";
+      return "<tr><td>" + esc(NAMES[k]) + "</td><td>" + esc(st + hint) + "</td></tr>";
+    });
+    $("#sum-table").innerHTML = rows.join("") + "<tr><td>Checkerboard zones</td><td>" + Object.keys(S.zones).filter(function (z) { return S.zones[z]; }).length + "/9</td></tr>";
+    $("#sum-shots").innerHTML = S.shots.map(shotHtml).join("");
+  }
+  $("#finish-btn").onclick = function () {
+    var zones = Object.keys(S.zones).filter(function (z) { return S.zones[z]; }).map(Number);
+    var skipped = Object.keys(S.skipped).filter(function (k) { return S.skipped[k] && NAMES[k]; });
+    var p = { zones: zones };
+    if ($("#bar-mm").value !== "") { p.bar_measured_mm = +$("#bar-mm").value; }
+    if ($("#sq-mm").value !== "") { p.square_measured_mm = +$("#sq-mm").value; }
+    api("/api/calib/sessions/" + S.sid + "/finish", "POST", { params: p, skipped: skipped }).then(function (r) {
+      try { sessionStorage.removeItem("calib-sid"); sessionStorage.removeItem("calib-step"); } catch (e) {}
+      $("#finish-out").innerHTML = '<div class="notice ok">Session <b>' + esc(r.session_id) + "</b> finished (" + r.n_shots + ' shots, logged in events.csv). Folder: <code>_calibration/' + esc(r.session_id) + "</code> on the " + (r.medium === "usb" ? "USB stick" : "SD card") + '.</div><div class="row"><a class="btn primary" href="' + esc(r.zip_url) + '">Download ZIP (JPEG)</a><a class="btn" href="' + esc(r.zip_url) + '?raw=1">ZIP with DNG</a></div>' + focusDailyHtml(r.focus_status);
+      $("#finish-btn").disabled = true;
+    }).catch(function (err) { notice($("#finish-out"), err.message, "err"); });
+  };
+
+  // ---------------------------------------------------------------- start / resume
+  function useSession(sid, shots) {
+    S.sid = sid;
+    S.shots = shots || [];
+    S.zones = {};
+    S.shots.forEach(function (s) {
+      if (s.step === "distortion" && s.sanity && s.sanity.zones_guess) { s.sanity.zones_guess.forEach(function (z) { S.zones[z] = true; }); }
+    });
+    try { sessionStorage.setItem("calib-sid", sid); } catch (e) {}
+    $("#title").textContent = "Calibration " + sid;
+    renderZones();
+    renderResults();
+  }
+  $("#start-btn").onclick = function () {
+    var b = $("#start-btn");
+    b.disabled = true;
+    api("/api/calib/sessions", "POST", { note: $("#note").value }).then(function (r) {
+      useSession(r.session_id, []);
+      show(1);
+    }).catch(function (err) { notice($("#intro-checks"), err.message, "err"); }).then(function () { b.disabled = false; });
+  };
+  function resume(sid, step) {
+    return api("/api/calib/sessions/" + encodeURIComponent(sid)).then(function (r) {
+      useSession(r.session_id, r.shots);
+      var st = step || 1;
+      if (!step) { try { st = +(sessionStorage.getItem("calib-step") || 1); } catch (e) {} }
+      show(st || 1);
+    });
+  }
+  $("#resume").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-resume]");
+    if (b) { resume(b.dataset.resume).catch(function (err) { alert(err.message); }); }
+  });
+
+  // auto-adjust's daily autofocus (camera.auto_adjust.focus = "daily") moves the lens at lights-on
+  function focusDailyHtml(fs) {
+    if (!fs || !fs.daily) { return ""; }
+    return '<div class="notice warn" data-focus-warn>' + esc(fs.message) + ' <button class="btn" data-lock-focus>Lock focus for measurement</button></div>';
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-lock-focus]");
+    if (!b) { return; }
+    b.disabled = true;
+    api("/api/calib/lock_focus", "POST", { source: "wizard" }).then(function (r) {
+      document.querySelectorAll("[data-focus-warn]").forEach(function (el) {
+        el.className = "notice " + (r.warning ? "warn" : "ok");
+        el.textContent = "Daily autofocus is off (auto-adjust focus: locked); logged in events.csv." + (r.warning ? " " + r.warning : "");
+      });
+      if (S.info) { S.info.focus_status = r.focus; }
+    }).catch(function (err) { b.disabled = false; alert(err.message); });
+  });
+
+  function intro(info) {
+    S.info = info;
+    if (info.reference_roi) { S.roi = info.reference_roi; }
+    var h = [];
+    var res = info.resolution ? info.resolution.join(" x ") : "?";
+    h.push('<div class="notice">Camera <b>' + esc(info.camera_id) + "</b> (" + esc(info.sensor_model) + "), " + esc(res) + ", saving to the " + (info.medium === "usb" ? "USB stick" : "SD card") + (info.free_mb != null ? " (" + Math.round(info.free_mb) + " MB free)" : "") + ".</div>");
+    if (!info.focus || info.focus.mode !== "manual") {
+      h.push('<div class="notice warn">Focus is <b>' + esc(info.focus ? info.focus.mode : "?") + "</b>, not locked. Lock it first (Setup wizard or Calibrate &amp; lock &rarr; Focus): distortion and scale depend on the lens position.</div>");
+    }
+    h.push(focusDailyHtml(info.focus_status));
+    if (!info.raw_enabled) {
+      h.push('<div class="notice warn">RAW (DNG) is off, so only JPEGs will be saved. <button class="btn" id="raw-on">Turn RAW on</button></div>');
+    } else {
+      h.push('<div class="notice ok">RAW is on: every calibration shot is saved as JPEG + DNG.</div>');
+    }
+    $("#intro-checks").innerHTML = h.join("");
+    var rb = $("#raw-on");
+    if (rb) {
+      rb.onclick = function () {
+        api("/api/config", "POST", { camera: { raw: { enabled: true } } }).then(function () { return load(); }).catch(function (err) { alert(err.message); });
+      };
+    }
+    var open = (info.sessions || []).filter(function (s) { return !s.finished_utc; });
+    $("#resume").innerHTML = open.length ? '<h3>Unfinished sessions</h3><div class="row">' + open.slice(0, 4).map(function (s) {
+      return '<button class="btn" data-resume="' + esc(s.session_id) + '">Resume ' + esc(s.session_id) + " (" + s.n_shots + ")</button>";
+    }).join("") + "</div>" : "";
+    var done = (info.sessions || []).filter(function (s) { return s.finished_utc; });
+    if (done.length) {
+      $("#resume").innerHTML += '<h3>Finished sessions</h3><ul class="hint">' + done.slice(0, 5).map(function (s) {
+        return "<li>" + esc(s.session_id) + " - " + s.n_shots + ' shots - <a href="' + esc(s.zip_url) + '">ZIP</a></li>';
+      }).join("") + "</ul>";
+    }
+  }
+  function load() {
+    return api("/api/calib/info").then(function (info) {
+      intro(info);
+      var sid = null;
+      // deep link: /calibrate?session=<id>&step=<1-6> (e.g. from the finished-sessions list)
+      var q = new URLSearchParams(location.search), qs = q.get("session"), qn = +(q.get("step") || 0);
+      if (qs && (info.sessions || []).some(function (s) { return s.session_id === qs; })) { return resume(qs, qn >= 1 && qn <= 6 ? qn : 1); }
+      try { sid = sessionStorage.getItem("calib-sid"); } catch (e) {}
+      if (sid && (info.sessions || []).some(function (s) { return s.session_id === sid && !s.finished_utc; })) { return resume(sid); }
+    }).catch(function (err) { notice($("#intro-checks"), "Cannot reach the camera: " + err.message, "err"); });
+  }
+  renderZones();
+  show(0);
+  load();
+})();
+{% endraw %}
+</script>
+</body>
+</html>

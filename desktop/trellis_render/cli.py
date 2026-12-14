@@ -70,6 +70,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--overlay", action="store_true", help="burn local timestamp into frames")
     p.add_argument("--report", type=Path, help="write per-frame CSV report")
     p.add_argument("--save-frames", type=Path, metavar="DIR", help="also save processed frames as PNG")
+    cal = p.add_argument_group("measurement calibration (trellis_calib profile from the /calibrate wizard)")
+    cal.add_argument("--calibration", type=Path, metavar="PROFILE",
+                     help="calibration_profile.json, its session folder, or 'auto' = newest profile in "
+                          "INPUT_DIR/_calibration/")
+    cal.add_argument("--undistort", action="store_true", help="remove lens distortion (needs --calibration)")
+    cal.add_argument("--colour-correct", "--color-correct", dest="colour_correct", action="store_true",
+                     help="apply the colour-chart correction matrix (needs --calibration)")
+    cal.add_argument("--flat-field", dest="flat_field", action="store_true",
+                     help="correct vignetting / uneven light with the flat-field gain map (needs --calibration)")
     p.add_argument("--dry-run", action="store_true", help="list/filter frames only; no image processing")
     p.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 4))
     p.add_argument("--version", action="version", version=__version__)
@@ -106,6 +115,9 @@ def render_frame(f: Frame, gains: np.ndarray, args) -> np.ndarray:
     img = cv2.imread(str(f.path), cv2.IMREAD_COLOR)
     if img is None:
         raise RuntimeError(f"cannot read {f.path}")
+    calib = getattr(args, "calib_apply", None)
+    if calib is not None:
+        img = calib(img)
     h, w = img.shape[:2]
     out_w, out_h = args.size
     x, y, cw, ch = _region(w, h, args.crop, out_w / out_h)
@@ -152,6 +164,52 @@ def write_report(path: Path, frames: List[Frame]) -> None:
             wr.writerow(row)
 
 
+def _setup_calibration(args) -> Optional[str]:
+    """Load the trellis_calib profile and install the per-frame correction (analysis + render)."""
+    from . import analyze as analyze_mod
+    args.calib_apply = None
+    analyze_mod.PREPROCESS = None
+    steps = [s for s, on in (("flat_field", args.flat_field), ("colour", args.colour_correct),
+                             ("undistort", args.undistort)) if on]
+    if args.calibration is None:
+        return "--undistort / --colour-correct / --flat-field need --calibration PROFILE" if steps else None
+    if not steps:
+        return "--calibration given but no step chosen: add --undistort, --colour-correct and/or --flat-field"
+    try:
+        from trellis_calib import check_validity, load_profile
+        from trellis_calib.profile import read_events
+    except ImportError as e:
+        return f"--calibration needs the trellis_calib package next to trellis_render ({e})"
+    src = args.input_dir if str(args.calibration).lower() == "auto" else args.calibration
+    try:
+        prof = load_profile(src)
+    except (FileNotFoundError, ValueError) as e:
+        return str(e)
+    missing = [s for s in steps if not prof.has(s)]
+    if missing:
+        return f"the calibration profile has no usable {', '.join(missing)} step ({prof.path})"
+    events = []
+    for p in (args.input_dir / "events.csv", args.input_dir / "_meta" / "events.csv"):
+        if p.is_file():
+            events = read_events(p)
+            break
+    v = check_validity(prof, events)
+    print(f"calibration: {prof.path} ({', '.join(steps)}), validity {v['status']}")
+    for w in v["warnings"]:
+        print(f"  warning: {w}")
+    from trellis_calib import lens_check_dataset
+    lc = lens_check_dataset(prof, args.input_dir)
+    if lc["n_flagged"]:  # flagged, not dropped: the user decides (e.g. --start/--end)
+        ex = ", ".join(f"{x['frame']} ({x['lens_position']})" for x in lc["flagged"][:3])
+        print(f"  warning: {lc['n_flagged']} of {lc['checked']} frames were taken at a lens position more than "
+              f"{lc['tolerance_dpt']} dpt from the calibration's {lc['profile_lens_position']} (refocused, e.g. "
+              f"daily autofocus): their undistortion/scale are approximate. e.g. {ex}")
+    from trellis_calib import apply as calib_apply_fn
+    args.calib_apply = lambda img: calib_apply_fn(img, prof, steps)
+    analyze_mod.PREPROCESS = args.calib_apply
+    return None
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.interpolate < 1 or args.every < 1 or args.fps <= 0:
@@ -159,6 +217,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     if not args.input_dir.is_dir():
         print(f"error: {args.input_dir} is not a directory", file=sys.stderr)
+        return 2
+
+    err = _setup_calibration(args)
+    if err:
+        print(f"error: {err}", file=sys.stderr)
         return 2
 
     frames = discover(args.input_dir)

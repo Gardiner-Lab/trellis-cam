@@ -20,7 +20,11 @@ _ALIASES = {"flat": "flat_field", "flatfield": "flat_field", "flat_field": "flat
             "colour": "colour", "color": "colour", "ccm": "colour", "colour_correct": "colour",
             "undistort": "undistort", "distortion": "undistort", "lens": "undistort"}
 MAX_AGE_DAYS = 90
-LENS_TOL_DPT = 0.02
+# Lens-position tolerance (dioptres) for refocus events and per-frame checks. Focus breathing
+# changes the image scale by about f[m] x delta-dioptres: 0.05 dpt is ~0.02 % on the Camera
+# Module 3 (f 4.74 mm), so this only catches real refocusing, not autofocus repeatability noise
+# being measured differently. The camera settings in manual focus report the set value exactly.
+LENS_TOL_DPT = 0.05
 # events.csv rows that mean the camera geometry changed (some are written by future firmware;
 # unknown names are harmless)
 MOVE_EVENTS = {"camera_moved", "camera_move", "camera_remounted", "remount", "mount_changed", "refocus",
@@ -264,18 +268,20 @@ def classify_event(ev: dict, lens_position: Optional[float] = None) -> Optional[
     name, det = ev["event"], ev.get("details") or {}
     if name in MOVE_EVENTS:
         return "geometry", f"{name}: camera moved / re-framed"
-    if name == "calibrate":
+    if name in ("calibrate", "auto_adjust_daily"):
+        # Calibrate & lock, and auto-adjust's daily run at lights-on (same details: parts, locked)
+        what = "Calibrate & lock" if name == "calibrate" else "daily auto-adjust"
         locked = det.get("locked") or {}
         parts = det.get("parts") or list(locked)
         kinds = []
         if "focus" in parts:
             new = (locked.get("focus") or {}).get("lens_position")
             if lens_position is None or new is None or abs(float(new) - float(lens_position)) > LENS_TOL_DPT:
-                return "geometry", f"refocused (Calibrate & lock: lens position {lens_position} -> {new})"
+                return "geometry", f"refocused ({what}: lens position {lens_position} -> {new})"
         if "exposure" in parts or "white_balance" in parts:
             kinds.append("colour")
         if kinds:
-            return "colour", "exposure / white balance re-locked (Calibrate & lock)"
+            return "colour", f"exposure / white balance re-locked ({what})"
         return None
     if name in ("config_change", "config_import"):
         changes = det.get("changes") or {}
@@ -355,5 +361,68 @@ def frame_covered(validity: dict, t: float) -> bool:
     return (lo is None or t >= lo) and (hi is None or t < hi)
 
 
+def sidecar_lens_position(side: dict) -> Optional[float]:
+    """Lens position (dioptres) a frame was taken with: the camera's reported LensPosition, else
+    the configured manual position from the sidecar settings. None if unknown (fixed-focus
+    lens, HQ camera, old sidecars)."""
+    if not isinstance(side, dict):
+        return None
+    md = side.get("metadata") if isinstance(side.get("metadata"), dict) else {}
+    v = md.get("LensPosition")
+    if v is None:
+        foc = ((side.get("settings") or {}).get("focus") or {}) if isinstance(side.get("settings"), dict) else {}
+        if foc.get("mode") == "manual":
+            v = foc.get("lens_position")
+    if isinstance(v, (list, tuple)):
+        v = v[0] if v else None
+    try:
+        return None if v is None else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def lens_check(profile: Profile, frames, tol: float = LENS_TOL_DPT) -> dict:
+    """Compare each frame's lens position with the profile's. ``frames``: iterable of
+    (name, lens_position or sidecar dict). Frames outside the tolerance are FLAGGED, not dropped:
+    their px/mm and undistortion come from a different focus than the calibration.
+    -> {"profile_lens_position", "tolerance_dpt", "checked", "unknown", "n_flagged",
+        "flagged": [{"frame", "lens_position", "delta_dpt"}], "max_delta_dpt"}"""
+    ref = profile.data.get("lens_position") if isinstance(profile, Profile) else profile
+    out = {"profile_lens_position": ref, "tolerance_dpt": tol, "checked": 0, "unknown": 0, "n_flagged": 0,
+           "flagged": [], "max_delta_dpt": None}
+    for name, v in frames:
+        lp = sidecar_lens_position(v) if isinstance(v, dict) else v
+        if ref is None or lp is None:
+            out["unknown"] += 1
+            continue
+        out["checked"] += 1
+        d = abs(float(lp) - float(ref))
+        out["max_delta_dpt"] = round(d, 4) if out["max_delta_dpt"] is None else max(out["max_delta_dpt"], round(d, 4))
+        if d > tol:
+            out["n_flagged"] += 1
+            out["flagged"].append({"frame": str(name), "lens_position": round(float(lp), 4), "delta_dpt": round(d, 4)})
+    return out
+
+
+def lens_check_dataset(profile: Profile, dataset_dir) -> dict:
+    """lens_check over the frames of a dataset folder (sidecars of <day>/*.jpg, the same frames
+    trellis_render discovers: no _calibration, _analysis or hidden folders, no calibration shots)."""
+    root = Path(dataset_dir)
+    items = []
+    for js in sorted(root.glob("*/*.json")):
+        top = js.parent.name
+        if top.startswith((".", "_")) or not js.with_suffix(".jpg").is_file():
+            continue
+        try:
+            side = json.loads(js.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            side = {}
+        if isinstance(side, dict) and side.get("trigger") == "calibration":
+            continue
+        items.append((f"{top}/{js.stem}.jpg", side))
+    return lens_check(profile, items)
+
+
 __all__ = ["Profile", "apply", "load_profile", "find_profiles", "check_validity", "read_events",
-           "classify_event", "frame_covered", "STEP_NAMES", "norm_steps"]
+           "classify_event", "frame_covered", "STEP_NAMES", "norm_steps", "lens_check", "lens_check_dataset",
+           "sidecar_lens_position", "LENS_TOL_DPT"]

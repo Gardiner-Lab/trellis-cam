@@ -30,10 +30,18 @@ def bounded_map(fn: Callable[[T], R], items: Iterable[T], workers: int) -> Itera
             yield pending.popleft().result()
 
 
+# Optional per-image correction (trellis_calib profile: flat field / colour / undistort) applied
+# to the reduced image before statistics and registration, so the stabilisation warps match the
+# corrected frames that render_frame produces. Set by trellis_render.cli (None = off).
+PREPROCESS: Optional[Callable[[np.ndarray], np.ndarray]] = None
+
+
 def _load_small(f: Frame):
     small = cv2.imread(str(f.path), cv2.IMREAD_REDUCED_COLOR_4)
     if small is None:
         return f, None, None, None
+    if PREPROCESS is not None:
+        small = PREPROCESS(small)
     with Image.open(f.path) as im:
         full_size = im.size  # header only
     means = np.array(cv2.mean(small)[:3])

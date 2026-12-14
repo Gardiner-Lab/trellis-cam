@@ -19,10 +19,37 @@ def _undistort_normalized(px: np.ndarray, model: str, K, D) -> np.ndarray:
     pts = px.reshape(-1, 1, 2).astype(np.float64)
     K = np.asarray(K, np.float64)
     if model == "fisheye":
-        out = cv2.fisheye.undistortPoints(pts, K, np.asarray(D, np.float64).reshape(4, 1), criteria=UNDIST_CRIT)
+        out = cv2.fisheye.undistortPoints(pts, K, np.asarray(D, np.float64).reshape(4, 1), R=np.eye(3),
+                                          P=np.eye(3), criteria=UNDIST_CRIT)
     else:
-        out = cv2.undistortPointsIter(pts, K, np.asarray(D, np.float64), None, None, UNDIST_CRIT)
+        out = cv2.undistortPoints(pts, K, np.asarray(D, np.float64), R=np.eye(3), P=np.eye(3),
+                                  criteria=UNDIST_CRIT)
     return out.reshape(-1, 2)
+
+
+_RAY_CACHE: dict = {}
+
+
+def _ray_grid(K, D, model: str, size, ss: int, step: int = 8) -> np.ndarray:
+    """Normalised undistorted coords of every supersampled pixel. The inverse distortion is solved
+    exactly on a coarse grid (every ``step`` px) and interpolated bicubically (it is smooth)."""
+    key = (np.asarray(K, np.float64).tobytes(), np.asarray(D, np.float64).tobytes(), model, tuple(size), ss, step)
+    if key in _RAY_CACHE:
+        return _RAY_CACHE[key]
+    w, h = size
+    gx = np.arange(-step, w + 2 * step, step, dtype=np.float64)
+    gy = np.arange(-step, h + 2 * step, step, dtype=np.float64)
+    GX, GY = np.meshgrid(gx, gy)
+    n = _undistort_normalized(np.stack([GX, GY], -1).reshape(-1, 2), model, K, D).reshape(len(gy), len(gx), 2)
+    xs = (np.arange(w * ss) + 0.5) / ss - 0.5
+    ys = (np.arange(h * ss) + 0.5) / ss - 0.5
+    from scipy.ndimage import map_coordinates  # exact (float) cubic spline interpolation
+    MX, MY = np.meshgrid((xs - gx[0]) / step, (ys - gy[0]) / step)
+    out = np.stack([map_coordinates(n[..., c], [MY, MX], order=3, mode="nearest") for c in range(2)], -1)
+    out = out.reshape(-1, 2).astype(np.float64)
+    _RAY_CACHE.clear()
+    _RAY_CACHE[key] = out
+    return out
 
 
 def render_checkerboard(K, D, model: str, rvec, tvec, size: Tuple[int, int], pattern=PATTERN,
@@ -30,9 +57,7 @@ def render_checkerboard(K, D, model: str, rvec, tvec, size: Tuple[int, int], pat
                         rng: Optional[np.random.Generator] = None) -> np.ndarray:
     """BGR uint8 image of the A4 checkerboard (pattern = inner corners) seen through the lens."""
     w, h = size
-    ys, xs = np.mgrid[0:h * ss, 0:w * ss]
-    px = np.stack([(xs + 0.5) / ss - 0.5, (ys + 0.5) / ss - 0.5], axis=-1).reshape(-1, 2)
-    n = _undistort_normalized(px, model, K, D)
+    n = _ray_grid(K, D, model, size, ss)
     R, _ = cv2.Rodrigues(np.asarray(rvec, np.float64))
     t = np.asarray(tvec, np.float64).reshape(3)
     nrm = R[:, 2]
@@ -227,3 +252,80 @@ def checker_views(K, D, model: str, size, n: int = 15, distance_mm: float = 350.
                   spread: float = 0.75) -> Sequence[np.ndarray]:
     return [render_checkerboard(K, D, model, r, t, size, rng=np.random.default_rng(seed + i))
             for i, (r, t) in enumerate(board_poses(n, distance_mm, size, K, seed=seed, spread=spread))]
+
+
+# ---------------------------------------------------------------------------------------------
+# a whole synthetic /calibrate session (as written by the camera)
+
+
+def distort_image(pinhole: np.ndarray, K, D, model: str) -> np.ndarray:
+    """Resample an ideal pinhole image (camera matrix K) as seen through the distorting lens."""
+    import cv2 as _cv2
+    h, w = pinhole.shape[:2]
+    n = _ray_grid(K, D, model, (w, h), 1).reshape(h, w, 2)
+    K = np.asarray(K, np.float64)
+    mx = (n[..., 0] * K[0, 0] + K[0, 2]).astype(np.float32)
+    my = (n[..., 1] * K[1, 1] + K[1, 2]).astype(np.float32)
+    return _cv2.remap(pinhole, mx, my, _cv2.INTER_LINEAR, borderMode=_cv2.BORDER_REFLECT)
+
+
+WIDE_K = np.array([[560.0, 0, 646.0], [0, 560.0, 358.0], [0, 0, 1]])   # ~ CM3 Wide at 1280x720
+WIDE_D = np.array([0.06, -0.03, 0.01, -0.002])
+
+
+def make_session(root, size=(1280, 720), K=WIDE_K, D=WIDE_D, model: str = "fisheye", n_boards: int = 12,
+                 scale_ppm=(2.6, 3.1), heights=(0.0, 60.0), camera_id: str = "simcam",
+                 session_id: str = "20261201T090000Z", steps=("scale", "distortion", "colour", "flat", "dark")):
+    """Write <root>/_calibration/<session_id>/ with sidecars; returns (session_dir, truth dict)."""
+    import json as _json
+    from pathlib import Path as _P
+    from .common import write_image
+    d = _P(root) / "_calibration" / session_id
+    d.mkdir(parents=True, exist_ok=True)
+    from datetime import datetime as _dt, timezone as _tz
+    t0 = _dt.strptime(session_id[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=_tz.utc).timestamp()
+    settings = {"resolution": list(size), "focus": {"mode": "manual", "lens_position": 2.5},
+                "exposure": {"mode": "manual"}, "white_balance": {"mode": "manual"}}
+    meta = {"session_id": session_id, "camera_id": camera_id,
+            "created_utc": _dt.fromtimestamp(t0, _tz.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "sensor_model": "imx708_wide (synthetic)", "resolution": list(size), "settings": settings, "params": {},
+            "format": "trellis_calibration_session"}
+    (d / "session.json").write_text(_json.dumps(meta), encoding="utf-8")
+    k = [0]
+
+    def save(step, idx, img, params):
+        k[0] += 1
+        ts = t0 + 10 * k[0]
+        stamp = _dt.fromtimestamp(ts, _tz.utc).strftime("%Y%m%dT%H%M%SZ")
+        name = f"{step}_{idx:02d}_{camera_id}_{stamp}"
+        write_image(d / f"{name}.jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        side = {"camera_id": camera_id, "file": f"{name}.jpg", "trigger": "calibration", "calib_step": step,
+                "calib_session": session_id, "calib_index": idx, "calib_params": params,
+                "timestamp_utc": _dt.fromtimestamp(ts, _tz.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "resolution": list(size), "settings": settings, "metadata": {"LensPosition": 2.5},
+                "raw_file": None}
+        (d / f"{name}.json").write_text(_json.dumps(side), encoding="utf-8")
+
+    truth = {"K": K, "D": D, "model": model}
+    if "scale" in steps:
+        for i, (ppm, hgt) in enumerate(zip(scale_ppm, heights)):
+            img, tr = render_scale_scene(ppm, size=size, angle_deg=8 + 20 * i, centre=(0.5, 0.5), seed=11 + i)
+            save("scale", i + 1, distort_image(img, K, D, model),
+                 {"height_mm": hgt, "label": "canopy" if i == len(scale_ppm) - 1 else "soil"})
+        truth["scale_ppm_pinhole"] = scale_ppm
+    if "distortion" in steps:
+        for i, img in enumerate(checker_views(K, D, model, size, n=n_boards, distance_mm=330, spread=0.9)):
+            save("distortion", i + 1, img, {"square_measured_mm": 25.0})
+    if "colour" in steps:
+        img, _ = render_colour_chart(size=size, patch=44, gap=8, centre=(0.5, 0.5))
+        save("colour", 1, distort_image(img, K, D, model), {})
+    if "flat" in steps:
+        for i in range(2):
+            img, S = render_flat(size=size, seed=21 + i)
+            save("flat", i + 1, img, {})
+        truth["shading"] = S
+    if "dark" in steps:
+        rng = np.random.default_rng(4)
+        dark = np.clip(rng.normal(2, 1, (size[1], size[0], 3)), 0, 255).astype(np.uint8)
+        save("dark", 1, dark, {})
+    return d, truth

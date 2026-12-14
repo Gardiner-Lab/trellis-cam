@@ -37,6 +37,8 @@ section{display:none}section.on{display:block}
 #live-msg{position:absolute;color:#ccc;font-size:.95rem;text-align:center;padding:1rem}
 #grid{position:absolute;inset:0;pointer-events:none;display:none;background-image:linear-gradient(to right,transparent calc(33.33% - 1px),rgba(255,255,255,.45) calc(33.33% - 1px),rgba(255,255,255,.45) 33.33%,transparent 33.33%,transparent calc(66.66% - 1px),rgba(255,255,255,.45) calc(66.66% - 1px),rgba(255,255,255,.45) 66.66%,transparent 66.66%),linear-gradient(to bottom,transparent calc(33.33% - 1px),rgba(255,255,255,.45) calc(33.33% - 1px),rgba(255,255,255,.45) 33.33%,transparent 33.33%,transparent calc(66.66% - 1px),rgba(255,255,255,.45) calc(66.66% - 1px),rgba(255,255,255,.45) 66.66%,transparent 66.66%)}
 #grid.on{display:block}
+#roi-box{position:absolute;border:2px dashed #ffd54a;background:rgba(255,213,74,.15);pointer-events:none;display:none;box-sizing:border-box}
+#live-wrap.drawing{cursor:crosshair;touch-action:none}
 dl.kv{display:grid;grid-template-columns:auto 1fr;gap:.25rem .8rem;margin:0;font-size:.94rem}
 dl.kv dt{color:var(--muted)}dl.kv dd{margin:0;word-break:break-word}
 #last-thumb{width:100%;max-width:480px;border-radius:8px;display:block;margin-bottom:.6rem;background:#0001}
@@ -99,12 +101,18 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       <div id="live-wrap">
         <img id="live-img" alt="">
         <div id="grid"></div>
+        <div id="roi-box"></div>
         <div id="live-msg">Live view is off.<br>Tap <b>Start live view</b> to aim and focus.</div>
       </div>
       <div class="row" style="margin-top:.6rem">
         <button class="btn primary grow" id="live-toggle">Start live view</button>
         <button class="btn" id="grid-toggle" title="Rule-of-thirds grid">Grid</button>
         <button class="btn" id="big-toggle" title="Full screen">Full screen</button>
+      </div>
+      <div class="row" id="roi-bar" style="display:none;margin-top:.5rem">
+        <span class="small grow">Drag a box over the grey card / white tab (only the card, no edges or plants).</span>
+        <button class="btn primary" id="roi-save" disabled>Save patch</button>
+        <button class="btn" id="roi-cancel">Cancel</button>
       </div>
       <p class="hint" id="live-hint">The stream stops automatically when you leave this tab or lock the phone. Live view uses the camera; scheduled captures still run.</p>
     </div>
@@ -145,6 +153,17 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     <div class="card">
       <h2>Status</h2>
       <dl class="kv" id="status-kv"></dl>
+      <p class="small warnhint" id="calib-focus-warn" hidden></p>
+    </div>
+    <div class="card" id="aa-card">
+      <h2>Automatic adjustment</h2>
+      <dl class="kv" id="aa-kv"></dl>
+      <p class="small warnhint" id="aa-st-warn"></p>
+      <div class="row">
+        <button class="btn" data-aa="lock">Set colour &amp; lock</button>
+        <button class="btn" data-aa="recal">Recalibrate now</button>
+      </div>
+      <p class="hint" id="aa-st-raw"></p>
     </div>
     <div class="card" id="usb-card" style="display:none">
       <h2>USB stick</h2>
@@ -164,6 +183,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         <button class="btn" data-act="calibrate">Calibrate &amp; lock</button>
         <button class="btn" data-act="pause" id="pause-btn2">Pause schedule</button>
         <a class="btn" href="/setup">Setup wizard</a>
+        <a class="btn" href="/calibrate" title="Scale, lens distortion, colour chart and flat-field shots for measurements">Measurement calibration</a>
       </div>
       <div class="row" style="margin-top:.5rem">
         <span class="small muted">Lock only:</span>
@@ -191,6 +211,27 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         <div class="chk"><input type="checkbox" id="s-dark" data-path="schedule.skip_dark.enabled" data-type="bool"><label for="s-dark">Skip scheduled photos when it's dark (lights off)</label></div>
         <div class="two"><div class="f"><label for="s-dark-b">Min. brightness (0–255)</label><input type="number" id="s-dark-b" min="0" max="255" step="1" inputmode="decimal" data-path="schedule.skip_dark.min_brightness" data-type="float"></div><div class="f"><label for="s-dark-l">Min. light (lux)</label><input type="number" id="s-dark-l" min="0" step="0.5" inputmode="decimal" data-path="schedule.skip_dark.min_lux" data-type="float"></div></div>
         <span class="hint" id="s-dark-h"></span>
+      </fieldset>
+      <fieldset id="aa-fs"><legend>Automatic adjustment (colour, brightness, focus)</legend>
+        <div class="row">
+          <button class="btn primary" type="button" data-aa="lock">Set colour &amp; lock</button>
+          <div class="chk"><input type="checkbox" id="aa-card"><label for="aa-card">A grey or white card is under the camera</label></div>
+        </div>
+        <p class="hint">One tap: the camera measures colour and brightness, then locks them. Tip: for a neutral result, hold any grey or white card flat under the camera during this step, then remove it.</p>
+        <div class="f"><label for="aa-wb">White balance (colour)</label><select id="aa-wb" data-path="camera.auto_adjust.white_balance"><option value="locked">locked (recommended)</option><option value="daily">daily: for changing light</option><option value="reference">reference: advanced, grey card in view</option><option value="auto">auto: not for research</option></select><span class="hint" id="aa-wb-h"></span></div>
+        <div id="aa-ref" style="display:none">
+          <div class="row">
+            <button class="btn" type="button" id="aa-roi-draw">Set reference patch</button>
+            <button class="btn" type="button" id="aa-patch-read">Read patch now</button>
+            <button class="btn" type="button" id="aa-roi-clear">Clear patch</button>
+          </div>
+          <dl class="kv" id="aa-patch-kv"></dl>
+        </div>
+        <div class="f"><label for="aa-exp">Exposure (brightness)</label><select id="aa-exp" data-path="camera.auto_adjust.exposure"><option value="locked">locked (recommended)</option><option value="daily">daily</option><option value="bounded">bounded: small steps toward a target</option></select><span class="hint" id="aa-exp-h"></span></div>
+        <div class="f" id="aa-focus-f"><label for="aa-focus">Focus</label><select id="aa-focus" data-path="camera.auto_adjust.focus"><option value="daily">daily (recommended)</option><option value="locked">locked</option></select><span class="hint" id="aa-focus-h"></span></div>
+        <div class="row"><button class="btn" type="button" data-aa="recal">Recalibrate now</button><span class="hint">Re-runs the daily measurement now (lights must be on).</span></div>
+        <p class="hint" id="aa-raw"></p>
+        <p class="small warnhint" id="aa-warn"></p>
       </fieldset>
       <fieldset><legend>Exposure</legend>
         <div class="f"><label for="e-mode">Mode</label><select id="e-mode" data-path="camera.exposure.mode"><option value="auto">auto</option><option value="manual">manual</option></select></div>
@@ -827,6 +868,142 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       .then(function () { btn.disabled = false; });
   });
 
+  /* ---------------------------------------------------------------- automatic adjustment */
+  var aa = { info: null, drawing: false, start: null, roi: null };
+  var LOCK_NAMES = { card: "card-referenced", awb: "camera AWB", daily: "daily AWB", manual: "manual" };
+  function fmtGains(g) { return g ? [].concat(g).map(function (x) { return Number(x).toFixed(3); }).join(" / ") : "—"; }
+  function aaHints() {
+    var h = (aa.info && aa.info.hints) || {};
+    [["aa-wb", "white_balance"], ["aa-exp", "exposure"], ["aa-focus", "focus"]].forEach(function (p) {
+      var v = $(p[0]).value;
+      $(p[0] + "-h").textContent = (h[p[1]] || {})[v] || "";
+      $(p[0] + "-h").className = (p[1] === "white_balance" && v === "auto") ? "hint warnhint" : "hint";
+    });
+    $("aa-ref").style.display = $("aa-wb").value === "reference" ? "" : "none";
+    var raw = (aa.info && aa.info.raw_note) || "RAW (DNG) can be saved with every photo, so white balance can be corrected later.";
+    if (aa.info && aa.info.raw_enabled === false) { raw += " RAW is OFF at the moment: turn it on under Noise reduction & RAW to keep that option."; }
+    $("aa-raw").textContent = raw;
+  }
+  ["aa-wb", "aa-exp", "aa-focus"].forEach(function (id) { $(id).addEventListener("change", aaHints); });
+  function patchRows(p) {
+    if (!p) { return [["Reference patch", "not set / no card found"]]; }
+    return [
+      ["Patch error", p.error_pct != null ? Number(p.error_pct).toFixed(1) + " % off neutral" : "—"],
+      ["R/G, B/G", p.r_over_g != null ? Number(p.r_over_g).toFixed(3) + ", " + Number(p.b_over_g).toFixed(3) : "—"],
+      ["Reading", p.valid ? "usable (" + (p.source || "") + ")" : (p.reason || "not usable")],
+      p.ideal_gains ? ["Gains for neutral", fmtGains(p.ideal_gains)] : null
+    ];
+  }
+  function renderAa(info) {
+    aa.info = info;
+    var m = info.modes || {}, cur = info.current || {}, lock = info.wb_lock, ex = cur.exposure || {}, wb = cur.white_balance || {}, fo = cur.focus || {};
+    $("aa-focus-f").style.display = info.af_capable ? "" : "none";
+    kv($("aa-kv"), [
+      ["White balance", m.white_balance + (lock ? " · lock: " + (LOCK_NAMES[lock.referenced] || lock.referenced) + (lock.timestamp ? " (" + fmtTime(new Date(lock.timestamp * 1000).toISOString()) + ")" : "") : "")],
+      ["Colour gains R / B", fmtGains(wb.colour_gains) + " (" + (wb.mode || "—") + ")"],
+      ["Exposure", m.exposure + " · " + (ex.mode === "manual" ? ex.exposure_time_us + " µs, gain " + Number(ex.analogue_gain).toFixed(2) : "auto")],
+      info.af_capable ? ["Focus", m.focus + " · " + (fo.mode === "manual" ? "lens " + Number(fo.lens_position).toFixed(2) : fo.mode)] : null,
+      info.reference_roi || info.patch_error_pct != null ? ["Patch error", info.patch_error_pct != null ? Number(info.patch_error_pct).toFixed(1) + " %" + (info.patch_valid === false ? " (" + (info.patch_reason || "not usable") + ")" : "") : "—"] : null,
+      ["Last daily run", info.last_daily ? fmtTime(info.last_daily.timestamp_utc) + (info.last_daily.ok ? "" : " (failed: " + info.last_daily.error + ")")
+        : (info.daily_parts && info.daily_parts.length ? "waits for lights-on" : "—")]
+    ]);
+    var warn = (info.warnings || []).filter(function (w) { return w !== info.raw_note; }).join(" ");
+    $("aa-st-warn").textContent = warn; $("aa-warn").textContent = warn;
+    $("aa-st-raw").textContent = info.raw_note || "";
+    aaHints(); drawRoi();
+  }
+  function loadAa() { return api("/api/auto_adjust").then(renderAa).catch(function () {}); }
+  Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
+    b.addEventListener("click", function () { var t = b.getAttribute("data-tab"); if (t === "status" || t === "settings" || t === "live") { loadAa(); } }); });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-aa]"), function (b) {
+    b.addEventListener("click", function () {
+      var act = b.getAttribute("data-aa"), same = Array.prototype.slice.call(document.querySelectorAll("[data-aa=" + act + "]")), p;
+      if (act === "lock") {
+        if (!confirm("Set colour & lock: the camera measures colour and brightness for a few seconds, then locks them.\n\nThe lights must be on as during the experiment. A grey or white card under the camera gives the most neutral result.")) { return; }
+        busy(same, true); notice("Measuring colour… a few seconds.", "ok");
+        p = api("/api/auto_adjust/set_colour_lock", "POST", { card: $("aa-card").checked }).then(function (cfg) {
+          var c = cfg && cfg.calibration;
+          if (cfg) { delete cfg.calibration; state.cfg = cfg; fillForm(cfg); }
+          if (c && c.warning) { notice(c.warning, "warn", "aalock"); }
+          else if (c && c.settled === false) { notice("Locked, but the camera was still adjusting (flickering or changing light?). Try again with steady light.", "warn", "aalock"); }
+          else { notice("", "", "aalock"); notice("Colour " + (c && c.parts && c.parts.indexOf("exposure") >= 0 ? "and brightness " : "") + "locked (" + (c && c.referenced === "card" ? "from the grey/white card" : "camera white balance") + ").", "ok"); }
+          $("aa-card").checked = false;
+        });
+      } else {
+        busy(same, true);
+        p = api("/api/auto_adjust/recalibrate", "POST", {}).then(function (r) {
+          notice(r.ran ? "Recalibrated (" + r.parts.join(", ").replace(/_/g, " ") + ")." : (r.parts && r.parts.length ? "Not recalibrated: see the event log." : "No daily mode set: adjustment loops restarted."), r.ran || !(r.parts && r.parts.length) ? "ok" : "warn");
+          return loadConfig();
+        });
+      }
+      p.catch(function (e) { notice(e.message, "err"); })
+        .then(function () { busy(same, false); loadEvents(); loadAa(); return refreshStatus(); });
+    });
+  });
+  $("aa-patch-read").addEventListener("click", function () {
+    $("aa-patch-read").disabled = true;
+    api("/api/auto_adjust/patch").then(function (r) { kv($("aa-patch-kv"), patchRows(r.patch)); })
+      .catch(function (e) { notice(e.message, "err"); }).then(function () { $("aa-patch-read").disabled = false; });
+  });
+  $("aa-roi-clear").addEventListener("click", function () {
+    if (!confirm("Clear the reference patch? Reference white balance then keeps its current gains until a new patch is set.")) { return; }
+    api("/api/auto_adjust/roi", "POST", { roi: null }).then(function (r) { renderAa(r); kv($("aa-patch-kv"), []); notice("Reference patch cleared.", "ok"); loadEvents(); })
+      .catch(function (e) { notice(e.message, "err"); });
+  });
+  /* drawing the reference patch on the live view (fractions of the image, as saved photos) */
+  function imgRect() {
+    var r = img.getBoundingClientRect(), nw = img.naturalWidth || 16, nh = img.naturalHeight || 9;
+    var sc = Math.min(r.width / nw, r.height / nh), w = nw * sc, h = nh * sc;
+    return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
+  }
+  function toFrac(e) {
+    var r = imgRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  }
+  function drawRoi() {
+    var box = $("roi-box"), roi = aa.drawing ? aa.roi : (aa.info && aa.info.reference_roi);
+    if (!roi || !state.live) { box.style.display = "none"; return; }
+    var r = imgRect(), w = $("live-wrap").getBoundingClientRect();
+    var x0 = Math.min(roi[0], roi[2]), y0 = Math.min(roi[1], roi[3]), x1 = Math.max(roi[0], roi[2]), y1 = Math.max(roi[1], roi[3]);
+    box.style.left = (r.left - w.left + x0 * r.width) + "px"; box.style.top = (r.top - w.top + y0 * r.height) + "px";
+    box.style.width = ((x1 - x0) * r.width) + "px"; box.style.height = ((y1 - y0) * r.height) + "px";
+    box.style.display = "block";
+  }
+  function endDraw() {
+    aa.drawing = false; aa.start = null; aa.roi = null;
+    $("live-wrap").classList.remove("drawing"); $("roi-bar").style.display = "none"; $("roi-save").disabled = true; drawRoi();
+  }
+  $("aa-roi-draw").addEventListener("click", function () {
+    showTab("live"); startLive();
+    $("live-wrap").classList.remove("big");
+    aa.drawing = true; aa.roi = null; $("live-wrap").classList.add("drawing"); $("roi-bar").style.display = ""; drawRoi();
+  });
+  $("live-wrap").addEventListener("pointerdown", function (e) {
+    if (!aa.drawing) { return; }
+    e.preventDefault(); aa.start = toFrac(e); aa.roi = aa.start.concat(aa.start);
+    try { $("live-wrap").setPointerCapture(e.pointerId); } catch (err) { /* old browsers */ }
+    drawRoi();
+  });
+  $("live-wrap").addEventListener("pointermove", function (e) {
+    if (!aa.drawing || !aa.start) { return; }
+    var f = toFrac(e); aa.roi = aa.start.concat(f); drawRoi();
+  });
+  $("live-wrap").addEventListener("pointerup", function () {
+    if (!aa.drawing || !aa.start) { return; }
+    aa.start = null;
+    $("roi-save").disabled = !(aa.roi && Math.abs(aa.roi[2] - aa.roi[0]) >= 0.005 && Math.abs(aa.roi[3] - aa.roi[1]) >= 0.005);
+  });
+  $("roi-cancel").addEventListener("click", endDraw);
+  $("roi-save").addEventListener("click", function () {
+    var roi = aa.roi.map(function (v) { return Math.round(v * 100000) / 100000; });
+    api("/api/auto_adjust/roi", "POST", { roi: roi }).then(function (r) {
+      endDraw(); renderAa(r); notice("Reference patch saved.", "ok"); loadEvents();
+    }).catch(function (e) { notice(e.message, "err"); });
+  });
+  window.addEventListener("resize", drawRoi);
+  img.addEventListener("load", drawRoi);
+  $("live-toggle").addEventListener("click", function () { setTimeout(drawRoi, 50); });
+
   /* ---------------------------------------------------------------- gallery */
   function loadDays() {
     $("day-card").style.display = "none"; $("days-card").style.display = ""; state.day = null;
@@ -912,11 +1089,12 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   });
 
   /* ---------------------------------------------------------------- boot */
-  refreshStatus().then(function () { if (state.status) { loadConfig(); } });
+  refreshStatus().then(function () { if (state.status) { loadConfig(); loadAa(); } });
   if (location.hash === "#settings") { showTab("settings"); }   /* "Expert mode" link from /setup */
   setInterval(function () { if (!document.hidden) { refreshStatus(); } }, 10000);
 })();
 </script>
 {% endraw %}
+<script src="/calib/status.js" defer></script>
 </body>
 </html>

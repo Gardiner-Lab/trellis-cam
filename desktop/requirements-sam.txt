@@ -12,6 +12,9 @@
 # SAM 3 (facebookresearch/sam3), pinned to the commit this was tested with
 sam3 @ git+https://github.com/facebookresearch/sam3.git@e5c4f025d249bee7882e25251e6c331f3830d101
 huggingface_hub>=0.34
+einops  # imported by sam3 (sam/rope.py) although its README lists it as optional
+pycocotools  # imported by sam3 at model-build time (train/data/coco_json_loaders.py)
+psutil       # imported by sam3.model_builder via sam3_video_predictor
 # shared with the main desktop tools (frame discovery, tracking, overlays, CSV)
 numpy
 opencv-python-headless

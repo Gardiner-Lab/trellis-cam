@@ -219,15 +219,16 @@ class SegmentPipelineTests(unittest.TestCase):
         self.assertEqual(r2["n_replayed"], 4)
         a = (segment_dir(ds) / "plants.csv").read_bytes()
         self.assertEqual(a, (segment_dir(self.free) / "plants.csv").read_bytes())
-        r3 = run(ds, log=quiet)  # nothing left: idempotent
+        r3 = run(ds, log=quiet)  # nothing left: idempotent, the backend is not even loaded
         self.assertEqual(r3["n_processed"], 0)
+        self.assertEqual(r3["status"], "up_to_date")
         self.assertEqual((segment_dir(ds) / "plants.csv").read_bytes(), a)
         # changed parameters on existing results are refused unless --force
         with self.assertRaises(SegmentError):
             run(ds, backend_opts={"exg_threshold": 0.2}, log=quiet)
         r4 = run(ds, backend_opts={"exg_threshold": 0.2}, force=True, log=quiet)
         self.assertEqual(r4["n_processed"], COUNT - len(DARK))
-        self.assertEqual(len(r4["history"]), 3)  # r1-r3; the refused run never wrote run.json
+        self.assertEqual(len(r4["history"]), 2)  # r1, r2; r3 had nothing to do, the refused run wrote nothing
 
     def test_dry_run_and_cli(self):
         ds = self.tmp / "cli"
@@ -312,6 +313,110 @@ class SegmentUnitTests(unittest.TestCase):
                 TrayLayout(3, 4, truth["corners"], cells={"Z9": {}})
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def fake_hub(behaviour: dict):
+    """A stand-in ``huggingface_hub`` package (no network): behaviour maps repo -> exception or path."""
+    import types
+    hub = types.ModuleType("huggingface_hub")
+    errors = types.ModuleType("huggingface_hub.errors")
+
+    class HfHubHTTPError(OSError):
+        def __init__(self, msg, status=None):
+            super().__init__(msg)
+            self.response = types.SimpleNamespace(status_code=status)
+
+    class RepositoryNotFoundError(HfHubHTTPError):
+        pass
+
+    class GatedRepoError(RepositoryNotFoundError):
+        pass
+    errors.HfHubHTTPError, errors.RepositoryNotFoundError, errors.GatedRepoError = \
+        HfHubHTTPError, RepositoryNotFoundError, GatedRepoError
+    calls = []
+
+    def hf_hub_download(repo, filename):
+        calls.append((repo, filename))
+        b = behaviour[repo]
+        if isinstance(b, Exception):
+            raise b
+        return f"{b}/{filename}"
+    hub.hf_hub_download = hf_hub_download
+    hub.errors = errors
+    hub.calls = calls
+    return hub, errors
+
+
+class SamWeightsTests(unittest.TestCase):
+    """The gated-weights path of the sam3 backend, with a mocked hub (no network, no torch)."""
+
+    def patched(self, behaviour):
+        from unittest import mock
+        hub, errors = fake_hub(behaviour)
+        return mock.patch.dict(sys.modules, {"huggingface_hub": hub, "huggingface_hub.errors": errors}), hub, errors
+
+    def test_fetch_ok(self):
+        from trellis_segment.backends.sam3 import fetch_checkpoint
+        ctx, hub, _e = self.patched({"facebook/sam3.1": "/cache/s31"})
+        with ctx:
+            self.assertEqual(fetch_checkpoint("sam3.1"), "/cache/s31/sam3.1_multiplex.pt")
+        self.assertEqual(hub.calls, [("facebook/sam3.1", "config.json"), ("facebook/sam3.1", "sam3.1_multiplex.pt")])
+
+    def test_gated_401_403_messages(self):
+        from trellis_segment.backends.sam3 import WeightsUnavailable, fetch_checkpoint
+        beh = {}
+        ctx, _hub, E = self.patched(beh)
+        with ctx:
+            for exc in (E.GatedRepoError("gated", 403), E.RepositoryNotFoundError("401 Client Error", 401),
+                        E.HfHubHTTPError("forbidden", 403)):
+                beh["facebook/sam3"] = exc
+                with self.assertRaises(WeightsUnavailable) as cm:
+                    fetch_checkpoint("sam3")
+                msg = str(cm.exception)
+                self.assertIn("https://huggingface.co/facebook/sam3", msg)
+                self.assertIn("hf auth login", msg)
+                self.assertIn("licence", msg)
+            beh["facebook/sam3"] = E.HfHubHTTPError("server error", 500)
+            with self.assertRaises(WeightsUnavailable) as cm:
+                fetch_checkpoint("sam3")
+            self.assertIn("download failed", str(cm.exception))
+
+    def test_auto_falls_back_to_sam3_and_reports_both(self):
+        import types
+        from trellis_segment.backends.sam3 import Sam3Backend, WeightsUnavailable
+        beh = {}
+        ctx, _hub, E = self.patched(beh)
+        with ctx:
+            beh.update({"facebook/sam3.1": E.GatedRepoError("gated", 403), "facebook/sam3": "/c/s3"})
+            got = Sam3Backend._resolve_weights(types.SimpleNamespace(checkpoint="auto"))
+            self.assertEqual(got, ("sam3", "/c/s3/sam3.pt"))
+            beh["facebook/sam3"] = E.GatedRepoError("gated", 403)
+            with self.assertRaises(WeightsUnavailable) as cm:
+                Sam3Backend._resolve_weights(types.SimpleNamespace(checkpoint="auto"))
+        msg = str(cm.exception)
+        self.assertIn("huggingface.co/facebook/sam3.1", msg)
+        self.assertIn("huggingface.co/facebook/sam3 ", msg)
+
+    def test_cli_reports_user_steps(self):
+        import contextlib
+        import io
+        from unittest import mock
+        from trellis_segment.backends.sam3 import WeightsUnavailable
+        tmp = Path(tempfile.mkdtemp(prefix="trellis_w_"))
+        try:
+            make_synthetic.generate_tray(tmp, 2, SIZE)
+            err = io.StringIO()
+            with mock.patch("trellis_segment.backends.get_backend",
+                            side_effect=WeightsUnavailable("facebook/sam3.1 is gated")), \
+                    contextlib.redirect_stderr(err):
+                rc = seg_cli.main([str(tmp), "--backend", "sam3"])
+            self.assertEqual(rc, 4)
+            self.assertIn("hf auth login", err.getvalue())
+            self.assertIn("accept the licence", err.getvalue())
+            self.assertFalse((segment_dir(tmp) / "run.json").exists())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertNotIn("torch", sys.modules)
 
 
 class SegmentDashboardTests(unittest.TestCase):

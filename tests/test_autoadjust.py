@@ -211,6 +211,29 @@ class TestWhiteBalanceController(unittest.TestCase):
             self.assertLessEqual(abs(seq[-1] - want[ch]), want[ch] * 0.02)
             self.assertEqual(len(set(seq[-15:])), 1, seq)  # settled, no hunting
 
+    def test_converges_when_response_is_steeper_than_srgb(self):
+        """Patch values proportional to the gains in sRGB space (2.4x steeper than the linear
+        model): damping + halving on reversal still converge, no endless oscillation."""
+        cast = (0.85, 1.0, 1.15)
+        ideal = [1.0 / cast[0], 1.0 / cast[2]]
+
+        def frame(g):
+            img = Image.new("RGB", (40, 40), (20, 120, 10))
+            col = tuple(int(round(v)) for v in (140 * cast[0] * g[0], 140, 140 * cast[2] * g[1]))
+            img.paste(col, (4, 4, 12, 12))
+            return img
+
+        ctl = aa.WhiteBalanceController(self.params(persist_frames=1, max_step_pct=30))
+        gains, hist = [0.8, 1.1], []
+        for _ in range(40):
+            d = ctl.update(gains, aa.patch_stats(frame(gains), ROI))
+            if d["action"] == "adjust":
+                gains = d["gains"]
+            hist.append(gains)
+        for g, w in zip(gains, ideal):
+            self.assertAlmostEqual(g, w, delta=w * 0.02)
+        self.assertEqual(len(set(map(tuple, hist[-10:]))), 1, hist[-12:])
+
     def test_step_limit_and_persistence(self):
         illum = (0.45, 1.0, 0.7)
         ctl = aa.WhiteBalanceController(self.params(max_step_pct=5.0, persist_frames=3))

@@ -84,6 +84,7 @@ def parse_tile(spec: str):
 def main(argv: Optional[List[str]] = None) -> int:
     p = build_parser()
     a = p.parse_args(argv)
+    from .backends.sam3 import WeightsUnavailable  # torch is imported lazily, not here
     from .layout import LayoutError
     from .pipeline import SegmentError, run
     try:
@@ -109,6 +110,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     except (SegmentError, LayoutError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    except WeightsUnavailable as e:
+        print(f"error: SAM weights not available: {e}\n"
+              "To get them (you do this yourself; the licence asks for your contact details):\n"
+              "  1. sign in at huggingface.co and accept the licence on https://huggingface.co/facebook/sam3.1\n"
+              "     and https://huggingface.co/facebook/sam3 (wait until access is granted)\n"
+              "  2. create a read token (Settings -> Access Tokens)\n"
+              "  3. from the repo root run:  .venv-sam\\Scripts\\hf auth login\n"
+              "Meanwhile use --backend color.", file=sys.stderr)
+        return 4
     except ImportError as e:
         print(f"error: {e}\n(the sam3 backend needs the .venv-sam environment: see trellis_segment/README.md)",
               file=sys.stderr)

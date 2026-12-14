@@ -95,6 +95,24 @@ def select_frames(data_dir: Path, start=None, end=None, hours=None, every=1, tri
     return kept
 
 
+def _check_requested(prev_run, backend, backend_name, backend_opts, out) -> None:
+    """Cheap settings check without building the backend: refuse if the requested backend or any
+    explicitly requested option differs from the stored results."""
+    old = ((prev_run or {}).get("config") or {}).get("backend") or {}
+    if not old:
+        return
+    want = backend.describe() if backend is not None else dict(backend_opts or {}, backend=backend_name)
+    want = {("score_threshold" if k == "score" else k): v for k, v in want.items()}
+    diff = [k for k, v in want.items() if k in old and json.dumps(_norm(v)) != json.dumps(_norm(old[k]))]
+    if diff:
+        raise SegmentError(f"existing results in {out} were made with different backend settings "
+                           f"({', '.join(diff)}); re-run with --force to start over (or keep the old settings)")
+
+
+def _norm(v):
+    return list(v) if isinstance(v, tuple) else v
+
+
 def run(data_dir, backend=None, backend_name: str = "color", backend_opts: Optional[dict] = None,
         start=None, end=None, hours=None, every: int = 1, triggers=None, limit: Optional[int] = None,
         layout_path=None, overlays: int = 0, overlay_width: int = 1600, force: bool = False,
@@ -131,6 +149,12 @@ def run(data_dir, backend=None, backend_name: str = "color", backend_opts: Optio
     if dry_run:
         return {"selected": len(frames), "to_do": len(to_do), "out": str(out), "dry_run": True,
                 "layout": str(lp) if lp else None}
+    if not to_do and (out / "plants.csv").is_file() and not force:
+        _check_requested(_read_json(out / "run.json"), backend, backend_name, backend_opts, out)
+        # nothing new: don't load the model (minutes for SAM); results and run.json stay as they are
+        log("nothing to segment: all selected frames are already done (use --force to redo)")
+        return {"status": "up_to_date", "selected": len(frames), "n_processed": 0, "n_replayed": len(frames),
+                "n_dark": 0, "out": str(out)}
 
     # -- backend & config check ----------------------------------------------------------------
     if backend is None:

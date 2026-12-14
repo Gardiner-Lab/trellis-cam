@@ -23,6 +23,9 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
     app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
     app.config["LIBRARY"] = lib
     app.config["JOBS"] = jobs
+    # Measurement calibration (trellis_calib): /calib/ page + /api/ds/<id>/calibration*.
+    from trellis_calib.dashboard import register as _register_calibration
+    _register_calibration(app)
     app.config["JSON_SORT_KEYS"] = False
     hosts = set(LOCAL_HOSTS) | set(allowed_hosts or ())
 

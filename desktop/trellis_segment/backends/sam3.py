@@ -39,23 +39,160 @@ class WeightsUnavailable(RuntimeError):
     pass
 
 
+GATED_HELP = ("accept the licence on https://huggingface.co/{repo} (signed in, wait until access is granted), "
+              "then log in from the repo root with: .venv-sam\\Scripts\\hf auth login")
+
+
 def fetch_checkpoint(version: str) -> str:
-    """Download (or find in the HF cache) a checkpoint. Raises WeightsUnavailable with the reason
-    (gated repo not accepted / not logged in) without ever touching token files ourselves."""
+    """Download (or find in the HF cache) a checkpoint; returns its local path.
+
+    Raises WeightsUnavailable with the reason and the user's next step (accept the gated licence,
+    log in) on gated/401/403/not-found errors. Never reads or sends tokens itself: huggingface_hub
+    uses whatever login the user has made."""
+    import importlib
     from huggingface_hub import hf_hub_download
-    from huggingface_hub.utils import GatedRepoError, HfHubHTTPError, RepositoryNotFoundError
+    try:
+        errors = importlib.import_module("huggingface_hub.errors")
+    except ImportError:  # older huggingface_hub
+        errors = importlib.import_module("huggingface_hub.utils")
+    gated = getattr(errors, "GatedRepoError", ())
+    notfound = getattr(errors, "RepositoryNotFoundError", ())
+    httperr = getattr(errors, "HfHubHTTPError", ())
     repo, fname = HF_SOURCES[version]
     try:
         hf_hub_download(repo, "config.json")
         return hf_hub_download(repo, fname)
-    except GatedRepoError as e:
-        raise WeightsUnavailable(f"{repo} is gated: accept the licence on https://huggingface.co/{repo} "
-                                 f"and log in with 'hf auth login' ({type(e).__name__})")
-    except RepositoryNotFoundError as e:
-        raise WeightsUnavailable(f"{repo}: not found or no access (log in with 'hf auth login') "
-                                 f"({type(e).__name__})")
-    except HfHubHTTPError as e:
-        raise WeightsUnavailable(f"{repo}: download failed: {e}")
+    except gated as e:  # subclass of RepositoryNotFoundError: check first
+        raise WeightsUnavailable(f"{repo} is gated and this account has no access: "
+                                 + GATED_HELP.format(repo=repo) + f" ({type(e).__name__})") from e
+    except notfound as e:
+        raise WeightsUnavailable(f"{repo}: 401/not found (not logged in, or no access): "
+                                 + GATED_HELP.format(repo=repo) + f" ({type(e).__name__})") from e
+    except httperr as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if status in (401, 403):
+            raise WeightsUnavailable(f"{repo}: HTTP {status}: " + GATED_HELP.format(repo=repo)) from e
+        raise WeightsUnavailable(f"{repo}: download failed: {e}") from e
+    except OSError as e:  # offline and not cached
+        raise WeightsUnavailable(f"{repo}: download failed (offline and not in the HF cache?): {e}") from e
+
+
+def import_sam3():
+    """Import the sam3 image-model API on platforms without Triton (Windows).
+
+    sam3 imports ``triton`` at module level in exactly one module on the image-model import path,
+    ``sam3.model.edt`` (a GPU distance transform used only by the video tracker). Triton has no
+    official Windows build, so when it is missing that one sam3 module is pre-registered with a
+    replacement whose ``edt_triton`` raises if ever called. ``triton`` itself is never faked (torch
+    caches whether triton exists). sam3's mask NMS would also fall back to a Triton kernel on CUDA
+    without the optional ``torch_generic_nms`` extension, so it is routed to sam3's own CPU code.
+    Returns (build_sam3_image_model, Sam3Processor, notes)."""
+    import importlib
+    import importlib.util
+    import types
+    notes = []
+    have_triton = importlib.util.find_spec("triton") is not None
+    if not have_triton and "sam3.model.edt" not in sys.modules:
+        edt = types.ModuleType("sam3.model.edt")
+
+        def edt_triton(data):
+            raise RuntimeError("sam3.model.edt needs Triton (video tracker only); not available here")
+        edt.edt_triton = edt_triton
+        sys.modules["sam3.model.edt"] = edt
+        notes.append("triton not installed: sam3.model.edt (video tracker only) replaced by a stub")
+    mb = importlib.import_module("sam3.model_builder")
+    proc = importlib.import_module("sam3.model.sam3_image_processor")
+    # sam3's fused MLP (perflib.fused.addmm_act, used by the ViT backbone) always casts to bfloat16.
+    # Turing GPUs (GTX 16xx/RTX 20xx) have no bf16 hardware and the CPU path then mixes dtypes,
+    # so use the plain equivalent act(linear(x)) in the layer's own dtype.
+    import torch
+    import torch.nn.functional as F
+
+    def addmm_act(activation, linear, mat1):
+        w = linear.weight
+        y = F.linear(mat1.to(w.dtype), w, None if linear.bias is None else linear.bias.to(w.dtype))
+        if activation in (F.relu, torch.nn.ReLU):
+            return F.relu(y)
+        if activation in (F.gelu, torch.nn.GELU):
+            return F.gelu(y)
+        raise ValueError(f"Unexpected activation {activation}")
+    for name in ("sam3.perflib.fused", "sam3.model.vitdet"):
+        mod = sys.modules.get(name)
+        if mod is not None and hasattr(mod, "addmm_act"):
+            mod.addmm_act = addmm_act
+    notes.append("sam3 fused bf16 MLP replaced by act(linear(x)) in the model dtype (no bf16 on Turing/CPU)")
+    if not have_triton:
+        nms = importlib.import_module("sam3.perflib.nms")
+        if not getattr(nms, "GENERIC_NMS_AVAILABLE", True):
+            _cpu = nms.generic_nms_cpu
+
+            def generic_nms(ious, scores, iou_threshold=0.5, **_kw):
+                return _cpu(ious, scores, iou_threshold).to(scores.device)
+            nms.generic_nms = generic_nms
+            notes.append("sam3 mask NMS runs on the CPU (no Triton / torch_generic_nms)")
+    return mb.build_sam3_image_model, proc.Sam3Processor, notes
+
+
+def _fp32_forward(fwd):
+    import torch
+
+    def run(x, *a, **k):
+        with torch.autocast("cuda", enabled=False):
+            return fwd(x.float(), *a, **k)
+    return run
+
+
+def to_fp16(model):
+    """Store the model in fp16 for small GPUs, except: convolutions (fp32, see below) and the parts
+    sam3 runs with autocast disabled (the DETR-style decoder FFNs, written for bf16 GPUs). Any
+    remaining Linear input whose dtype does not match the layer is cast (a no-op when they match)."""
+    import torch
+    model = model.half()
+    # GTX 16xx (TU116/TU117) cuDNN fp16 convolutions can return NaN/Inf (found here in the FPN neck,
+    # the same issue that forces --no-half for Stable Diffusion on these cards): run all convs in fp32.
+    for m in model.modules():
+        if isinstance(m, (torch.nn.Conv1d, torch.nn.Conv2d, torch.nn.ConvTranspose2d)):
+            m.float()
+            m.forward = _fp32_forward(m.forward)
+    for m in model.modules():
+        if hasattr(m, "forward_ffn"):
+            for name in ("linear1", "linear2"):
+                lin = getattr(m, name, None)
+                if lin is not None:
+                    lin.float()
+
+    def _cast(mod, args):
+        if args and torch.is_tensor(args[0]) and args[0].is_floating_point() and args[0].dtype != mod.weight.dtype:
+            return (args[0].to(mod.weight.dtype),) + tuple(args[1:])
+        return None
+    for m in model.modules():
+        if isinstance(m, torch.nn.Linear) and m.weight is not None:
+            m.register_forward_pre_hook(_cast)
+    return model
+
+
+def move_caches(model, device):
+    """sam3 precomputes some tensors on "cuda" at construction and keeps them as plain attributes
+    (position-encoding ``cache`` dicts, decoder ``coord_cache`` / ``compilable_cord_cache``), which
+    ``model.to()`` does not move. Relocate them so CPU inference (or the CPU fallback) works."""
+    import torch
+
+    def mv(v):
+        if torch.is_tensor(v):
+            return v.to(device)
+        if isinstance(v, tuple):
+            return tuple(mv(x) for x in v)
+        if isinstance(v, list):
+            return [mv(x) for x in v]
+        if isinstance(v, dict):
+            return {k: mv(x) for k, x in v.items()}
+        return v
+    for m in model.modules():
+        for name in ("cache", "coord_cache", "compilable_cord_cache"):
+            v = m.__dict__.get(name)
+            if v is not None:
+                m.__dict__[name] = mv(v)
+    return model
 
 
 def mask_nms(dets: List[Detection], iou_thr: float = 0.5, contain_thr: float = 0.85) -> List[Detection]:
@@ -102,7 +239,7 @@ class Sam3Backend(Backend):
 
     def __init__(self, prompts: Sequence[str] = ("seedling", "plant"), score_threshold: float = 0.4,
                  checkpoint: str = "auto", device: str = "auto", tile=None, tile_overlap: float = 0.15,
-                 fp16: bool = True, work_max_side: int = 1344, min_area_px: Optional[int] = None,
+                 fp16: bool = True, work_max_side: int = 1008, min_area_px: Optional[int] = None,
                  nms_iou: float = 0.5, resolution: int = 1008):
         import torch  # noqa: F401  (fail early with ImportError outside .venv-sam)
         self.torch = torch
@@ -121,6 +258,7 @@ class Sam3Backend(Backend):
         self.version = None
         self.weights_path = None
         self.load_notes: List[str] = []
+        self._non_finite = 0
         self._load()
 
     # -- model ------------------------------------------------------------------------------
@@ -141,8 +279,7 @@ class Sam3Backend(Backend):
         raise WeightsUnavailable("; ".join(errors))
 
     def _build(self, version: str, path: str, device: str):
-        from sam3.model_builder import build_sam3_image_model
-        torch = self.torch
+        build_sam3_image_model = self._api[0]
         model = None
         if version == "sam3.1":
             # the 3.1 checkpoint is a multiplex *video* model; its detector may load into the image
@@ -157,8 +294,8 @@ class Sam3Backend(Backend):
             model = build_sam3_image_model(device="cpu", checkpoint_path=path, load_from_HF=False)
         model.eval()
         if device == "cuda" and self.fp16:
-            model = model.half()
-        model = model.to(device)
+            model = to_fp16(model)
+        model = move_caches(model.to(device), device)
         return version, path, model
 
     def _load(self) -> None:
@@ -169,7 +306,9 @@ class Sam3Backend(Backend):
         if dev == "cuda" and not torch.cuda.is_available():
             warnings.warn("CUDA not available; using the CPU")
             dev = "cpu"
-        self.version, self.weights_path = self._resolve_weights()
+        self.version, self.weights_path = self._resolve_weights()  # fail fast (gated) before the slow import
+        self._api = import_sam3()
+        self.load_notes.extend(self._api[2])
         try:
             self.version, self.weights_path, self.model = self._build(self.version, self.weights_path, dev)
         except torch.cuda.OutOfMemoryError:
@@ -178,16 +317,30 @@ class Sam3Backend(Backend):
             dev = "cpu"
             self.version, self.weights_path, self.model = self._build(self.version, self.weights_path, dev)
         self.device = dev
+        if dev == "cuda":
+            self._cap_vram()
         self._make_processor()
 
+    def _cap_vram(self) -> None:
+        """Keep PyTorch inside physical VRAM (minus ~350 MB for the desktop). On Windows the NVIDIA
+        driver otherwise silently spills into shared system memory ("sysmem fallback"), which is
+        10x slower than an OOM + retry at a smaller working size."""
+        try:
+            total = self.torch.cuda.get_device_properties(0).total_memory
+            frac = max(0.5, min(0.95, (total - 350 * 2 ** 20) / float(total)))
+            self.torch.cuda.set_per_process_memory_fraction(frac, 0)
+            self.vram_cap_mb = round(total * frac / 2 ** 20)
+        except Exception as e:  # noqa: BLE001
+            self.load_notes.append(f"could not cap VRAM: {e}")
+
     def _make_processor(self) -> None:
-        from sam3.model.sam3_image_processor import Sam3Processor
+        Sam3Processor = self._api[1]
         self.processor = Sam3Processor(self.model, resolution=self.resolution, device=self.device,
                                        confidence_threshold=self.score_threshold)
 
     def _to_cpu(self) -> None:
         print("WARNING: falling back to the CPU (fp32) for the rest of this run - this is slow", file=sys.stderr)
-        self.model = self.model.float().to("cpu")
+        self.model = move_caches(self.model.float().to("cpu"), "cpu")
         self.device = "cpu"
         self._free()
         self._make_processor()
@@ -203,6 +356,7 @@ class Sam3Backend(Backend):
                 "score_threshold": self.score_threshold, "tile": self.tile if not isinstance(self.tile, tuple) else list(self.tile),
                 "tile_overlap": self.tile_overlap, "fp16": self.fp16, "work_max_side": self.work_max_side,
                 "resolution": self.resolution, "nms_iou": self.nms_iou, "device": self.device,
+                "vram_cap_mb": getattr(self, "vram_cap_mb", None),
                 "torch": self.torch.__version__, "load_notes": self.load_notes}
 
     # -- inference --------------------------------------------------------------------------
@@ -227,6 +381,9 @@ class Sam3Backend(Backend):
                     self.processor.reset_all_prompts(state)
                     continue
                 probs = probs[:, 0].to(torch.float16).cpu().numpy()
+                if not np.isfinite(probs).all():  # fp16 trouble: report instead of silently losing masks
+                    self._non_finite += 1
+                    probs = np.nan_to_num(probs, nan=0.0, posinf=1.0, neginf=0.0)
                 scores = res["scores"].float().cpu().numpy()
                 boxes = res["boxes"].float().cpu().numpy()
                 for k in range(len(scores)):
@@ -284,6 +441,7 @@ class Sam3Backend(Backend):
         torch = self.torch
         t0 = time.perf_counter()
         info = {"retries": 0}
+        self._non_finite = 0
         if self.device == "cuda":
             torch.cuda.reset_peak_memory_stats()
         work = self.work_max_side
@@ -296,6 +454,7 @@ class Sam3Backend(Backend):
                 info["retries"] += 1
                 if self.device == "cuda" and work > 800:
                     work = int(work * 0.75)
+                    self.work_max_side = work  # keep it for the next frames (no repeated OOM)
                     print(f"WARNING: CUDA out of memory; retrying at working size {work}px", file=sys.stderr)
                     continue
                 if self.device == "cuda":
@@ -304,6 +463,10 @@ class Sam3Backend(Backend):
                     work = self.work_max_side
                     continue
                 raise
+        if self._non_finite:
+            info["non_finite_outputs"] = self._non_finite
+            print("WARNING: SAM returned non-finite (NaN/Inf) masks on this frame; try --fp32 or --device cpu",
+                  file=sys.stderr)
         info.update(device=self.device, elapsed_s=round(time.perf_counter() - t0, 3), work_max_side=work,
                     n_detections=len(dets), model=self.version)
         if self.device == "cuda":

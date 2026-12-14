@@ -2,7 +2,7 @@
 
 A linear finite-element check of the case's GoPro fingers and the wall or floor they grow from.
 It runs on any of the case scads (or a modified copy), with `-D` overrides.
-Results go to `results/` (one JSON plus heat-map PNGs per run, and `summary.md`). Design advice is in `RECOMMENDATIONS.md`.
+Results go to `results/` (one JSON plus heat-map PNGs per run, and `summary.md`). Design advice and the iteration history are in `RECOMMENDATIONS.md`.
 
 > This is a screening tool. It does not replace the physical hang, twist and clamp tests in `PRINTING.md`.
 
@@ -42,8 +42,25 @@ The unit tests are in `tests/test_fea.py`.
 | `--margin MM` | how much floor or wall around the fingers is kept (default 12). Raise it when ribs or blocks reach further out. |
 | `--depth MM` | bottom mount: how far up the front wall the region goes (default 12) |
 | `--h-root / --h-hole / --h-max` | element size at the finger roots, at the hole, and far away (mm; default 0.4 / 0.6 / 2.2) |
-| `--converge` | rerun at h_root x 1, 0.7, 0.5, 0.35 and write `<tag>_convergence.json` |
+| `--converge` / `--levels F,F,..` | rerun at h_root x each level (default 1,0.7,0.5,0.35) and write `<tag>_convergence.json` |
+| `--mesher auto\|reparam\|fixed` | gmsh strategy (see Pipeline step 3). `fixed` skips straight to the keep-the-STL-surface mesher, for geometry whose STL is full of slivers (the filleted back mount) |
+| `--part NAME` | write `<tag>__NAME.json` only, so that load-case groups can run in parallel processes (the mesh is cached, so only the first process meshes) |
+| `--merge TAG` | merge `<out>/TAG__*.json` into `<out>/TAG.json` (added to an existing `TAG.json`, so delete that first to start fresh), delete the part files and refresh `summary.md` |
+| `--rerender JSON` | rebuild the PNGs of a result from the fields saved in the work directory (no re-solve) |
+| `--summarize DIR` | rebuild `summary.md` from every result JSON under DIR |
 | `--no-png` | skip the images |
+
+Parallel example (4 processes, about 4x faster on a multi-core machine):
+
+```
+for p in "a LC1,LC2" "b LC3" "c LC4" "d LC5,LC6"; do set -- $p
+  .venv/Scripts/python hardware/case/fea/run_fea.py --variant main --tag my_run --part $1 --cases $2 &
+done; wait
+.venv/Scripts/python hardware/case/fea/run_fea.py --merge my_run
+```
+Start the first one alone and launch the others once it prints `mesh:`, or they all mesh at once.
+
+Result JSONs store the scad path relative to the repo root. A scad outside the repo (a scratch copy) is stored as `<outside repo>/<last folders>`, never as a local absolute path.
 
 ## Pipeline
 
@@ -55,7 +72,10 @@ The unit tests are in `tests/test_fea.py`.
    * **Bottom mount (body):** the fingers, plus the floor `--margin` mm behind and beside them, plus the front wall up to `--depth` mm. The clamped (fixed) faces are the floor's back cut (x = const), the two side cuts (y = const) and the wall's top cut (z = const). The front face and the underside are free.
    * **Back mount (lid):** the fingers, plus any pad, plus the back wall `--margin` mm around them, and everything up to 0.5 mm inside the wall. The clamped faces are the side cuts (y = const) and the top/bottom cuts (z = const). The inside slice is free, so standoff stubs are not anchored.
    * In both cases the bolt centre is re-fitted to the meshed hole wall (least-squares circle). This matters because the current scad's fingers stand 0.3 mm proud of `mount_p`.
-3. **Mesh** (gmsh). The STL is classified into smooth patches (35 degree feature angle), the surfaces are reparametrised and remeshed, and the volume is filled with tetrahedra (HXT). The element size is ~0.4 mm in a box around the finger roots (fillets, pad, floor or wall under the root) and ~0.6 mm on the hole wall. It grows by 0.45 mm per mm of distance, up to 2.2 mm.
+3. **Mesh** (gmsh, every attempt in a child process because gmsh can abort() the whole interpreter). The element size is ~0.4 mm in a thin slab at the finger roots (from 2.5 mm below to 1 mm above the root plane, over the root box), ~0.7 mm in the rest of the root box (fillets, pad, floor or wall under the root) and ~0.6 mm on the hole wall. It grows by 0.45 mm per mm of distance, up to 2.2 mm. Strategies, tried in order until one works:
+   1. *reparam*: the STL is classified into smooth patches (35 degree feature angle), reparametrised and remeshed, then filled (Delaunay, then HXT). Best quality, but it fails on STLs with sliver triangles, and it can hang (each attempt is killed after 5 minutes).
+   2. *fixed*: the STL triangles are kept and split conformingly (red-green refinement) down to the size field, then the volume is filled (Delaunay, then HXT). It always works on a closed STL. The tet volume can come out up to ~0.7 % below the STL volume (sliver triangles are left out); the log prints both volumes.
+   The mesh is cached in the work directory (`mesh_<hash>.npz`, keyed by the STL, size settings and root box), so rerunning other load cases on the same geometry skips meshing.
 4. **FEA** (`fea_solve.py`, scikit-fem). Linear elasticity on **quadratic (P2, 10-node) tetrahedra**. The stiffness is assembled with a vectorised kernel and solved by conjugate gradients with a small smoothed-aggregation AMG preconditioner (`fea_amg.py`). scipy's SuperLU took more than 10 minutes on a 40k-DOF P2 system, and pyamg is not installed.
 5. **Stress.** The stress tensor is evaluated at every element vertex and averaged at the nodes. For each load case the tool reports:
    * von Mises stress;
@@ -101,7 +121,9 @@ F = −m·g·9.81 and M = −(r_CoM − r_bolt) × F_body, plus any pure torque.
 
 * **PETG is modelled as isotropic and linear-elastic** (E = 2.0 GPa, ν = 0.38). Anisotropy is only accounted for in the strength check: the interlayer allowable is 15 MPa (conservative), the in-layer allowable 45 MPa. Interlayer shear is reported but not used in the safety factor.
 * **Creep** (LC1): the sustained stress must stay ≤ 20 % of the governing strength (SF ≥ 5) for a 20–30 °C humid grow room. PETG creep rupture at ~25 % of the short-term strength over months is plausible. Treat 20–25 % as a band, not a hard line.
-* **The bolt contact is a prescribed traction**, not a contact solution: no friction slip, no washer, and the arm's prongs are rigid. Peak stresses at the edges of the loaded patches are artefacts. Nodes within 0.5 mm of any loaded or prescribed surface, and within 2 mm of the clamped cut faces, are excluded from the hot-spot search. Bearing stress on the hole wall is reported separately (`bearing_min_principal`).
+* **The bolt contact is a prescribed traction**, not a contact solution: no friction slip, no washer, and the arm's prongs are rigid. Peak stresses at the edges of the loaded patches are artefacts. Nodes within 0.75 mm of any loaded or prescribed surface, and within 2 mm of the clamped cut faces, are excluded from the hot-spot search. Bearing stress on the hole wall is reported separately (`bearing_min_principal`).
+* **The clamp case (LC5) imposes the gap closure as a rigid, flat displacement** of the contact disc (r = 0.8 x prong_r) on the inner faces. The edge of that disc on the finger neck produces an interlayer stress peak that depends on this idealisation; a real arm prong is plastic and the contact spreads. `RECOMMENDATIONS.md` reports the root and the contact edge separately. Because the load is a displacement, a stiffer finger sees *more* stress: bigger fillets do not always help here.
+* **In-plane bolt loads go into the hole wall as bearing, with no friction credit.** A tight thumb screw (about 1000 N preload) can carry far more by face friction, so the finger-tip lug stresses under side knocks are an upper bound for a loose screw.
 * **Cut-face clamping.** The rest of the case is replaced by fixed cut faces 12 mm away. Real cases are somewhat softer there. This mainly affects stresses near the cut, not at the finger roots.
 * **Sharp re-entrant corners are singular.** The peak grows without bound as the mesh is refined, so a sharp-corner peak is not a real stress. `SF_avg04` gives the stress averaged over a 0.4 mm sphere (about one extrusion width) around the hot spot, a critical-distance style value. Use it to judge sharp designs. For filleted designs the plain peak converges and governs (see the `--converge` output).
 * **The 1.10 mass factor and the 5 g / 3 g / 0.5 N·m knock levels are engineering guesses.** Everything is linear, so an SF scales inversely with the load: twice the knock gives half the SF.

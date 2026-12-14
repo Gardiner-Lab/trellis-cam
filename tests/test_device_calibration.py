@@ -26,6 +26,7 @@ import yaml  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from trellis_cam import web  # noqa: E402
+from trellis_cam.autoadjust import CSV_FIELDS as AA_CSV_FIELDS  # noqa: E402
 from trellis_cam.camera import MockCamera, normalize_parts, wait_settled  # noqa: E402
 from trellis_cam.capture import (  # noqa: E402
     CSV_FIELDS,
@@ -101,7 +102,8 @@ class TestExposureStats(Base):
         self.assertEqual(rows[0][12], "clipped_high_pct")  # appended after the original 12 columns
         self.assertEqual(rows[0][:12], CSV_FIELDS[:12])  # existing column order unchanged
         self.assertEqual(float(rows[1][12]), md["ClippedHighPct"])
-        self.assertEqual(rows[0][13:], ["storage", "volume_label", "volume_uuid", "migrated_utc"])
+        self.assertEqual(rows[0][13:17], ["storage", "volume_label", "volume_uuid", "migrated_utc"])
+        self.assertEqual(rows[0][17:], AA_CSV_FIELDS)  # auto-adjust columns appended after them
         self.assertEqual(rows[1][13], "sd")
 
     def test_hot_spot_is_detected(self):

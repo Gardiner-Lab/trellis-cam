@@ -2,7 +2,7 @@
  "tag": "main_r0_baseline",
  "variant": "main",
  "note": "current design: bottom fingers, sharp roots",
- "scad": "C:\\Users\\jason\\Documents\\trellis plant cam\\hardware\\case\\trellis_case.scad",
+ "scad": "hardware/case/trellis_case.scad",
  "defines": {
   "cable": "fold",
   "cable_len": 200,
@@ -69,6 +69,7 @@
   "print": "body prints FRONT FACE DOWN: layer planes are x = const (case), layer normal = case X"
  },
  "mass": {
+  "model": "main",
   "items": [
    {
     "name": "body (fold200",

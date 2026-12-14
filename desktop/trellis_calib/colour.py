@@ -94,11 +94,14 @@ def _best_group(cands: List[dict]) -> List[dict]:
         changed = True
         while changed:
             changed = False
-            for g in list(rest):
+            keep = []
+            for g in rest:
                 if any(np.linalg.norm(g["c"] - c["c"]) < 1.9 * side for c in cl):
                     cl.append(g)
-                    rest.remove(g)
                     changed = True
+                else:
+                    keep.append(g)
+            rest = keep
         if len(cl) > len(best):
             best = cl
     return best
@@ -257,9 +260,21 @@ def fit_matrix(cam_lin: np.ndarray, ref_lin: np.ndarray, model: str, weights=Non
 
 def correct_linear(lin: np.ndarray, M: np.ndarray, model: str) -> np.ndarray:
     """Apply a fitted correction to linear RGB (..., 3) (R, G, B order)."""
-    shp = lin.shape
-    out = _features(lin.reshape(-1, 3), model) @ M
-    return out.reshape(shp)
+    # Elementwise sums rather than ``X @ M``: renderers call this from thread pools, and the
+    # concurrent BLAS matmul crashed (access violation) with numpy 2.0 / OpenBLAS on Windows.
+    lin = np.clip(np.asarray(lin, np.float32), 0, None)
+    M = np.asarray(M, np.float32)
+    feats = [lin[..., 0], lin[..., 1], lin[..., 2]]
+    if model != "ccm3x3":
+        r, g, b = feats
+        feats += [np.sqrt(r * g), np.sqrt(g * b), np.sqrt(r * b)]
+    out = np.empty(lin.shape, np.float32)
+    for c in range(3):
+        acc = feats[0] * M[0, c]
+        for k in range(1, len(feats)):
+            acc += feats[k] * M[k, c]
+        out[..., c] = acc
+    return out
 
 
 def _de(rgb_u8: np.ndarray, ref_u8: np.ndarray) -> np.ndarray:
