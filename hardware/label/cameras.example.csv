@@ -1,0 +1,3 @@
+camera_id,hotspot_ssid,location,experiment,owner,install_date,ble,ble_name,case,face
+trellis-cam-01,Trellis-trellis-cam-01,Growth chamber 2 shelf A,Seedling tray 2026-12,Plant Lab,2026-12-14,yes,trellis-cam-01,pi5,back
+trellis-cam-02,Trellis-trellis-cam-02,Greenhouse bay 3,Drought trial B,Plant Lab,2026-12-14,yes,trellis-cam-02,pi5-wide,top

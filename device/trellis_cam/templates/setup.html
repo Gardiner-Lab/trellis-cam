@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d3b2a">
+<meta name="format-detection" content="telephone=no">
+<title>Trellis Cam setup</title>
+{% raw %}
+<style>
+/* Same look as index.html (colours, cards, buttons); wizard-specific rules below. */
+:root{--bg:#f4f6f3;--card:#fff;--ink:#1b241e;--muted:#5d6b62;--line:#dfe5e0;--accent:#2f6b45;--accent-ink:#fff;--warn:#7a4f00;--warn-bg:#fff4d6;--err:#a12020;--err-bg:#fde5e5;--ok:#1f6b3a;--ok-bg:#e3f3e8}
+@media (prefers-color-scheme:dark){:root{--bg:#101512;--card:#18201b;--ink:#e6ece8;--muted:#9aa89f;--line:#2b362f;--accent:#4f9a6a;--accent-ink:#06110a;--warn:#ffd27a;--warn-bg:#3a2e10;--err:#ff9a9a;--err-bg:#3a1515;--ok:#8fe0a8;--ok-bg:#16301f}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);padding:env(safe-area-inset-top) 0 0}
+header .bar{display:flex;align-items:center;gap:.5rem;padding:.55rem .8rem}
+header h1{font-size:1.05rem;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header a{color:var(--accent-ink);font-size:.9rem;min-height:44px;display:inline-flex;align-items:center;padding:0 .3rem}
+.prog{height:6px;background:rgba(255,255,255,.25)}
+#prog-bar{height:100%;width:0;background:#bfe8c9;transition:width .25s}
+#prog-text{padding:.2rem .8rem .4rem;font-size:.8rem;opacity:.9}
+main{max-width:640px;margin:0 auto;padding:.7rem .7rem 7rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.9rem;margin-bottom:.8rem}
+.card h2{font-size:1.2rem;margin:0 0 .4rem}
+.card h3{font-size:1rem;margin:1rem 0 .4rem}
+.lead{margin:.2rem 0 .8rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;min-height:48px;padding:.5rem 1rem;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;text-decoration:none;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.big{width:100%;margin:.3rem 0}
+.btn:disabled{opacity:.5}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #f0b400;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.grow{flex:1}
+.notice{border-radius:10px;padding:.65rem .8rem;margin:.6rem 0;font-size:.95rem}
+.notice.warn{background:var(--warn-bg);color:var(--warn)}.notice.err{background:var(--err-bg);color:var(--err)}.notice.ok{background:var(--ok-bg);color:var(--ok)}
+.notice.big{font-size:1.05rem;font-weight:600;border:2px solid currentColor}
+.check{border-radius:10px;padding:.7rem .8rem;margin-bottom:.8rem;font-weight:600;display:none}
+.check.ok{display:block;background:var(--ok-bg);color:var(--ok)}
+.check.warn{display:block;background:var(--warn-bg);color:var(--warn)}
+.check.info{display:block;background:var(--card);border:1px solid var(--line);color:var(--muted);font-weight:400}
+.help{font-size:.9rem;color:var(--muted)}
+details.help{margin:.6rem 0}
+details.help summary{cursor:pointer;min-height:40px;display:flex;align-items:center;color:var(--ink)}
+.f{display:flex;flex-direction:column;gap:.25rem;margin-bottom:.8rem}
+.f label,.lbl{font-size:.92rem;font-weight:600}
+input[type=number],input[type=text],input[type=time],input[type=datetime-local],select,textarea{font:inherit;font-size:16px;padding:.55rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:48px;width:100%}
+textarea{min-height:5rem;resize:vertical}
+input[aria-invalid=true]{border-color:var(--err);border-width:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.chk,.radio{display:flex;align-items:flex-start;gap:.6rem;min-height:48px;padding:.45rem .2rem;cursor:pointer}
+.chk input,.radio input{width:24px;height:24px;flex:none;margin:.1rem 0 0}
+.radio{border:1px solid var(--line);border-radius:10px;padding:.55rem .7rem;margin-bottom:.45rem}
+.radio.on{border-color:var(--accent);border-width:2px}
+.radio .t{font-weight:600}.radio .d{font-size:.86rem;color:var(--muted)}
+.radio.disabled{opacity:.55}
+dl.kv{display:grid;grid-template-columns:auto 1fr;gap:.3rem .8rem;margin:0;font-size:.95rem}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0;word-break:break-word}
+.small{font-size:.85rem}.muted{color:var(--muted)}
+.frame{position:relative;width:100%;background:#000;border-radius:10px;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+.frame svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.frame .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ccc;text-align:center;padding:1rem;font-size:.95rem}
+.hdl{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;touch-action:none;cursor:grab;display:flex;align-items:center;justify-content:center}
+.hdl::after{content:"";width:20px;height:20px;border-radius:50%;background:#ffd23f;border:2px solid #000;box-shadow:0 0 0 2px #fff}
+.hdl:focus-visible::after{background:#fff}
+.meter{position:relative;height:28px;border-radius:8px;background:var(--bg);border:1px solid var(--line);overflow:hidden;margin:.4rem 0}
+.meter .fill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);transition:width .3s}
+.meter .peak{position:absolute;top:0;bottom:0;width:3px;background:var(--err)}
+.big-num{font-size:1.6rem;font-weight:700}
+.hist{width:100%;height:64px;display:block;background:var(--bg);border:1px solid var(--line);border-radius:6px;margin:.3rem 0}
+.hist rect{fill:var(--accent)}.hist rect.clip{fill:var(--err)}
+ul.cl{list-style:none;margin:.4rem 0;padding:0}
+ul.cl li{padding:.45rem 0;border-bottom:1px solid var(--line);display:flex;gap:.5rem}
+ul.cl li:last-child{border-bottom:0}
+ul.cl .i{flex:none;width:1.4rem;font-weight:700}
+ul.cl .ok{color:var(--ok)}ul.cl .warn{color:var(--warn)}
+.thumb{width:100%;border-radius:8px;display:block;background:#0002;margin:.4rem 0}
+.navbar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);padding:.55rem .7rem calc(.55rem + env(safe-area-inset-bottom))}
+.navbar .in{max-width:640px;margin:0 auto;display:flex;gap:.5rem}
+.navbar .btn{min-height:52px}
+.pill{display:inline-block;border-radius:99px;padding:.1rem .55rem;font-size:.8rem;border:1px solid var(--line);margin:.1rem .2rem .1rem 0}
+code{font-size:.88em;background:var(--bg);padding:.05rem .3rem;border-radius:4px;word-break:break-all}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+{% endraw %}
+</head>
+<body>
+<header>
+  <div class="bar"><h1 id="title">Trellis Cam setup</h1><a id="expert" href="/?nosetup=1#settings">Expert mode</a></div>
+  <div class="prog" role="progressbar" aria-valuemin="1" aria-valuemax="10" aria-valuenow="1" id="prog"><div id="prog-bar"></div></div>
+  <div id="prog-text">Loading…</div>
+</header>
+<main>
+  <div id="notices" aria-live="polite"></div>
+  <section id="step" class="card" aria-live="polite"><p class="muted">Loading the setup wizard…</p></section>
+  <div id="check" class="check" role="status" aria-live="polite"></div>
+  <noscript><div class="notice err">The setup wizard needs JavaScript. Use the <a href="/?nosetup=1">camera page</a> instead.</div></noscript>
+</main>
+<div class="navbar"><div class="in">
+  <button class="btn" id="back" type="button">Back</button>
+  <button class="btn" id="skip" type="button">Skip</button>
+  <button class="btn primary grow" id="next" type="button">Next</button>
+</div></div>
+<script src="/setup/setup.js?v={{ version }}"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+{
+  "output": "trellis_cam_assembly.mp4",
+  "size": [
+    1280,
+    720
+  ],
+  "fps": 30,
+  "seconds": 175.0,
+  "frames_rendered": 1605,
+  "frame_render_s": 1545.4,
+  "compose_encode_s": 775.3,
+  "total_s": 2323.8,
+  "workers": 10,
+  "geometry_key": "82274e8200",
+  "defines": {
+    "cam_variant": "\"wide\"",
+    "cable": "\"fold\"",
+    "cable_len": "200"
+  },
+  "style_param_present": false,
+  "scad_sha256_12": {
+    "hardware/case/branding/branding.scad": "12e4a866106a",
+    "hardware/case/branding/trellis_logo.scad": "b611feaf5ccb",
+    "hardware/case/test_coupon.scad": "8e805421c881",
+    "hardware/case/trellis_case.scad": "252f1b43cb7f"
+  },
+  "stl_sha256_12": {
+    "body": "c5337ea41ae0",
+    "lid": "1739082acb2d",
+    "brand_inlay": "6244bf6831be"
+  },
+  "case_dims": "48.87, 66, 93.7, 31.6, 46, 9.63684, 87.4, 23.65, 36.25",
+  "torque_text": "finger-tight",
+  "rendered": "2026-12-14 21:06"
+}

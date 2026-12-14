@@ -1,0 +1,21 @@
+# trellis_segment with the SAM 3 / SAM 3.1 backend -- install into a SEPARATE venv (.venv-sam),
+# never into the main .venv. SAM 3 needs Python >= 3.12, PyTorch >= 2.7 and CUDA >= 12.6.
+# See trellis_segment/README.md for the full steps; in short (Windows, repo root):
+#
+#   pyenv install 3.12.9
+#   %USERPROFILE%\.pyenv\pyenv-win\versions\3.12.9\python.exe -m venv .venv-sam
+#   .venv-sam\Scripts\python -m pip install torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+#   .venv-sam\Scripts\python -m pip install -r desktop\requirements-sam.txt
+#
+# PyTorch is not listed below because it must come from the CUDA wheel index above.
+
+# SAM 3 (facebookresearch/sam3), pinned to the commit this was tested with
+sam3 @ git+https://github.com/facebookresearch/sam3.git@e5c4f025d249bee7882e25251e6c331f3830d101
+huggingface_hub>=0.34
+# shared with the main desktop tools (frame discovery, tracking, overlays, CSV)
+numpy
+opencv-python-headless
+pillow
+scipy
+pyyaml
+imageio-ffmpeg

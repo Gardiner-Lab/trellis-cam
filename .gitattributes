@@ -1,0 +1,10 @@
+*.sh text eol=lf
+*.service text eol=lf
+# binary deliverables (no diff / no EOL conversion)
+*.stl binary
+*.3mf binary
+*.png binary
+*.jpg binary
+*.pdf binary
+*.dng binary
+*.npz binary

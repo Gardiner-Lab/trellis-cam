@@ -1,0 +1,60 @@
+.venv/
+__pycache__/
+*.pyc
+*.mp4
+*.mov
+# local test data / renders
+trellis-data/
+renders/
+scratch/
+
+# --- added for GitHub repo (trellis-cam) ---
+# virtualenvs / python caches
+.venv*/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+node_modules/
+
+# secrets / local config (never commit)
+.env
+.env.*
+*.pem
+*.key
+ble.conf
+wpa_supplicant*.conf
+
+# build artefacts & local data
+_analysis/
+trellis-data/
+docs/assembly_video/cache/
+docs/assembly_video/frames/
+*.dng
+*.gcode
+*.bgcode
+*.3mf.bak
+
+# FEA intermediates (keep PNGs + summary.md)
+hardware/case/fea/**/*.vtu
+hardware/case/fea/**/*.vtk
+hardware/case/fea/**/*.msh
+hardware/case/fea/**/*.frd
+hardware/case/fea/**/*.inp.bak
+hardware/case/fea/**/cache/
+
+# model weights / HF caches
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.onnx
+sam*_checkpoint*
+.cache/
+hf_cache/
+huggingface/
+
+# OS cruft
+Thumbs.db
+.DS_Store
+desktop.ini

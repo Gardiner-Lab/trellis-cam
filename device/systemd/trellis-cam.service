@@ -1,0 +1,26 @@
+# Trellis Cam capture service + web UI.
+# Template: install.sh replaces @USER@, @CONFIG@ and @APPDIR@ and installs it as
+# /etc/systemd/system/trellis-cam.service.
+[Unit]
+Description=Trellis Cam (timelapse capture + web UI)
+After=network.target time-sync.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+SupplementaryGroups=video
+WorkingDirectory=@APPDIR@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m trellis_cam --config @CONFIG@ --port 80
+# Lets the unprivileged user bind port 80 (needed for the captive-portal popup on phones).
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+# NOTE: do not add NoNewPrivileges= or a CapabilityBoundingSet=: /api/time relies on
+# `sudo -n /usr/local/sbin/trellis-set-clock <sec>` (rule in /etc/sudoers.d/trellis-cam).
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,93 @@
+# Trellis Cam GoPro-mount FEA: material, targets, mass models, load cases.
+# Units: mm, N, MPa, g.  Case coordinates as in trellis_case.scad:
+#   X = toward the lens (front), Y = across, Z = up (as drawn), origin = back-left-bottom.
+# In use the camera hangs LENS DOWN, so gravity acts along case +X.
+
+material:
+  name: PETG (isotropic linear-elastic model)
+  E: 2000.0                 # MPa
+  nu: 0.38
+  strength_inlayer: 45.0    # MPa, tensile/compressive in the layer plane
+  strength_interlayer: 15.0 # MPa, tension normal to the layers (conservative)
+  creep_fraction: 0.20      # sustained stress allowed as a fraction of strength (20-30 C, humid)
+
+# Minimum safety factors (against the governing in-layer or interlayer strength)
+targets:
+  LC1: 5.0    # static weight, sustained -> creep (1/0.20)
+  LC2: 3.0
+  LC3: 3.0
+  LC4: 3.0
+  LC5: 2.0
+  LC6: 2.0
+
+clamp:
+  torque_Nm: 1.0            # hand torque on the M5 thumb screw (upper end of 0.5-1 N*m)
+  nut_factor_K: 0.20        # dry thread, plastic knob
+  bolt_d: 5.0               # mm
+  arm_mid_prong_t: 3.0      # mating arm's middle prong thickness (sits in our 3.2 mm gap)
+  arm_mid_prong_t_worn: 2.8 # sensitivity case (thin/worn third-party arm)
+  contact_r_frac: 0.8       # contact annulus outer radius = 0.8 * prong_r (chamfered prong edges)
+
+# Mass models.  Positions are Python expressions over the parameters echoed
+# from the scad (see fea_geom.ECHO_VARS).  "centroid:body"/"centroid:lid" =
+# volume centroid of that printed part, from OpenSCAD.  mass_factor covers
+# wires, labels, glue and unknowns.
+mass_models:
+  main:
+    mass_factor: 1.10
+    items:
+      - {name: body (fold200, wide; slicer), g: 29.4, at: "centroid:body"}
+      - {name: lid (fold200, wide; slicer), g: 46.7, at: "centroid:lid"}
+      - {name: Raspberry Pi 5 1GB, g: 46.0, at: "[pcb_back + pi_t/2, y_usb - 28, pi_z0 + 42.5]"}
+      - {name: passive heatsink, g: 8.0, at: "[pcb_front + hs_h/2, y_usb - (hs_b[1]+hs_b[3])/2, pi_z0 + (hs_b[0]+hs_b[2])/2]"}
+      - {name: Camera Module 3 Wide, g: 4.0, at: "[cam_xf, cam_yc, lens_z]"}
+      - {name: RTC battery ML-2020, g: 3.0, at: "[bat_c[0], OW - wall - 1, bat_c[1]]"}
+      - {name: 200 mm camera cable (Z-fold), g: 3.0, at: "[x_run2 if x_run2 is not None else cam_xb, cam_yc, H/2]"}
+      - {name: screws + heat-set inserts, g: 6.0, at: "[OL/2, OW/2, H/2]"}
+  hq:
+    mass_factor: 1.10
+    items:
+      - {name: case body+lid+screws (scad estimate), g: "case_mass", at: "centroid:body+lid"}
+      - {name: Pi 5 + heatsink (scad estimate), g: "pi_mass", at: "[pcb_back + pi_t/2, y_usb - 28, pi_z0 + 42.5]"}
+      - {name: HQ camera, g: "hq_mass", at: "[cam_xf, cam_yc, lens_z]"}
+      - {name: lens (heaviest preset), g: "lens_mass", at: "[cam_xf + hq_ring_u[1] + lens_adapter + lens_len/2, cam_yc, lens_z]"}
+
+variants:
+  main:
+    scad: ../trellis_case.scad
+    defines: {cable: fold, cable_len: 200, cam_variant: wide}
+    mass_model: main
+  hq:
+    scad: ../hq/trellis_case_hq.scad
+    defines: {lens_preset: c_45x59}
+    mass_model: hq
+
+# Load cases.  g = acceleration load vector in g (case axes; +X = down when hanging),
+# applied to the whole mass at its centre of mass -> the arm reacts F = -m*a and
+# M = -(r_com - r_bolt) x m*a at the bolt.  torque_Nm adds a pure moment (N*m) on top.
+# Each entry in `variants` is solved separately; the case result is the worst one.
+load_cases:
+  LC1:
+    title: static weight x1 (sustained -> creep)
+    variants: [{g: [1, 0, 0]}]
+  LC2:
+    title: vertical knock 5 g (both senses)
+    variants: [{g: [5, 0, 0]}, {g: [-5, 0, 0]}]
+  LC3:
+    title: lateral knock 3 g + 1 g weight, incl. CoM moment
+    variants: [{g: [1, 3, 0]}, {g: [1, -3, 0]}, {g: [1, 0, 3]}, {g: [1, 0, -3]}]
+  LC4:
+    title: twist 0.5 N*m (about bolt axis Y, hanging axis X, and Z) + 1 g weight
+    variants:
+      - {g: [1, 0, 0], torque_Nm: [0, 0.5, 0]}
+      - {g: [1, 0, 0], torque_Nm: [0, -0.5, 0]}
+      - {g: [1, 0, 0], torque_Nm: [0.5, 0, 0]}
+      - {g: [1, 0, 0], torque_Nm: [-0.5, 0, 0]}
+      - {g: [1, 0, 0], torque_Nm: [0, 0, 0.5]}
+      - {g: [1, 0, 0], torque_Nm: [0, 0, -0.5]}
+  LC5:
+    title: thumb-screw clamp squeeze (gap closing + clamp pressure)
+    variants: [{clamp: nominal}, {clamp: worn, info_only: true}]   # worn = sensitivity, reported, not pass/fail
+  LC6:
+    title: clamp (nominal) + 5 g vertical knock
+    variants: [{clamp: nominal, g: [5, 0, 0]}, {clamp: nominal, g: [-5, 0, 0]}]

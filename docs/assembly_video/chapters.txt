@@ -1,0 +1,7 @@
+0:00 Intro
+0:16 Heat-set inserts
+0:40 Window, heatsink, ribbon
+1:02 Pi and RTC battery
+1:20 Camera and first test
+1:41 Fold and close
+2:12 Screws, microSD, mount

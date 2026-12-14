@@ -1,0 +1,17 @@
+# Trellis Cam - device (Raspberry Pi OS Bookworm) dependencies.
+#
+# On the Pi, install these from apt instead of pip (Picamera2/libcamera are NOT
+# pip-installable in a usable way and must match the system libcamera):
+#
+#   sudo apt install -y python3-picamera2 python3-flask python3-yaml python3-pil python3-numpy
+#
+# If you use a virtualenv on the Pi, create it with --system-site-packages so
+# picamera2 and libcamera are visible.
+#
+# For development on a desktop (mock camera: python -m trellis_cam --mock):
+#   pip install -r device/requirements.txt
+flask>=2.2
+PyYAML>=6.0
+Pillow>=9.4
+numpy>=1.24
+# picamera2   (apt: python3-picamera2 - Raspberry Pi only)
