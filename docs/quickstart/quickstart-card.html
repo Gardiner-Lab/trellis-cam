@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trellis Cam - Quick start card</title>
+<!--
+  Trellis Cam quick start card. Prints as ONE double-sided A5 card (page 1 = front, page 2 = back).
+  Self-contained: no external fonts, scripts or images. See README.md in this folder for printing.
+  Every UI label below is copied from device/trellis_cam/templates/index.html; keep them in sync.
+-->
+<style>
+@page { size: A5; margin: 8mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+  font-size: 9.2pt; line-height: 1.24; color: #000; background: #fff;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+/* One card side. A5 minus 8 mm margins = 132 x 194 mm. */
+.page { width: 132mm; height: 194mm; overflow: hidden; display: flex; flex-direction: column; }
+.page + .page { break-before: page; page-break-before: always; }
+
+/* Screen preview: draw each side as a sheet of A5 paper. */
+@media screen {
+  body { background: #8a8f8b; padding: 10mm 0; }
+  .page { width: 148mm; height: 210mm; padding: 8mm; margin: 0 auto 10mm; background: #fff;
+          box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+}
+
+b, strong { font-weight: 700; }
+code, .mono { font-family: Consolas, "Courier New", monospace; font-size: 1em; }
+code { background: #e8e8e8; border: 0.2mm solid #999; border-radius: 1mm; padding: 0 0.6mm; white-space: nowrap; }
+.ui { font-weight: 700; border: 0.2mm solid #000; border-radius: 1mm; padding: 0 0.6mm; white-space: nowrap; line-height: 1.05; display: inline-block; }
+.tab { font-weight: 700; text-decoration: underline; text-decoration-thickness: 0.3mm; text-underline-offset: 0.4mm; }
+svg.i { width: 4.2mm; height: 4.2mm; flex: none; stroke: #000; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.9mm; }
+
+/* Header */
+.hdr { display: flex; align-items: center; gap: 2.5mm; border-bottom: 0.8mm solid #000; padding-bottom: 1.2mm; margin-bottom: 1.8mm; }
+.hdr h1 { font-size: 17pt; line-height: 1; margin: 0; letter-spacing: 0.2pt; }
+.hdr .sub { font-size: 9pt; margin-left: auto; text-align: right; line-height: 1.15; }
+.hdr svg.logo { width: 9mm; height: 9mm; stroke-width: 1.8; }
+
+/* Fill-in fields */
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6mm 4mm; margin-bottom: 1.2mm; }
+.field { display: flex; align-items: flex-end; gap: 1.5mm; font-weight: 700; font-size: 9pt; }
+.field span.line { flex: 1; border-bottom: 0.3mm solid #000; height: 4.8mm; }
+.secret { border: 0.3mm dashed #000; padding: 0.8mm 1.6mm; margin-bottom: 1.4mm; font-size: 9pt; }
+.secret .row { display: flex; gap: 3mm; margin-top: 0.8mm; }
+.secret .row .field { flex: 1; font-size: 9pt; }
+.secret .row .field span.line { height: 4.4mm; }
+
+/* Steps */
+ol.steps { list-style: none; margin: 0; padding: 0; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+ol.steps > li { display: flex; gap: 2mm; align-items: flex-start; padding: 0.7mm 0; border-bottom: 0.2mm solid #999; }
+ol.steps > li:last-child { border-bottom: 0; }
+.n { flex: none; width: 6mm; height: 6mm; border-radius: 50%; background: #000; color: #fff; font-weight: 700;
+     font-size: 10.5pt; display: flex; align-items: center; justify-content: center; margin-top: 0.2mm; }
+.st { flex: 1; }
+.st h3 { font-size: 10pt; margin: 0 0 0.3mm; display: flex; align-items: center; gap: 1.2mm; }
+.st p { margin: 0; line-height: 1.3; }
+.st h3 > span.t { display: inline; }
+.ble { margin-top: 0.6mm; border-left: 0.8mm solid #000; padding: 0.3mm 0 0.3mm 1.6mm; background: #efefef; font-size: 9pt; }
+.url { display: block; margin: 0.8mm 0 0.3mm; border: 0.7mm solid #000; border-radius: 1.5mm; text-align: center;
+       font-family: Consolas, "Courier New", monospace; font-weight: 700; font-size: 19pt; line-height: 1.1; padding: 0.6mm 0; letter-spacing: 0.3pt; }
+.note { font-size: 9pt; }
+
+/* Back */
+h2 { font-size: 11pt; margin: 0 0 0.8mm; display: flex; align-items: center; gap: 1.5mm; border-bottom: 0.5mm solid #000; padding-bottom: 0.4mm; }
+.blk { margin-bottom: 2mm; }
+ul.chk { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 4mm; }
+ul.chk li { break-inside: avoid; padding-left: 4.6mm; position: relative; margin-bottom: 0.6mm; }
+ul.chk li::before { content: ""; position: absolute; left: 0; top: 0.5mm; width: 3mm; height: 3mm; border: 0.35mm solid #000; }
+ul.plain { margin: 0; padding-left: 4mm; }
+ul.plain li { margin-bottom: 0.5mm; }
+table.prob { width: 100%; border-collapse: collapse; }
+.back { font-size: 9.3pt; }
+.back .blk { margin-bottom: 1.8mm; }
+table.prob td { border-top: 0.2mm solid #888; padding: 0.6mm 1mm 0.6mm 0; vertical-align: top; }
+table.prob td:first-child { width: 29mm; font-weight: 700; }
+table.prob tr:first-child td { border-top: 0; }
+.cmd { display: block; font-family: Consolas, "Courier New", monospace; font-weight: 700; font-size: 10pt; background: #e8e8e8;
+       border: 0.3mm solid #000; padding: 0.6mm 1.5mm; margin: 0.6mm 0; white-space: nowrap; }
+.warn { font-weight: 700; }
+.foot { margin-top: auto; border-top: 0.5mm solid #000; padding-top: 0.8mm; font-size: 9pt; display: flex; gap: 3mm; }
+.foot .field { font-size: 9pt; flex: 1; }
+.foot .field span.line { height: 4mm; }
+</style>
+</head>
+<body>
+
+<!-- Inline SVG symbol library (stroke icons, print in black). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-cam" viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="19" height="13" rx="2"/><path d="M8 6.5 9.5 4h5L16 6.5"/><circle cx="12" cy="13" r="3.8"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1" fill="#000"/></symbol>
+  <symbol id="i-bt" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-shot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="#000"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m7 9 2 2 3-3M7 16l2 2 3-3M14 10h4M14 17h4"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18v.5"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="m6 9 3 3-3 3M11 15h6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5a2 2 0 0 1 2-2h6v17H5a2 2 0 0 0-2 2zM21 5a2 2 0 0 0-2-2h-6v17h6a2 2 0 0 1 2 2z"/></symbol>
+</svg>
+
+<!-- ============================== FRONT ============================== -->
+<section class="page" aria-label="Front: set up">
+  <div class="hdr">
+    <svg class="i logo"><use href="#i-cam"/></svg>
+    <h1>Trellis Cam</h1>
+    <div class="sub"><b>Quick start card</b><br>plant timelapse camera<br>full manual: docs/USER_MANUAL.md</div>
+  </div>
+
+  <div class="fields">
+    <div class="field">Camera ID <span class="line"></span></div>
+    <div class="field">Wi-Fi name <span class="line"></span></div>
+    <div class="field">Experiment <span class="line"></span></div>
+    <div class="field">Location <span class="line"></span></div>
+  </div>
+  <div class="secret">
+    <b>Do not write the Wi-Fi password or Bluetooth PIN on this card.</b> Keep them in the lab's password store.
+    <div class="row">
+      <div class="field">Wi-Fi password stored in: <span class="line"></span></div>
+      <div class="field">BT PIN stored in: <span class="line"></span></div>
+    </div>
+  </div>
+
+  <ol class="steps">
+    <li><span class="n">1</span><div class="st">
+      <h3><svg class="i"><use href="#i-plug"/></svg><span class="t">Power on</span></h3>
+      <p>Mount firmly, aim, plug in: <b>USB-C</b> (Pi 5) / <b>micro-USB</b> (Zero 2 W). Wait <b>~1 min</b>.</p>
+    </div></li>
+
+    <li><span class="n">2</span><div class="st">
+      <h3><svg class="i"><use href="#i-wifi"/></svg><span class="t">Hotspot on?</span></h3>
+      <p>Phone Wi-Fi list shows <b>Trellis-&hellip;</b>? Go to 3. If not, turn it on over Bluetooth:</p>
+      <div class="ble"><svg class="i"><use href="#i-bt"/></svg> <b>nRF Connect</b> app &rarr; Scanner &rarr; <b>Connect</b> to <b>Trellis-&hellip;</b> &rarr; service <code>a5520001&hellip;</code> &rarr; characteristic <code>a5520002&hellip;</code> &rarr; write (up-arrow), type <b>TEXT</b> (Android) / <b>UTF8</b> (iPhone): <code>PIN:on</code> &rarr; read <code>a5520004&hellip;</code> = <code>ok:on</code> after 5&ndash;15 s.
+      Or power-cycle: a hotspot set to start at boot always comes back.</div>
+    </div></li>
+
+    <li><span class="n">3</span><div class="st">
+      <h3><svg class="i"><use href="#i-phone"/></svg><span class="t">Join Wi-Fi &amp; open the page</span></h3>
+      <p>Join <b>Trellis-&hellip;</b>. &ldquo;No internet&rdquo; &rarr; <b>stay connected</b>. The camera page pops up; if not, open the browser and type:</p>
+      <span class="url">http://10.42.0.1</span>
+      <p class="note"><b>http</b>, not https. Read any notice at the top (clock, disk, error).</p>
+    </div></li>
+
+    <li><span class="n">4</span><div class="st">
+      <h3><svg class="i"><use href="#i-eye"/></svg><span class="t"><span class="tab">Live</span>: aim, focus, exposure</span></h3>
+      <p><span class="ui">Start live view</span> (+ <span class="ui">Grid</span>, <span class="ui">Full screen</span>); leave room for growth. Lights at their normal level.
+      <span class="ui">Focus check</span>: plant in centre, sharp? fine-tune with <span class="ui">&minus;0.1</span> <span class="ui">+0.1</span>.
+      <span class="ui">Check exposure</span>: no &ldquo;Highlights clipped&rdquo; warning.</p>
+    </div></li>
+
+    <li><span class="n">5</span><div class="st">
+      <h3><svg class="i"><use href="#i-lock"/></svg><span class="t"><span class="tab">Status</span>: <span class="ui">Calibrate &amp; lock</span></span></h3>
+      <p>Tap, confirm. Locks exposure, white balance, focus so every frame matches. <b>Lock only</b> = one of them.</p>
+    </div></li>
+
+    <li><span class="n">6</span><div class="st">
+      <h3><svg class="i"><use href="#i-gear"/></svg><span class="t"><span class="tab">Settings</span>: schedule</span></h3>
+      <p><b>Interval (seconds)</b> &middot; <b>Only capture between these local times</b> (From / Until) &middot; <b>Skip scheduled photos when it's dark</b> &middot; <b>Camera ID</b> &rarr; <span class="ui">Save settings</span></p>
+    </div></li>
+
+    <li><span class="n">7</span><div class="st">
+      <h3><svg class="i"><use href="#i-shot"/></svg><span class="t"><span class="ui">Capture now</span> &amp; check the photo</span></h3>
+      <p>View in <span class="tab">Status</span> &rsaquo; Last capture or <span class="tab">Gallery</span>: sharp, not too bright, in frame.</p>
+    </div></li>
+
+    <li><span class="n">8</span><div class="st">
+      <h3><svg class="i"><use href="#i-run"/></svg><span class="t">Leave it running</span></h3>
+      <p>Header dot <b>green</b>, &ldquo;next in &hellip;&rdquo;, button reads <span class="ui">Pause schedule</span>. Done: Bluetooth <code>PIN:off</code> (a Bluetooth-started hotspot also turns off after 30 min with no phone). Photos continue.</p>
+    </div></li>
+  </ol>
+</section>
+
+<!-- ============================== BACK ============================== -->
+<section class="page back" aria-label="Back: checks and problems">
+  <div class="blk">
+    <h2><svg class="i"><use href="#i-list"/></svg>Daily / weekly check <span style="font-weight:400;font-size:9pt;margin-left:auto">tab <span class="tab">Status</span></span></h2>
+    <ul class="chk">
+      <li>Dot green; <b>Schedule</b> running; <b>Next capture</b> in the future</li>
+      <li><b>Last capture</b> recent; <b>Captures</b> count going up</li>
+      <li>No red <b>Camera error</b> notice</li>
+      <li><b>Disk free</b> enough for the run</li>
+      <li><b>Pi clock</b> matches your phone</li>
+      <li><b>Skipped (dark)</b> fits the light schedule</li>
+      <li>Latest photo: lens clean, no fog</li>
+      <li>Not bumped: framing as on day 1</li>
+    </ul>
+    <p class="note" style="margin:0.4mm 0 0">Write anything unusual (bump, power cut, lights failure) in the lab log with date and time.</p>
+  </div>
+
+  <div class="blk">
+    <h2><svg class="i"><use href="#i-dl"/></svg>Getting photos</h2>
+    <ul class="plain">
+      <li><b>Phone/laptop:</b> open <b>http://10.42.0.1</b> in the full browser (Safari/Chrome, not the pop-up sheet) &rarr; <span class="tab">Gallery</span> &rarr; day &rarr; <span class="ui">ZIP</span>. Logs: <span class="tab">Status</span> &rarr; <b>Download captures.csv</b>. The camera keeps running. One day can be &gt; 1 GB.</li>
+      <li><b>SD card: shut down first.</b> <code>ssh &lt;user&gt;@10.42.0.1</code> &rarr; <code>sudo shutdown -h now</code> &rarr; wait until the green LED has been <b>off 10 s</b> &rarr; unplug &rarr; remove card. No SSH? <span class="ui">Pause schedule</span>, wait 30 s after the last photo, unplug (still some risk). <span class="warn">Windows offers to format the card? Cancel!</span></li>
+    </ul>
+  </div>
+
+  <div class="blk">
+    <h2><svg class="i"><use href="#i-warn"/></svg>Problems?</h2>
+    <table class="prob">
+      <tr><td>No Trellis Wi-Fi</td><td>Wait 1&ndash;2 min after power-on. Bluetooth <code>PIN:on</code> (front, step 2), or power-cycle: a hotspot set to start at boot comes back.</td></tr>
+      <tr><td>Page won&rsquo;t open</td><td>Type <b>http://10.42.0.1</b> (not https). Turn <b>mobile data off</b>; also VPN / Private DNS. Check you are still on Trellis Wi-Fi.</td></tr>
+      <tr><td>Bluetooth error</td><td><code>err:pin (N left)</code> wrong PIN &middot; <code>err:locked 57s</code> wait (doubles up to 1 h) &middot; <code>err:format</code> use TEXT/UTF8, not Byte Array &middot; <code>err:hotspot not set up</code> ask the maintainer.</td></tr>
+      <tr><td>Wrong time</td><td>Open the page from a phone with the correct time: it sets the Pi clock and shows a notice. Photos taken before keep the wrong time: log it.</td></tr>
+      <tr><td>Photos missing</td><td><b>PAUSED</b> &rarr; <span class="ui">Resume schedule</span>. &ldquo;outside window&rdquo; = active hours. <b>Skipped (dark)</b> rising with lights on: compare <b>Light (last frame)</b> with <b>Min. brightness</b> / <b>Min. light (lux)</b> in Settings.</td></tr>
+      <tr><td>Card full</td><td>Warning below 1 GB free; captures <b>stop</b> below 500 MB (nothing is deleted). Copy the data off, then ask the maintainer to clear it.</td></tr>
+    </table>
+  </div>
+
+  <div class="blk">
+    <h2><svg class="i"><use href="#i-term"/></svg>Health check <span style="font-weight:400;font-size:9pt;margin-left:auto">laptop on the hotspot, SSH</span></h2>
+    <span class="cmd">sudo bash /opt/trellis-cam/diagnose.sh</span>
+    <p class="note" style="margin:0">Read-only. Prints PASS / WARN / FAIL and saves <code>trellis-diag-&hellip;.tar.gz</code> (passwords removed) in the home folder: send it to the maintainer. <code>--quick</code> = fast check.</p>
+  </div>
+
+  <div class="foot">
+    <div><svg class="i"><use href="#i-book"/></svg> <b>Full docs</b> (project folder): docs/USER_MANUAL.md &middot; docs/TROUBLESHOOTING.md &middot; docs/CALIBRATION.md &middot; device/ble/README.md</div>
+  </div>
+  <div class="foot" style="margin-top:1mm;border-top:0;padding-top:0">
+    <div class="field">Maintainer / contact <span class="line"></span></div>
+  </div>
+</section>
+
+</body>
+</html>

@@ -1,0 +1,1144 @@
+"""Guided setup wizard: "camera just powered on above a tray" -> "experiment running, settings locked".
+
+The page is ``templates/setup.html`` + ``static/setup.js``; this module holds the JSON API it
+uses (``/api/setup/*``, a Flask blueprint registered by ``web.create_app``) and the pure helper
+functions behind it (dark-skip thresholds, storage plan, tray outline, feature detection), which
+are unit-tested in ``tests/test_setup_wizard.py``.
+
+Design notes
+* Every wizard write goes through the capture service's normal validated, logged config path
+  (``service.update_config`` / ``service.calibrate``), so events.csv records it as usual; each
+  wizard step additionally logs one ``setup`` event (step, result, values).
+* Feature detection: the wizard adapts to what this build has. USB-stick storage (``status.storage``),
+  auto-adjust modes (``camera.auto_adjust`` in the config, a one-tap method on the service),
+  frame averaging / RAW (``status.averaging_frames`` / ``status.raw_enabled``) and autofocus
+  (sensor model) are all optional.
+* No secrets: responses are passed through :func:`scrub_secrets`; the wizard never reads the
+  hotspot password or the BLE PIN (they are not in this config anyway).
+
+Python 3.9 compatible.
+"""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import math
+import os
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from flask import Blueprint, Response, current_app, jsonify, render_template, request, send_from_directory
+
+from . import __version__
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+REPORT_NAME = "setup_report.json"
+
+# The label generator (hardware/label) fits SSID "Trellis-<camera_id>" (<= 25 chars) on the
+# 58 mm case label, i.e. a camera ID of at most 17 characters.
+LABEL_MAX_ID = 17
+CAMERA_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+INITIALS_RE = re.compile(r"^[A-Za-z]{1,6}$")
+MAX_NAME = 80
+MAX_NOTES = 1000
+DEFAULT_DAYS = 21
+DEFAULT_INTERVAL_S = 600
+MAX_DAYS = 3650
+
+STEPS = ("welcome", "experiment", "storage", "framing", "focus", "lights", "colour", "quality",
+         "schedule", "start")
+RESULTS = ("ok", "warn", "skipped", "info")
+
+# Anything that looks like a secret is never sent to the phone.
+SECRET_KEY_RE = re.compile(r"(pass(word|phrase)?|psk|(^|_)pin($|_)|secret|token|wpa|private|api_?key|credential)",
+                           re.IGNORECASE)
+
+# One-tap "Set colour & lock" of the auto-adjust feature, if this build has it (first match wins).
+ONE_TAP_METHODS = ("set_colour_and_lock", "set_colour_lock", "one_tap_lock", "one_tap_colour", "colour_lock")
+
+# Camera height above the tray, by sensor (lens front to tray surface).
+HEIGHTS = {
+    "wide": {"label": "Camera Module 3 Wide", "range_cm": [30, 40], "text": "30-40 cm"},
+    "standard": {"label": "Camera Module 3", "range_cm": [55, 60], "text": "55-60 cm"},
+    "hq": {"label": "HQ Camera", "range_cm": [90, 110], "text": "about 1 m (depends on the lens)"},
+}
+
+# JPEG size (bytes per pixel) at a given quality, for a plant scene at 12 MP (rough; the
+# real size of the last photo is used when there is one).
+_JPEG_BPP = ((70, 0.16), (80, 0.2), (85, 0.25), (90, 0.33), (93, 0.4), (95, 0.5), (98, 0.75), (100, 1.0))
+
+
+# --------------------------------------------------------------------------- pure helpers
+
+
+def scrub_secrets(obj):
+    """Copy of ``obj`` without any mapping key that looks like a secret (recursive)."""
+    if isinstance(obj, dict):
+        return {k: scrub_secrets(v) for k, v in obj.items() if not SECRET_KEY_RE.search(str(k))}
+    if isinstance(obj, (list, tuple)):
+        return [scrub_secrets(v) for v in obj]
+    return obj
+
+
+def validate_camera_id(cid) -> str:
+    """The camera ID as used in file names, short enough for the case label. Raises ValueError."""
+    if not isinstance(cid, str) or not cid.strip():
+        raise ValueError("Camera ID is required")
+    cid = cid.strip()
+    if not CAMERA_ID_RE.match(cid):
+        raise ValueError("Camera ID: use letters, digits, '.', '_' or '-' only (it goes into every file name), "
+                         "starting with a letter or digit")
+    if len(cid) > LABEL_MAX_ID:
+        raise ValueError(f"Camera ID is {len(cid)} characters; at most {LABEL_MAX_ID} fit on the camera label "
+                         "(Wi-Fi name 'Trellis-<ID>' must stay <= 25 characters)")
+    return cid
+
+
+def validate_experiment(doc) -> dict:
+    """{name, notes, operator, planned_days} from the wizard form (all optional except types)."""
+    if not isinstance(doc, dict):
+        raise ValueError("experiment must be an object")
+    name = str(doc.get("name") or "").strip()
+    notes = str(doc.get("notes") or "").strip()
+    operator = str(doc.get("operator") or "").strip()
+    if len(name) > MAX_NAME:
+        raise ValueError(f"Experiment name: at most {MAX_NAME} characters")
+    if len(notes) > MAX_NOTES:
+        raise ValueError(f"Notes: at most {MAX_NOTES} characters")
+    if operator and not INITIALS_RE.match(operator):
+        raise ValueError("Operator: initials only (1-6 letters, e.g. 'AB'); no names needed")
+    if any(ord(c) < 32 and c not in "\n\t" for c in name + notes):
+        raise ValueError("Experiment name / notes contain control characters")
+    days = doc.get("planned_days", DEFAULT_DAYS)
+    try:
+        days = float(days)
+    except (TypeError, ValueError):
+        raise ValueError("Planned duration must be a number of days") from None
+    if not (0 < days <= MAX_DAYS) or not math.isfinite(days):
+        raise ValueError(f"Planned duration must be 1-{MAX_DAYS} days")
+    days = int(days) if float(days).is_integer() else round(days, 1)
+    return {"name": name, "notes": notes, "operator": operator.upper(), "planned_days": days}
+
+
+def _clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def _threshold_between(on: float, off: float, floor: float):
+    """(threshold, separated): geometric mean of the lights-on and lights-off readings, kept at
+    least 2x above the dark reading and at most half the lit one (margin both ways)."""
+    off_eff = max(float(off), floor)
+    separated = on >= 4.0 * off_eff
+    t = math.sqrt(on * off_eff)
+    t = _clamp(t, 2.0 * off_eff, 0.5 * on)
+    return t, separated
+
+
+def dark_thresholds(on: dict, off=None, current=None) -> dict:
+    """Dark-skip thresholds from a lights-ON reading and (optionally) a lights-OFF reading.
+
+    ``on`` / ``off``: {"brightness": mean luma 0-255, "lux": camera lux estimate or None}.
+    ``current``: the config's schedule.skip_dark (fallback values). A frame is skipped as dark
+    if brightness < min_brightness OR lux < min_lux, so each threshold must sit safely between
+    the two readings. Returns {"min_brightness", "min_lux", "ok", "warnings", "method"}."""
+    cur = current or {}
+    cur_b = float(cur.get("min_brightness", 10.0))
+    cur_l = float(cur.get("min_lux", 5.0))
+    warnings = []
+    b_on = on.get("brightness") if isinstance(on, dict) else None
+    l_on = on.get("lux") if isinstance(on, dict) else None
+    if not isinstance(b_on, (int, float)):
+        raise ValueError("a lights-ON brightness reading is required")
+    b_off = off.get("brightness") if isinstance(off, dict) else None
+    l_off = off.get("lux") if isinstance(off, dict) else None
+    has_lux_on = isinstance(l_on, (int, float)) and l_on > 0
+    if b_on < 20:
+        warnings.append(f"The lights-ON picture is very dark (brightness {b_on:.0f} of 255): are the lights on?")
+
+    if not isinstance(b_off, (int, float)):
+        # Only lights-on known: keep the current thresholds unless they would skip lit frames.
+        mb = min(cur_b, round(b_on * 0.25, 1))
+        ml = min(cur_l, round(l_on * 0.1, 2)) if has_lux_on else 0.0
+        warnings.append("Lights-OFF was not measured: thresholds are only checked against the lights-ON value.")
+        return {"min_brightness": round(mb, 1), "min_lux": round(ml, 2), "ok": False, "warnings": warnings,
+                "method": "on_only"}
+
+    ok = True
+    tb, sep_b = _threshold_between(float(b_on), float(b_off), 1.0)
+    if has_lux_on and isinstance(l_off, (int, float)):
+        tl, sep_l = _threshold_between(float(l_on), max(0.0, float(l_off)), 0.5)
+    else:
+        tl, sep_l = 0.0, None  # no lux from this sensor: brightness test only (0 disables lux)
+    if not sep_b and not sep_l:
+        ok = False
+        warnings.append("Lights ON and OFF look almost the same to the camera. Were the lights really off? "
+                        "Daylight or a lamp nearby? Thresholds left unchanged.")
+        return {"min_brightness": cur_b, "min_lux": cur_l, "ok": False, "warnings": warnings,
+                "method": "unchanged"}
+    if not sep_b:
+        # brightness can't tell them apart (e.g. auto exposure brightened the dark frame): rely on lux.
+        tb = min(cur_b, b_on * 0.25)
+        warnings.append("Brightness alone does not separate ON from OFF; the lux test does the work.")
+    if sep_l is False:
+        tl = 0.0
+        warnings.append("The lux estimate does not separate ON from OFF; lux test switched off (0).")
+    return {"min_brightness": round(tb, 1), "min_lux": round(tl, 2), "ok": ok, "warnings": warnings,
+            "method": "between"}
+
+
+def jpeg_mb_for(resolution, quality) -> float:
+    """Rough JPEG size (MB) of one photo at ``resolution`` [w, h] and JPEG ``quality``."""
+    try:
+        w, h = int(resolution[0]), int(resolution[1])
+    except (TypeError, ValueError, IndexError):
+        w, h = 4608, 2592
+    q = _clamp(float(quality), _JPEG_BPP[0][0], 100.0)
+    bpp = _JPEG_BPP[-1][1]
+    for (q0, b0), (q1, b1) in zip(_JPEG_BPP, _JPEG_BPP[1:]):
+        if q0 <= q <= q1:
+            bpp = b0 + (b1 - b0) * (q - q0) / (q1 - q0)
+            break
+    return round(w * h * bpp / 1e6, 2)
+
+
+def active_fraction(active_hours) -> float:
+    """Fraction of the day inside ["HH:MM", "HH:MM"] (wraps midnight; null/equal = always)."""
+    if not active_hours:
+        return 1.0
+    try:
+        (h0, m0), (h1, m1) = (map(int, str(t).split(":")) for t in active_hours)
+    except (ValueError, TypeError):
+        return 1.0
+    minutes = (h1 * 60 + m1 - h0 * 60 - m0) % 1440
+    return 1.0 if minutes == 0 else minutes / 1440.0
+
+
+def storage_plan(free_mb, floor_mb=500.0, days=DEFAULT_DAYS, interval_s=DEFAULT_INTERVAL_S, active_hours=None,
+                 jpeg_mb=4.0, raw_enabled=False, raw_mb=0.0, raw_every_n=1) -> dict:
+    """Will the planned experiment fit? Upper bound: every slot in the active hours is kept (no
+    dark skips), RAW (DNG) included when on. ``free_mb`` None = unknown."""
+    interval_s = max(10.0, float(interval_s))
+    days = max(0.0, float(days))
+    shots = 86400.0 * active_fraction(active_hours) / interval_s
+    per_shot = float(jpeg_mb) + 0.05  # + thumbnail and sidecar
+    raw_day = shots * float(raw_mb) / max(1, int(raw_every_n)) if raw_enabled and raw_mb else 0.0
+    per_day = shots * per_shot + raw_day
+    needed = per_day * days
+    out = {
+        "photos_per_day": round(shots, 1),
+        "photos_total": int(round(shots * days)),
+        "jpeg_mb": round(float(jpeg_mb), 2),
+        "raw_mb": round(float(raw_mb), 1) if raw_enabled else 0.0,
+        "mb_per_day": round(per_day, 1),
+        "raw_mb_per_day": round(raw_day, 1),
+        "jpeg_mb_per_day": round(per_day - raw_day, 1),
+        "mb_needed": round(needed, 1),
+        "free_mb": free_mb,
+        "floor_mb": floor_mb,
+        "usable_mb": None,
+        "days_fit": None,
+        "fits": None,
+        "margin_pct": None,
+    }
+    if isinstance(free_mb, (int, float)):
+        usable = max(0.0, float(free_mb) - float(floor_mb or 0))
+        out["usable_mb"] = round(usable, 1)
+        out["days_fit"] = round(usable / per_day, 1) if per_day > 0 else None
+        out["fits"] = usable >= needed
+        out["margin_pct"] = round((usable - needed) * 100.0 / needed, 0) if needed > 0 else None
+        if raw_enabled and raw_day > 0:
+            out["days_fit_without_raw"] = round(usable / max(1e-9, per_day - raw_day), 1)
+    return out
+
+
+def validate_tray_roi(roi):
+    """Normalise a tray outline: 4 corners [[x, y], ...] as fractions (0-1) of the frame as shown
+    in the live view (after the flips), in order top-left, top-right, bottom-right, bottom-left.
+    Also accepts {"corners": [...]}. None/[] clears it. Raises ValueError."""
+    if roi in (None, [], {}):
+        return None
+    if isinstance(roi, dict):
+        roi = roi.get("corners")
+    if not isinstance(roi, (list, tuple)) or len(roi) != 4:
+        raise ValueError("tray_roi must be 4 corners [[x, y], ...]")
+    pts = []
+    for i, p in enumerate(roi):
+        if not isinstance(p, (list, tuple)) or len(p) != 2:
+            raise ValueError(f"tray_roi corner {i} must be [x, y]")
+        xy = []
+        for v in p:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise ValueError(f"tray_roi corner {i}: numbers required")
+            if not (-0.001 <= v <= 1.001):
+                raise ValueError(f"tray_roi corner {i}: values must be fractions of the frame (0-1)")
+            xy.append(round(_clamp(float(v), 0.0, 1.0), 4))
+        pts.append(xy)
+    # Convex, consistently clockwise (y down) and not self-intersecting: all cross products > 0.
+    signs = []
+    for i in range(4):
+        a, b, c = pts[i], pts[(i + 1) % 4], pts[(i + 2) % 4]
+        signs.append((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]))
+    if not all(s > 0 for s in signs):
+        raise ValueError("tray_roi: the corners must form a convex outline in the order top-left, top-right, "
+                         "bottom-right, bottom-left")
+    if _area(pts) < 0.02:
+        raise ValueError("tray_roi: the outline is too small (less than 2% of the frame)")
+    return pts
+
+
+def _area(pts) -> float:
+    s = 0.0
+    for i in range(len(pts)):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % len(pts)]
+        s += x0 * y1 - x1 * y0
+    return abs(s) / 2.0
+
+
+def tray_geometry(pts, aspect: float = 16 / 9) -> dict:
+    """Level / squareness hints from a validated tray outline (frame aspect = width / height).
+
+    keystone: ratio of opposite edge lengths (1.0 = camera straight above). A tray edge that looks
+    longer is closer to the camera. rotation_deg: tilt of the top edge in the picture."""
+    def length(a, b):
+        return math.hypot((b[0] - a[0]) * aspect, b[1] - a[1])
+
+    tl, tr, br, bl = pts
+    top, bottom, left, right = length(tl, tr), length(bl, br), length(tl, bl), length(tr, br)
+    k_tb = top / bottom if bottom else 1.0
+    k_lr = left / right if right else 1.0
+    rot = math.degrees(math.atan2(tr[1] - tl[1], (tr[0] - tl[0]) * aspect))
+    hints = []
+    if k_tb > 1.08:
+        hints.append("The top edge of the tray looks longer: the camera leans toward the top of the picture.")
+    elif k_tb < 1 / 1.08:
+        hints.append("The bottom edge of the tray looks longer: the camera leans toward the bottom of the picture.")
+    if k_lr > 1.08:
+        hints.append("The left edge looks longer: the camera leans toward the left.")
+    elif k_lr < 1 / 1.08:
+        hints.append("The right edge looks longer: the camera leans toward the right.")
+    if abs(rot) > 3:
+        hints.append(f"The tray is rotated {rot:+.0f} degrees in the picture: turn the camera (or the tray).")
+    return {"keystone_top_bottom": round(k_tb, 3), "keystone_left_right": round(k_lr, 3),
+            "rotation_deg": round(rot, 1), "area_pct": round(_area(pts) * 100, 1), "level_ok": not hints,
+            "hints": hints}
+
+
+def rotate_roi_180(pts):
+    """The same outline after the picture is turned 180 degrees (both flips toggled)."""
+    if not pts:
+        return pts
+    tl, tr, br, bl = ([round(1 - x, 4), round(1 - y, 4)] for x, y in pts)
+    return [br, bl, tl, tr]
+
+
+def camera_variant(model) -> str:
+    """'wide' | 'standard' | 'hq' | 'unknown' from the libcamera sensor model name."""
+    m = str(model or "").lower()
+    if "imx708" in m:
+        return "wide" if "wide" in m else "standard"
+    if "imx477" in m or "imx577" in m or "hq" in m:
+        return "hq"
+    return "unknown"
+
+
+def detect_features(status: dict, cfg: dict, service=None, url_rules=()) -> dict:
+    """What this camera / software build offers; the wizard hides or adapts steps accordingly."""
+    status = status or {}
+    cfg = cfg or {}
+    cam = cfg.get("camera") or {}
+    storage = status.get("storage") if isinstance(status.get("storage"), dict) else None
+    usb_cfg = ((cfg.get("storage") or {}).get("usb") or {}) if isinstance(cfg.get("storage"), dict) else {}
+    usb_block = storage.get("usb") if storage else None
+    rules = [str(r) for r in url_rules]
+    model = status.get("sensor_model") or getattr(getattr(service, "camera", None), "model", None)
+    if not model and status.get("mock"):
+        model = os.environ.get("TRELLIS_MOCK_MODEL", "mock")
+    variant = camera_variant(model)
+    af = variant in ("wide", "standard") or (variant == "unknown" and bool(status.get("mock")))
+    aa_cfg = cam.get("auto_adjust") if isinstance(cam.get("auto_adjust"), dict) else None
+    aa_modes = None
+    if aa_cfg is not None:
+        try:
+            from . import autoadjust  # optional module
+
+            aa_modes = {"white_balance": list(autoadjust.WB_MODES), "exposure": list(autoadjust.EXPOSURE_MODES)}
+        except Exception:
+            aa_modes = {"white_balance": ["locked"], "exposure": ["locked"]}
+    one_tap = None
+    for name in ONE_TAP_METHODS:
+        if callable(getattr(service, name, None)):
+            one_tap = name
+            break
+    return {
+        "usb": storage is not None and "usb" in storage,
+        "usb_enabled": bool(usb_block) or bool(usb_cfg.get("enabled")),
+        "usb_api": any(r.startswith("/api/usb") for r in rules),
+        "auto_adjust": aa_cfg is not None,
+        "auto_adjust_modes": aa_modes,
+        "one_tap": one_tap,
+        "reference_roi": aa_cfg is not None and "reference_roi" in aa_cfg,
+        "averaging": "averaging_frames" in status or isinstance(cam.get("averaging"), dict),
+        "raw": "raw_enabled" in status or isinstance(cam.get("raw"), dict),
+        "raw_allowed": _raw_allowed(),
+        "af": af,
+        "sensor_model": model or None,
+        "variant": variant,
+        "height": HEIGHTS.get(variant),
+        "heights": HEIGHTS,
+        "mock": bool(status.get("mock")),
+        "rtc": status.get("rtc_present"),
+    }
+
+
+def _raw_allowed() -> bool:
+    try:
+        from . import capture
+
+        mem = capture.mem_total_mb()
+        return mem is None or mem >= capture.SMALL_BOARD_MEM_MB
+    except Exception:
+        return True
+
+
+def rtc_info(status: dict) -> dict:
+    """RTC + backup battery state (Pi 5: battery charging is set by dtparam rtc_bbat_vchg)."""
+    out = {"present": status.get("rtc_present"), "charging_uv": None, "battery": "unknown"}
+    base = Path("/sys/class/rtc/rtc0")
+    for name in ("charging_voltage", "device/charging_voltage"):
+        p = base / name
+        try:
+            out["charging_uv"] = int(p.read_text().strip())
+            break
+        except (OSError, ValueError):
+            continue
+    if out["present"] is False:
+        out["battery"] = "none"
+    elif out["charging_uv"] is not None:
+        out["battery"] = "charging enabled" if out["charging_uv"] > 0 else "charging off (normal for a non-rechargeable cell)"
+    return out
+
+
+def sharpness_of_jpeg(jpeg: bytes):
+    """Variance of the Laplacian of a JPEG (higher = sharper; compare only for the same scene)."""
+    try:
+        import numpy as np
+        from PIL import Image
+
+        with Image.open(io.BytesIO(jpeg)) as im:
+            g = np.asarray(im.convert("L"), dtype=np.float32)
+        if g.shape[0] < 3 or g.shape[1] < 3:
+            return None
+        lap = (g[1:-1, :-2] + g[1:-1, 2:] + g[:-2, 1:-1] + g[2:, 1:-1] - 4.0 * g[1:-1, 1:-1])
+        return round(float(lap.var()), 1)
+    except Exception:
+        return None
+
+
+def checklist(record: dict, cfg: dict, status: dict, features: dict, clock_drift_s=None) -> list:
+    """The "everything OK?" list shown after the test capture: [{id, ok, text}]."""
+    md = (record or {}).get("metadata") or {}
+    cam = cfg.get("camera") or {}
+    out = []
+
+    def add(cid, ok, text, warn=None):
+        out.append({"id": cid, "ok": bool(ok), "text": text if ok or not warn else warn})
+
+    hi, lo = md.get("ClippedHighPct"), md.get("ClippedLowPct")
+    clip_ok = not ((isinstance(hi, (int, float)) and hi > 1.0) or (isinstance(lo, (int, float)) and lo > 5.0))
+    add("exposure_clip", clip_ok, "Exposure OK: no clipped highlights or crushed shadows",
+        f"Clipping: {hi or 0:.1f}% highlights, {lo or 0:.1f}% shadows")
+    add("exposure_locked", (cam.get("exposure") or {}).get("mode") == "manual",
+        "Exposure is locked", "Exposure is on AUTO: brightness can drift between photos")
+    add("wb_locked", (cam.get("white_balance") or {}).get("mode") == "manual",
+        "White balance (colour) is locked", "White balance is on AUTO: colours can drift between photos")
+    focus_mode = (cam.get("focus") or {}).get("mode")
+    if features.get("af"):
+        add("focus_locked", focus_mode == "manual", "Focus is locked", f"Focus mode is '{focus_mode}', not locked")
+    sd = (cfg.get("schedule") or {}).get("skip_dark") or {}
+    b = (status.get("last_light") or {}).get("brightness")
+    if sd.get("enabled") and isinstance(b, (int, float)):
+        add("not_dark", b >= float(sd.get("min_brightness", 0)),
+            "The test photo is brighter than the dark-skip threshold",
+            "The test photo would count as DARK and be skipped: check the lights / thresholds")
+    if (cam.get("raw") or {}).get("enabled"):
+        add("raw_saved", bool(record.get("raw_file")), "RAW (DNG) file saved", "RAW is on but no DNG was saved")
+    st = status.get("storage") if isinstance(status.get("storage"), dict) else {}
+    medium = (record or {}).get("stored_on") or (record or {}).get("storage") or st.get("active") or "sd"
+    if features.get("usb_enabled"):
+        add("usb", medium == "usb", "Saved to the USB stick", "Saved to the SD card, NOT the USB stick")
+    if status.get("time_synced"):
+        add("clock", True, "Clock synchronised (NTP)")
+    elif isinstance(clock_drift_s, (int, float)):
+        add("clock", abs(clock_drift_s) <= 5, "Clock agrees with this phone",
+            f"Camera clock differs from this phone by {clock_drift_s:+.0f} s: go back to step 1 and sync it")
+    return out
+
+
+def build_report(cfg: dict, status: dict, features: dict, results: dict, extra=None) -> dict:
+    """The setup_report.json document (no secrets)."""
+    cam = cfg.get("camera") or {}
+    doc = {
+        "trellis_setup_report": 1,
+        "software_version": __version__,
+        "written_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "written_local": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "camera_id": cfg.get("camera_id"),
+        "experiment": cfg.get("experiment"),
+        "tray_roi": cfg.get("tray_roi"),
+        "features": {k: v for k, v in features.items() if k != "heights"},
+        "steps": results or {},
+        "settings": {
+            "camera": cam,
+            "schedule": cfg.get("schedule"),
+            "storage": cfg.get("storage"),
+        },
+        "status": {k: status.get(k) for k in ("timezone", "utc_offset", "time_synced", "rtc_present", "mock",
+                                              "storage_medium", "disk_free_mb", "capture_count")},
+    }
+    if extra:
+        doc.update(extra)
+    return scrub_secrets(doc)
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso_utc(s):
+    """'2026-12-14T08:00:00Z' / with offset -> epoch seconds (None if empty). Raises ValueError."""
+    if s in (None, ""):
+        return None
+    txt = str(s).strip().replace("Z", "+00:00")
+    dt = datetime.fromisoformat(txt)
+    if dt.tzinfo is None:
+        dt = dt.astimezone()  # naive = Pi local time
+    return dt.timestamp()
+
+
+def _write_json_atomic(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".part")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False, default=str)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+# --------------------------------------------------------------------------- delayed start
+
+
+class StartTimer:
+    """Enables the schedule at a set time ("start at" in the wizard). Re-armed at service start
+    from experiment.start_utc while the schedule is still off."""
+
+    def __init__(self, service):
+        self.service = service
+        self._timer = None
+        self._lock = threading.Lock()
+        self.when = None
+
+    def arm(self, when: float) -> None:
+        self.cancel()
+        delay = max(0.0, when - time.time())
+        with self._lock:
+            self.when = when
+            self._timer = threading.Timer(delay, self._fire)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            self._timer, self.when = None, None
+
+    def _fire(self) -> None:
+        with self._lock:
+            self._timer, self.when = None, None
+        try:
+            self.service.update_config({"schedule": {"enabled": True}})
+            _log(self.service, {"step": "start", "action": "scheduled_start", "result": "ok"})
+        except Exception:  # pragma: no cover - the service logs the reason
+            _log(self.service, {"step": "start", "action": "scheduled_start", "result": "warn",
+                                "summary": "could not enable the schedule at the planned start"})
+
+
+def _log(service, details: dict) -> None:
+    fn = getattr(service, "log_event", None)
+    if callable(fn):
+        try:
+            fn("setup", scrub_secrets(details))
+        except Exception:
+            pass
+
+
+# --------------------------------------------------------------------------- blueprint
+
+
+def make_blueprint(service) -> Blueprint:
+    bp = Blueprint("setup_wizard", __name__)
+    timer = StartTimer(service)
+    bp.start_timer = timer  # for tests / shutdown
+
+    # Re-arm a pending "start at" after a restart.
+    try:
+        cfg0 = service.cfg
+        exp0 = cfg0.get("experiment") or {}
+        when0 = parse_iso_utc(exp0.get("start_utc"))
+        if (cfg0.get("setup_completed") and when0 and when0 > time.time()
+                and not cfg0["schedule"]["enabled"]):
+            timer.arm(when0)
+    except Exception:
+        pass
+
+    def ok(payload=None, status=200):
+        resp = jsonify(scrub_secrets(dict(payload or {}, ok=True)))
+        resp.status_code = status
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def err(msg, status=400):
+        resp = jsonify({"ok": False, "error": str(msg)})
+        resp.status_code = status
+        return resp
+
+    def body() -> dict:
+        b = request.get_json(silent=True)
+        return b if isinstance(b, dict) else {}
+
+    def status() -> dict:
+        try:
+            return dict(service.status())
+        except Exception as e:  # pragma: no cover
+            return {"error": str(e)}
+
+    def features(st=None, cfg=None):
+        rules = [r.rule for r in current_app.url_map.iter_rules()]
+        return detect_features(st if st is not None else status(), cfg if cfg is not None else service.cfg,
+                               service, rules)
+
+    def has_key(cfg, key) -> bool:
+        return key in cfg
+
+    def apply(patch: dict) -> dict:
+        return service.update_config(patch)
+
+    def target_medium(st: dict, cfg: dict) -> dict:
+        """Free space + floor of where photos will go (USB stick if usable, else SD)."""
+        sto = st.get("storage") if isinstance(st.get("storage"), dict) else None
+        if sto:
+            active = sto.get("active")
+            usb = sto.get("usb") or {}
+            if active == "usb" or (usb and usb.get("mounted") and usb.get("free_mb") is not None):
+                return {"medium": "usb", "free_mb": usb.get("free_mb"), "floor_mb": usb.get("min_free_mb",
+                        cfg["storage"]["min_free_mb"]), "label": usb.get("label"), "size_mb": usb.get("size_mb")}
+            sd = sto.get("sd") or {}
+            return {"medium": "sd", "free_mb": sd.get("free_mb", st.get("disk_free_mb")),
+                    "floor_mb": sd.get("min_free_mb", cfg["storage"]["min_free_mb"])}
+        return {"medium": "sd", "free_mb": st.get("disk_free_mb"), "floor_mb": cfg["storage"]["min_free_mb"]}
+
+    def last_jpeg_mb(st: dict):
+        se = st.get("storage_estimate") or {}
+        lc = st.get("last_capture")
+        # storage_estimate.jpeg_mb is the real size when there is a last capture, else a guess.
+        if lc and isinstance(se.get("jpeg_mb"), (int, float)):
+            return float(se["jpeg_mb"]), (cfg_quality(service.cfg))
+        return None, None
+
+    def cfg_quality(cfg):
+        return cfg["camera"]["jpeg_quality"]
+
+    def plan_from(doc: dict, st: dict, cfg: dict) -> dict:
+        cam = cfg["camera"]
+        q = int(doc.get("jpeg_quality", cam["jpeg_quality"]))
+        res = cam["resolution"]
+        real, real_q = last_jpeg_mb(st)
+        jpeg = jpeg_mb_for(res, q)
+        if real and real_q:
+            jpeg = round(real * jpeg_mb_for(res, q) / jpeg_mb_for(res, real_q), 2)
+        raw = cam.get("raw") or {}
+        raw_on = bool(doc.get("raw_enabled", raw.get("enabled", False)))
+        try:
+            from .capture import raw_size_mb
+
+            raw_mb = raw_size_mb(res)
+        except Exception:
+            raw_mb = round(res[0] * res[1] * 2.0 / 1e6, 1)
+        tgt = target_medium(st, cfg)
+        sched = cfg["schedule"]
+        plan = storage_plan(
+            tgt.get("free_mb"), tgt.get("floor_mb") or 0,
+            days=doc.get("days", (cfg.get("experiment") or {}).get("planned_days", DEFAULT_DAYS)),
+            interval_s=doc.get("interval_seconds", sched["interval_seconds"]),
+            active_hours=doc.get("active_hours", sched.get("active_hours")),
+            jpeg_mb=jpeg, raw_enabled=raw_on, raw_mb=raw_mb,
+            raw_every_n=doc.get("raw_every_n", raw.get("every_n", 1)))
+        plan["medium"] = tgt
+        return plan
+
+    # ------------------------------------------------------------------ page
+
+    @bp.get("/setup")
+    def setup_page():
+        resp = Response(render_template("setup.html", version=__version__))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @bp.get("/setup/setup.js")
+    def setup_js():
+        resp = send_from_directory(STATIC_DIR, "setup.js", mimetype="application/javascript", max_age=0)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    # ------------------------------------------------------------------ state
+
+    @bp.get("/api/setup/state")
+    def state():
+        st = status()
+        cfg = service.cfg
+        feats = features(st, cfg)
+        report = None
+        try:
+            p = _report_dir(service) / REPORT_NAME
+            if p.is_file():
+                report = json.loads(p.read_text(encoding="utf-8"))
+                report = {"written_utc": report.get("written_utc"), "camera_id": report.get("camera_id"),
+                          "experiment": report.get("experiment")}
+        except (OSError, ValueError):
+            report = None
+        return ok({
+            "features": feats,
+            "status": st,
+            "config": {k: cfg.get(k) for k in ("camera_id", "schedule", "camera", "storage", "experiment",
+                                               "tray_roi", "setup_completed")},
+            "config_keys": {"experiment": has_key(cfg, "experiment"), "tray_roi": has_key(cfg, "tray_roi"),
+                            "setup_completed": has_key(cfg, "setup_completed")},
+            "rtc": rtc_info(st),
+            "limits": {"camera_id_max": LABEL_MAX_ID, "name_max": MAX_NAME, "notes_max": MAX_NOTES},
+            "previous_report": report,
+            "start_pending_utc": _iso(timer.when) if timer.when else None,
+            "steps": list(STEPS),
+        })
+
+    @bp.post("/api/setup/step")
+    def step():
+        """Log one wizard step result: {step, result: ok|warn|skipped|info, summary, values}."""
+        b = body()
+        name = b.get("step")
+        result = b.get("result", "info")
+        if name not in STEPS:
+            return err(f"unknown step {name!r}")
+        if result not in RESULTS:
+            return err(f"result must be one of {', '.join(RESULTS)}")
+        details = {"step": name, "result": result, "summary": str(b.get("summary") or "")[:300]}
+        if isinstance(b.get("values"), dict):
+            details["values"] = b["values"]
+        _log(service, details)
+        return ok({"logged": details})
+
+    # ------------------------------------------------------------------ step 2: experiment
+
+    @bp.post("/api/setup/experiment")
+    def experiment():
+        b = body()
+        try:
+            cid = validate_camera_id(b.get("camera_id"))
+            exp = validate_experiment(b)
+        except ValueError as e:
+            return err(e)
+        cfg = service.cfg
+        patch = {"camera_id": cid}
+        if has_key(cfg, "experiment"):
+            patch["experiment"] = exp
+        try:
+            new = apply(patch)
+        except ValueError as e:
+            return err(e)
+        _log(service, {"step": "experiment", "result": "ok", "values": dict(exp, camera_id=cid)})
+        return ok({"camera_id": new.get("camera_id"), "experiment": new.get("experiment", exp),
+                   "stored": "config" if has_key(cfg, "experiment") else "report_only"})
+
+    # ------------------------------------------------------------------ step 3/8/9: storage plan
+
+    @bp.post("/api/setup/estimate")
+    def estimate():
+        b = body()
+        try:
+            plan = plan_from(b, status(), service.cfg)
+        except (TypeError, ValueError, KeyError) as e:
+            return err(f"cannot estimate: {e}")
+        return ok({"plan": plan})
+
+    # ------------------------------------------------------------------ step 4: framing
+
+    @bp.post("/api/setup/tray_roi")
+    def tray_roi():
+        b = body()
+        try:
+            pts = validate_tray_roi(b.get("roi"))
+        except ValueError as e:
+            return err(e)
+        geo = tray_geometry(pts) if pts else None
+        cfg = service.cfg
+        stored = "report_only"
+        if has_key(cfg, "tray_roi"):
+            try:
+                apply({"tray_roi": pts})
+                stored = "config"
+            except ValueError as e:
+                return err(e)
+        _log(service, {"step": "framing", "action": "tray_roi", "result": "ok" if (geo or {}).get("level_ok", True) else "warn",
+                       "values": {"tray_roi": pts, "geometry": geo}})
+        return ok({"tray_roi": pts, "geometry": geo, "stored": stored})
+
+    @bp.post("/api/setup/orientation")
+    def orientation():
+        """{"rotate180": true|false}: both flips on/off together (never one), outline rotated with it."""
+        b = body()
+        if not isinstance(b.get("rotate180"), bool):
+            return err("rotate180 (true/false) required")
+        cfg = service.cfg
+        want = b["rotate180"]
+        cur = bool(cfg["camera"]["hflip"]) and bool(cfg["camera"]["vflip"])
+        patch = {"camera": {"hflip": want, "vflip": want}}
+        if has_key(cfg, "tray_roi") and cfg.get("tray_roi") and want != cur:
+            patch["tray_roi"] = rotate_roi_180(cfg["tray_roi"])
+        try:
+            new = apply(patch)
+        except ValueError as e:
+            return err(e)
+        _log(service, {"step": "framing", "action": "orientation", "result": "ok",
+                       "values": {"hflip": want, "vflip": want}})
+        return ok({"hflip": new["camera"]["hflip"], "vflip": new["camera"]["vflip"], "tray_roi": new.get("tray_roi")})
+
+    # ------------------------------------------------------------------ step 5: focus
+
+    @bp.get("/api/setup/sharpness")
+    def sharpness():
+        try:
+            jpeg, md = service.camera.focus_crop(640, 360)
+        except Exception as e:
+            return err(f"Focus crop failed: {e}", 503)
+        md = md or {}
+        return ok({"sharpness": sharpness_of_jpeg(jpeg), "fom": md.get("FocusFoM"),
+                   "lens_position": md.get("LensPosition")})
+
+    @bp.post("/api/setup/focus")
+    def focus():
+        """{"action": "auto"} = one autofocus cycle, then lock (AF cameras).
+        {"action": "lens", "lens_position": d} = manual lens position (dioptres), locked."""
+        b = body()
+        action = b.get("action")
+        try:
+            if action == "auto":
+                cfg = service.calibrate(parts=["focus"])
+                cal = cfg.get("calibration") or {}
+                res = "ok" if cal.get("af_success") is not False else "warn"
+                _log(service, {"step": "focus", "action": "autofocus", "result": res,
+                               "values": {"lens_position": cfg["camera"]["focus"]["lens_position"],
+                                          "af_success": cal.get("af_success"), "focus_fom": cal.get("focus_fom")}})
+                return ok({"focus": cfg["camera"]["focus"], "calibration": cal})
+            if action == "lens":
+                lp = float(b.get("lens_position"))
+                if not (0.0 <= lp <= 15.0) or not math.isfinite(lp):
+                    return err("lens_position must be 0-15 dioptres")
+                cfg = apply({"camera": {"focus": {"mode": "manual", "lens_position": round(lp, 3)}}})
+                return ok({"focus": cfg["camera"]["focus"]})
+        except (TypeError, ValueError) as e:
+            return err(e)
+        except Exception as e:
+            return err(f"Focus failed: {e}", 500)
+        return err("action must be 'auto' or 'lens'")
+
+    # ------------------------------------------------------------------ step 6: lights / dark-skip
+
+    @bp.post("/api/setup/light")
+    def light():
+        """Measure the light now (no photo saved): {"phase": "on"|"off"}."""
+        phase = body().get("phase")
+        if phase not in ("on", "off"):
+            return err("phase must be 'on' or 'off'")
+        try:
+            st = service.preview_stats()
+        except Exception as e:
+            return err(f"Light measurement failed: {e}", 503)
+        md = st.get("metadata") or {}
+        reading = {"phase": phase, "brightness": st.get("MeanBrightness"), "lux": md.get("Lux"),
+                   "exposure_time_us": md.get("ExposureTime"), "analogue_gain": md.get("AnalogueGain"),
+                   "exposure_mode": service.cfg["camera"]["exposure"]["mode"],
+                   "timestamp_utc": st.get("timestamp_utc")}
+        _log(service, {"step": "lights", "action": f"measure_{phase}", "result": "info", "values": reading})
+        return ok({"reading": reading})
+
+    @bp.post("/api/setup/dark_skip")
+    def dark_skip():
+        """{"on": reading, "off": reading|null, "apply": bool, "active_hours": [..]|null|absent}."""
+        b = body()
+        cfg = service.cfg
+        try:
+            res = dark_thresholds(b.get("on") or {}, b.get("off"), cfg["schedule"]["skip_dark"])
+        except ValueError as e:
+            return err(e)
+        patch = {}
+        if b.get("apply"):
+            patch["schedule"] = {"skip_dark": {"enabled": True, "min_brightness": res["min_brightness"],
+                                               "min_lux": res["min_lux"]}}
+        if "active_hours" in b:
+            patch.setdefault("schedule", {})["active_hours"] = b.get("active_hours") or None
+        if patch:
+            try:
+                apply(patch)
+            except ValueError as e:
+                return err(e)
+        _log(service, {"step": "lights", "action": "dark_skip", "result": "ok" if res["ok"] else "warn",
+                       "values": {"on": b.get("on"), "off": b.get("off"), "thresholds": res,
+                                  "applied": bool(b.get("apply")), "active_hours": b.get("active_hours")}})
+        return ok({"thresholds": res, "applied": bool(b.get("apply")),
+                   "skip_dark": service.cfg["schedule"]["skip_dark"],
+                   "active_hours": service.cfg["schedule"]["active_hours"]})
+
+    # ------------------------------------------------------------------ step 7: colour & exposure
+
+    @bp.post("/api/setup/colour")
+    def colour():
+        """One tap: set colour (white balance) + exposure and lock them, then check clipping."""
+        b = body()
+        feats = features()
+        method = feats.get("one_tap")
+        try:
+            if method:
+                fn = getattr(service, method)
+                try:
+                    result = fn(card=bool(b.get("card")))
+                except TypeError:
+                    result = fn()
+                how = f"auto_adjust:{method}"
+            else:
+                result = service.calibrate(parts=["exposure", "white_balance"])
+                how = "calibrate"
+        except ValueError as e:
+            return err(e)
+        except Exception as e:
+            return err(f"Setting colour failed: {e}", 500)
+        cal = (result or {}).get("calibration") if isinstance(result, dict) else None
+        check = None
+        try:
+            stats = service.preview_stats()
+            check = {"warning": stats.get("warning"), "ClippedHighPct": stats.get("ClippedHighPct"),
+                     "ClippedLowPct": stats.get("ClippedLowPct"), "Histogram": stats.get("Histogram"),
+                     "MeanBrightness": stats.get("MeanBrightness"), "metadata": stats.get("metadata")}
+        except Exception as e:
+            check = {"warning": f"Exposure check failed: {e}"}
+        cam = service.cfg["camera"]
+        settled = (cal or {}).get("settled")
+        good = not check.get("warning") and settled is not False
+        _log(service, {"step": "colour", "action": "set_colour_lock", "result": "ok" if good else "warn",
+                       "values": {"method": how, "card": bool(b.get("card")), "settled": settled,
+                                  "exposure": cam["exposure"], "white_balance": cam["white_balance"],
+                                  "clipped_high_pct": check.get("ClippedHighPct"),
+                                  "clipped_low_pct": check.get("ClippedLowPct")}})
+        return ok({"method": how, "calibration": cal, "check": check, "exposure": cam["exposure"],
+                   "white_balance": cam["white_balance"], "good": good})
+
+    @bp.post("/api/setup/colour_mode")
+    def colour_mode():
+        """{"mode": "locked" | "daily" | "reference"} for changing light (needs auto-adjust except 'locked')."""
+        mode = body().get("mode")
+        if mode not in ("locked", "daily", "reference"):
+            return err("mode must be locked, daily or reference")
+        cfg = service.cfg
+        aa = cfg["camera"].get("auto_adjust")
+        if not isinstance(aa, dict):
+            if mode != "locked":
+                return err("This camera's software has no auto-adjust modes yet; only 'locked' is available")
+            _log(service, {"step": "colour", "action": "mode", "result": "ok", "values": {"mode": "locked"}})
+            return ok({"mode": "locked", "stored": "implicit"})
+        if mode == "reference" and not aa.get("reference_roi"):
+            return err("Reference mode needs a grey-card area (reference ROI): set it in Settings first")
+        patch = {"locked": {"white_balance": "locked", "exposure": "locked"},
+                 "daily": {"white_balance": "daily", "exposure": "daily"},
+                 "reference": {"white_balance": "reference", "exposure": "locked"}}[mode]
+        try:
+            apply({"camera": {"auto_adjust": patch}})
+        except ValueError as e:
+            return err(e)
+        _log(service, {"step": "colour", "action": "mode", "result": "ok", "values": dict(patch, mode=mode)})
+        return ok({"mode": mode, "auto_adjust": service.cfg["camera"].get("auto_adjust"), "stored": "config"})
+
+    # ------------------------------------------------------------------ steps 8/9: plain settings
+
+    ALLOWED = {
+        "camera": {"averaging": {"frames"}, "raw": {"enabled", "every_n"}, "jpeg_quality": None},
+        "schedule": {"interval_seconds": None, "active_hours": None},
+    }
+
+    def _allowed(patch, spec, path=""):
+        for k, v in patch.items():
+            if k not in spec:
+                raise ValueError(f"setting '{path}{k}' cannot be changed from the wizard")
+            sub = spec[k]
+            if isinstance(sub, dict):
+                if not isinstance(v, dict):
+                    raise ValueError(f"'{path}{k}' must be an object")
+                _allowed(v, sub, f"{path}{k}.")
+            elif isinstance(sub, set):
+                if not isinstance(v, dict) or not set(v) <= sub:
+                    raise ValueError(f"'{path}{k}': only {', '.join(sorted(sub))}")
+
+    @bp.post("/api/setup/apply")
+    def apply_settings():
+        """{"step": "quality"|"schedule", "patch": {...}} - limited to image-quality and schedule keys."""
+        b = body()
+        name, patch = b.get("step"), b.get("patch")
+        if name not in STEPS or not isinstance(patch, dict):
+            return err("step and patch required")
+        try:
+            _allowed(patch, ALLOWED)
+            new = apply(patch)
+        except ValueError as e:
+            return err(e)
+        _log(service, {"step": name, "action": "apply", "result": "ok", "values": patch})
+        return ok({"config": {k: new.get(k) for k in ("camera", "schedule")}})
+
+    # ------------------------------------------------------------------ step 10: test + start
+
+    @bp.post("/api/setup/test_capture")
+    def test_capture():
+        try:
+            rec = service.capture_now(trigger="manual")
+        except Exception as e:
+            return err(f"Test capture failed: {e}", 500)
+        try:
+            from .web import _decorate_record
+
+            rec = _decorate_record(rec)
+        except Exception:
+            pass
+        st = status()
+        cfg = service.cfg
+        feats = features(st, cfg)
+        drift = None
+        try:
+            phone_ms = body().get("phone_epoch_ms")
+            if phone_ms is not None:
+                drift = float(phone_ms) / 1000.0 - time.time()
+        except (TypeError, ValueError):
+            drift = None
+        items = checklist(rec or {}, cfg, st, feats, drift)
+        all_ok = all(i["ok"] for i in items)
+        md = (rec or {}).get("metadata") or {}
+        _log(service, {"step": "start", "action": "test_capture", "result": "ok" if all_ok else "warn",
+                       "values": {"file": (rec or {}).get("file"), "checks": {i["id"]: i["ok"] for i in items},
+                                  "exposure_time_us": md.get("ExposureTime"), "analogue_gain": md.get("AnalogueGain"),
+                                  "lens_position": md.get("LensPosition")}})
+        return ok({"record": rec, "checklist": items, "all_ok": all_ok,
+                   "brightness": (st.get("last_light") or {}).get("brightness"),
+                   "storage_medium": (rec or {}).get("stored_on") or st.get("storage_medium") or "sd"})
+
+    @bp.post("/api/setup/finish")
+    def finish():
+        """{"start": "now"|"at"|"later", "start_at": ISO, "results": {step: {...}}} -> schedule on,
+        setup_completed true, setup_report.json written."""
+        b = body()
+        start = b.get("start", "now")
+        if start not in ("now", "at", "later"):
+            return err("start must be now, at or later")
+        when = None
+        if start == "at":
+            try:
+                when = parse_iso_utc(b.get("start_at"))
+            except (TypeError, ValueError):
+                return err("start_at: invalid date/time")
+            if when is None or when <= time.time():
+                return err("start_at must be in the future")
+            if when > time.time() + 30 * 86400:
+                return err("start_at: at most 30 days ahead")
+        cfg = service.cfg
+        patch = {"schedule": {"enabled": start == "now"}}
+        if has_key(cfg, "setup_completed"):
+            patch["setup_completed"] = True
+        if has_key(cfg, "experiment"):
+            exp = dict(cfg.get("experiment") or {})
+            exp["setup_utc"] = _iso(time.time())
+            exp["start_utc"] = _iso(when) if when else (_iso(time.time()) if start == "now" else None)
+            patch["experiment"] = exp
+        try:
+            apply(patch)
+        except ValueError as e:
+            return err(e)
+        if when:
+            timer.arm(when)
+        else:
+            timer.cancel()
+        st = status()
+        cfg = service.cfg
+        feats = features(st, cfg)
+        results = b.get("results") if isinstance(b.get("results"), dict) else {}
+        report = build_report(cfg, st, feats, results, extra={
+            "start": {"mode": start, "start_utc": _iso(when) if when else (_iso(time.time()) if start == "now" else None)}})
+        paths = []
+        for d in _report_dirs(service):
+            try:
+                _write_json_atomic(d / REPORT_NAME, report)
+                paths.append(str(d / REPORT_NAME))
+            except OSError as e:
+                current_app.logger.error("writing %s failed: %s", d / REPORT_NAME, e)
+        counts = {}
+        for r in results.values():
+            if isinstance(r, dict):
+                counts[r.get("result", "info")] = counts.get(r.get("result", "info"), 0) + 1
+        _log(service, {"step": "start", "action": "finish", "result": "ok", "values": {
+            "start": start, "start_utc": report["start"]["start_utc"], "report": paths, "results": counts}})
+        return ok({"report_paths": paths, "start": report["start"], "schedule_enabled": cfg["schedule"]["enabled"],
+                   "setup_completed": cfg.get("setup_completed", True), "report": report})
+
+    @bp.get("/api/setup/report")
+    def report():
+        p = _report_dir(service) / REPORT_NAME
+        if not p.is_file():
+            return err("no setup report yet", 404)
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return err(f"cannot read report: {e}", 500)
+        return ok({"report": doc})
+
+    return bp
+
+
+def _report_dir(service) -> Path:
+    try:
+        d = getattr(service, "active_dir", None)
+        if d:
+            return Path(d)
+    except Exception:
+        pass
+    return Path(service.data_dir)
+
+
+def _report_dirs(service) -> list:
+    """Where setup_report.json goes: next to events.csv (USB stick or SD), plus the SD data dir."""
+    out = [_report_dir(service)]
+    sd = Path(service.data_dir)
+    if sd not in out:
+        out.append(sd)
+    return out
+
+
+def should_redirect(cfg: dict, status: dict) -> bool:
+    """First-boot redirect from / to /setup: setup never completed AND no photos taken yet (so an
+    upgraded camera that is already running an experiment is not interrupted)."""
+    if cfg.get("setup_completed") is not False:
+        return False
+    try:
+        return int(status.get("capture_count") or 0) == 0
+    except (TypeError, ValueError):
+        return False

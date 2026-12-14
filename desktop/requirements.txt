@@ -1,0 +1,8 @@
+numpy
+opencv-python-headless
+pillow
+imageio-ffmpeg
+# trellis_dashboard (python -m trellis_dashboard LIBRARY_DIR)
+flask>=2.2
+# trellis_segment (python -m trellis_segment DATA_DIR): the colour backend runs with the packages
+# above + scipy/pyyaml; the SAM 3 backend needs a separate venv: see requirements-sam.txt

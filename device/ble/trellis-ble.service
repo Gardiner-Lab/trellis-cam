@@ -1,0 +1,26 @@
+# Trellis Cam - BLE hotspot toggle (GATT peripheral on BlueZ).
+# Installed by device/ble/install_ble.sh as /etc/systemd/system/trellis-ble.service.
+#
+# Runs as root: it registers a GATT application/advertisement with bluetoothd (the
+# default D-Bus policy for org.bluez only allows root and the "bluetooth" group) and
+# switches the NetworkManager hotspot via hotspot.sh, which rewrites
+# /etc/NetworkManager/dnsmasq-shared.d and calls nmcli (root-only for system connections).
+[Unit]
+Description=Trellis BLE hotspot toggle
+Wants=bluetooth.service NetworkManager.service
+After=bluetooth.service NetworkManager.service dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/trellis-cam/ble/trellis_ble.py --config /etc/trellis/ble.conf
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+# Light hardening that does not get in the way of nmcli / hotspot.sh:
+PrivateTmp=yes
+ProtectHome=read-only
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

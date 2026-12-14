@@ -1,0 +1,4 @@
+# Trellis Cam: start trellis-usb-mount.service when a USB partition with the photo-stick label
+# is plugged in. Installed by install.sh --usb-storage as /etc/udev/rules.d/99-trellis-usb.rules
+# (@LABEL@ is replaced with storage.usb.label, default TRELLIS).
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_LABEL}=="@LABEL@", TAG+="systemd", ENV{SYSTEMD_WANTS}+="trellis-usb-mount.service"

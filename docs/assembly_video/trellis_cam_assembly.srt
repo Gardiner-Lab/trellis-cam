@@ -1,0 +1,100 @@
+1
+00:00:00,000 --> 00:00:05,000
+Trellis Cam: case assembly
+Pi 5 + Camera Module 3 Wide, long-cable (200 mm Z-fold) case
+
+2
+00:00:05,000 --> 00:00:16,000
+Step 1/18: Parts
+Printed body + lid (wide, fold-200), Pi 5, Camera Module 3 Wide, 200 mm Standard-Mini cable, 11 inserts, screws, heatsink, RTC cell, mount
+
+3
+00:00:16,000 --> 00:00:25,000
+Step 2/18: Heat-set inserts: camera bosses
+4 × M2 inserts into the camera bosses (body, front wall). Iron ~220 °C for these thin bosses; straight, light pressure, stop flush.
+
+4
+00:00:25,000 --> 00:00:33,000
+Step 3/18: Heat-set inserts: Pi standoffs
+4 × M2.5 inserts into the Pi standoffs on the lid's back wall. Iron ~230 °C. Lay the lid on its back so the standoffs point up.
+
+5
+00:00:33,000 --> 00:00:40,000
+Step 4/18: Heat-set inserts: lid screw blocks
+3 × M3 inserts into the lid blocks (2 front, 1 back), ~230 °C. Only 3: the 4th corner is next to the Wi-Fi antenna.
+
+6
+00:00:40,000 --> 00:00:46,000
+Step 5/18: Window (optional)
+Optional: glue the Ø15 × 1 mm window into the front pocket with a thin bead of clear silicone. Let it cure before the camera goes in.
+
+7
+00:00:46,000 --> 00:00:53,000
+Step 6/18: Heatsink on the SoC
+Stick the heatsink (max 10 mm tall) on the SoC, the big metal-lidded chip. Hold boards by the edges; touch earth first.
+
+8
+00:00:53,000 --> 00:01:02,000
+Step 7/18: Cable into the Pi 5
+22-pin end into the CAM/DISP port nearer the Ethernet jack, contacts away from the flap (toward Ethernet). Close the flap, tug gently.
+
+9
+00:01:02,000 --> 00:01:12,000
+Step 8/18: Pi 5 into the lid
+Pi on the 4 standoffs: components facing you, microSD end to the open bottom, USB-C to the cutout wall. 4 × M2.5 × 6, snug.
+
+10
+00:01:12,000 --> 00:01:20,000
+Step 9/18: RTC battery (optional)
+Peel the pad, stick the cell inside the ring on the USB-C wall, lead toward the bottom; plug it into J5 "BAT".
+
+11
+00:01:20,000 --> 00:01:32,000
+Step 10/18: Camera into the body
+Peel the lens film. 15-pin end into the camera, contacts toward its PCB. Slide it in from behind, connector edge UP; 4 × M2 × 5, snug only.
+
+12
+00:01:32,000 --> 00:01:41,000
+Step 11/18: Test before folding
+Power up and run  rpicam-hello --list-cameras  (expect imx708_wide), then  rpicam-still -o test.jpg.  Power down before touching the cable.
+
+13
+00:01:41,000 --> 00:01:54,000
+Step 12/18: Fold the ribbon into a Z
+Work from the camera: up, top fold over a ~6 mm round former, down, bottom fold, back up. Never pinch or crease a fold.
+
+14
+00:01:54,000 --> 00:02:04,000
+Step 13/18: Lower the lid
+Lower the lid slowly and straight; the bottom fold rolls down. If anything resists: stop, lift, re-dress the folds. Never force it.
+
+15
+00:02:04,000 --> 00:02:12,000
+Step 14/18: Re-test, lid resting on
+With the lid resting on, repeat the rpicam test. Shine a torch up through the floor vents: the bottom fold should look round, not flattened.
+
+16
+00:02:12,000 --> 00:02:20,000
+Step 15/18: Lid screws
+3 × M3 × 8 button-head screws from underneath the floor. Snug, not tight: they go into heat-set inserts in PETG.
+
+17
+00:02:20,000 --> 00:02:27,000
+Step 16/18: microSD card
+Push the flashed card in through the floor slot until it seats. To remove it, grip the tail in the scoop with a fingernail.
+
+18
+00:02:27,000 --> 00:02:37,000
+Step 17/18: GoPro mount
+Slide the mount onto the 2 fingers, push the M5 thumb screw through and tighten finger-tight. Wet sites: vents and USB-C sideways or down.
+
+19
+00:02:37,000 --> 00:02:48,000
+Step 18/18: Hang it lens-down
+Lens down, centred over the tray, front face level. CM3 Wide: ~30-40 cm above the plants. Add a safety tether.
+
+20
+00:02:48,000 --> 00:02:55,000
+Done: Trellis Cam assembled
+Full steps: hardware/case/README.md, docs/BUILD.md; checks: docs/prototype/TEST_PLAN.md
+

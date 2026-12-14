@@ -1,0 +1,143 @@
+# Trellis Cam - example configuration.
+# Copy to the path passed with --config (e.g. ~/trellis/config.yaml).
+# Any key you leave out falls back to the built-in default. Most settings can
+# also be changed from the web UI, which rewrites this file.
+
+# Used in every file name: <camera_id>_YYYYMMDDTHHMMSSZ.jpg
+# Letters, digits, '.', '_' and '-' only.
+camera_id: trellis-01
+
+# Where photos are stored (on the SD card). Layout:
+#   <data_dir>/YYYY-MM-DD/<camera_id>_YYYYMMDDTHHMMSSZ.jpg   folder = local date, name = UTC time
+#   <data_dir>/YYYY-MM-DD/<same name>.json                    metadata sidecar
+#   <data_dir>/.thumbs/YYYY-MM-DD/<same name>.jpg             thumbnail for the web UI
+#   <data_dir>/captures.csv                                   one row per capture
+#   <data_dir>/skipped.csv                                    scheduled slots skipped as dark
+#   <data_dir>/events.csv                                     calibrations, settings changes, pause/resume,
+#                                                             clock sets, restarts (possible data discontinuities)
+# Each sidecar's "metadata" also holds an exposure check of the photo: Histogram (64 luma bins,
+# % of pixels each), ClippedHighPct (any channel >= 250) and ClippedLowPct (all channels <= 5).
+data_dir: ~/trellis-data
+
+schedule:
+  enabled: true
+  # Seconds between photos (minimum 10). Captures are aligned to the wall clock:
+  # 600 -> hh:00, hh:10, hh:20, ... (UTC-epoch aligned).
+  interval_seconds: 600
+  # Only capture between these LOCAL times. May wrap midnight, e.g. ["20:00", "06:00"].
+  # null = capture around the clock.
+  active_hours: null
+  # active_hours: ["06:00", "22:00"]
+  # Skip scheduled shots when the lights are off. A frame is "dark" if its mean brightness
+  # (0-255) is below min_brightness OR the camera's lux estimate is below min_lux (0 disables
+  # that test). Skipped frames are NOT saved; each skip is logged to <data_dir>/skipped.csv.
+  # Manual "Capture now" shots are never skipped. Tune with the Status tab's "Light (last frame)".
+  skip_dark:
+    enabled: true
+    min_brightness: 10
+    min_lux: 5.0
+
+camera:
+  # Camera Module 3 full resolution (16:9).
+  resolution: [4608, 2592]
+  jpeg_quality: 93          # 1-100
+  hflip: true              # both true = rotate 180 degrees (default: the Trellis Cam case mounts
+  vflip: true              # the camera upside down). Set both to false for an upright camera.
+
+  # For research timelapses use "manual" (or press "Calibrate & lock" in the web UI)
+  # so every frame is shot with identical settings. "Lock only: Exposure / White balance /
+  # Focus" in the web UI re-measures just one of them. Settings tab -> "Copy settings to
+  # another camera" exports/imports the camera + schedule sections (not camera_id/data_dir/web).
+  exposure:
+    mode: auto              # auto | manual
+    exposure_time_us: 20000 # used when mode = manual (microseconds)
+    analogue_gain: 1.0      # used when mode = manual (IMX708 sensor max ~16; values up to 64 are accepted)
+
+  white_balance:
+    mode: auto              # auto | manual
+    colour_gains: [2.0, 1.6]  # [red, blue], used when mode = manual
+
+  focus:
+    # auto       = run one autofocus cycle before every photo
+    # continuous = continuous autofocus
+    # manual     = fixed lens position (recommended once focused)
+    mode: auto
+    lens_position: 2.0      # dioptres = 1 / distance in metres (2.0 = 50 cm, 0 = infinity)
+
+  # Noise reduction by frame averaging. Plants are (nearly) static, so averaging N consecutive
+  # full-resolution frames lowers random noise by ~sqrt(N) (4 frames -> /2, 8 -> /2.8), roughly
+  # what a sensor with N x the area would give. 1 = off (default); allowed 1-16; 4-8 recommended.
+  # A photo then takes ~N frame times (~0.07 s per frame for the Camera Module 3 at 4608x2592,
+  # ~0.1 s for the HQ Camera at 4056x3040; longer with long exposures). Lock the exposure first
+  # (manual mode / "Calibrate & lock"): with auto exposure the frames may differ and the sidecar
+  # gets AveragingWithAutoExposure: true. On boards with < 1 GB RAM (Pi Zero 2 W) at most 4 frames
+  # are used. Sidecar metadata: AveragedFrames, AveragingSpanS (first -> last frame), FrameWallTime
+  # = middle of the burst (the file name uses the same time). Dark-skip is decided on the first
+  # frame, before the other N-1 are taken.
+  averaging:
+    frames: 1
+
+  # RAW: also save the sensor's raw data as <same name>.dng next to the JPEG, from the FIRST frame
+  # of each capture (not averaged), on every every_n-th kept photo (1 = every photo). The sidecar
+  # gets "raw_file": "<name>.dng" (null otherwise). A DNG is ~24 MB at 12 MP: at the default 10-min
+  # interval (144 photos/day) that is ~3.5 GB/day with every_n: 1 (~0.5 GB/day with every_n: 6).
+  # A DNG is skipped (the JPEG is still taken) if it would push free space below min_free_mb.
+  # Needs >= 1 GB RAM: refused on a Pi Zero 2 W. Day ZIPs include DNGs only via ?raw=1
+  # (Gallery -> "+RAW").
+  raw:
+    enabled: false
+    every_n: 1
+
+storage:
+  min_free_mb: 500          # skip captures (and report an error) below this much free space
+  # RAW goes first when space runs low: no DNG once free space would drop below
+  # min_free_mb + raw_reserve_mb (+ one DNG); JPEGs continue down to min_free_mb.
+  # Status shows "RAW (DNG) paused" while this is happening.
+  raw_reserve_mb: 2048
+  thumbnail_width: 480
+
+  # Removable USB-stick storage (install with: sudo bash device/install.sh --usb-storage).
+  # While a stick with this exFAT label is mounted and writable, photos go to
+  #   <mount_point>/trellis-data/<camera_id>/   (same layout as data_dir, incl. its own
+  #   captures.csv / skipped.csv / events.csv - the CSVs live with the photos)
+  # Every sidecar and captures.csv row records where the photo was WRITTEN: "storage": usb|sd
+  # plus the volume label / UUID. Prepare a stick: sudo bash device/usb_storage.sh prepare /dev/sdX
+  # (or format it exFAT, label TRELLIS, on Windows / macOS).
+  # Always use Status -> "Eject USB stick" (POST /api/usb/eject) before pulling it out. A new stick
+  # is mounted automatically and capturing to it resumes; photos saved to the SD card meanwhile
+  # can be moved with "Move N photos from SD to USB" (copy, verify size + SHA-256, then delete).
+  usb:
+    enabled: false
+    label: TRELLIS            # exFAT volume label (1-11 letters/digits/_/-); must match /etc/trellis/usb.conf
+    mount_point: /media/trellis-usb
+    required: false           # true: a missing stick is an error (red dot, diagnose FAIL) instead of a warning
+    fallback: sd              # stick missing / ejected / read-only / full:
+                              #   sd   = save to data_dir on the SD card (status: "USB stick missing, saving to SD")
+                              #   skip = don't capture; each slot is logged to skipped.csv with reason no_storage
+    sd_reserve_mb: 2048       # while falling back to the SD card, keep this much MORE free than min_free_mb
+                              # (protects the OS on the same card during a long outage with RAW on)
+
+# --- Example: 3-week research run, full resolution + RAW on every photo, on a USB stick --------
+# 144 photos/day x (~24 MB DNG + ~3.5-7 MB JPEG) = ~4.5 GB/day, ~85-95 GB per 3 weeks:
+# use a 256 GB stick (128 GB is the bare minimum: ~70-75 % full after 3 weeks). Merge these keys
+# into the sections above (YAML allows each top-level key only once):
+#
+# schedule:
+#   interval_seconds: 600
+# camera:
+#   raw:
+#     enabled: true
+#     every_n: 1
+# storage:
+#   usb:
+#     enabled: true
+#     fallback: sd            # a missing stick fills the SD card at ~4.5 GB/day; RAW stops first
+
+live:
+  # Size of the low-resolution live-view stream (same 16:9 aspect as the main image).
+  width: 1280
+  height: 720
+
+web:
+  host: 0.0.0.0
+  port: 8080              # installed service overrides this with --port 80 (needed for the captive portal)

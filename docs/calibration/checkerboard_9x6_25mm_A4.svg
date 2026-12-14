@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210">
+<title>Trellis lens-calibration checkerboard: 10 x 7 squares (9 x 6 inner corners), 25 mm squares, A4 landscape</title>
+<rect width="297" height="210" fill="#fff"/>
+<g fill="#000">
+<rect x="23.5" y="17.5" width="25" height="25"/>
+<rect x="73.5" y="17.5" width="25" height="25"/>
+<rect x="123.5" y="17.5" width="25" height="25"/>
+<rect x="173.5" y="17.5" width="25" height="25"/>
+<rect x="223.5" y="17.5" width="25" height="25"/>
+<rect x="48.5" y="42.5" width="25" height="25"/>
+<rect x="98.5" y="42.5" width="25" height="25"/>
+<rect x="148.5" y="42.5" width="25" height="25"/>
+<rect x="198.5" y="42.5" width="25" height="25"/>
+<rect x="248.5" y="42.5" width="25" height="25"/>
+<rect x="23.5" y="67.5" width="25" height="25"/>
+<rect x="73.5" y="67.5" width="25" height="25"/>
+<rect x="123.5" y="67.5" width="25" height="25"/>
+<rect x="173.5" y="67.5" width="25" height="25"/>
+<rect x="223.5" y="67.5" width="25" height="25"/>
+<rect x="48.5" y="92.5" width="25" height="25"/>
+<rect x="98.5" y="92.5" width="25" height="25"/>
+<rect x="148.5" y="92.5" width="25" height="25"/>
+<rect x="198.5" y="92.5" width="25" height="25"/>
+<rect x="248.5" y="92.5" width="25" height="25"/>
+<rect x="23.5" y="117.5" width="25" height="25"/>
+<rect x="73.5" y="117.5" width="25" height="25"/>
+<rect x="123.5" y="117.5" width="25" height="25"/>
+<rect x="173.5" y="117.5" width="25" height="25"/>
+<rect x="223.5" y="117.5" width="25" height="25"/>
+<rect x="48.5" y="142.5" width="25" height="25"/>
+<rect x="98.5" y="142.5" width="25" height="25"/>
+<rect x="148.5" y="142.5" width="25" height="25"/>
+<rect x="198.5" y="142.5" width="25" height="25"/>
+<rect x="248.5" y="142.5" width="25" height="25"/>
+<rect x="23.5" y="167.5" width="25" height="25"/>
+<rect x="73.5" y="167.5" width="25" height="25"/>
+<rect x="123.5" y="167.5" width="25" height="25"/>
+<rect x="173.5" y="167.5" width="25" height="25"/>
+<rect x="223.5" y="167.5" width="25" height="25"/>
+</g>
+<text x="148.5" y="205" font-family="Arial, sans-serif" font-size="3.2" text-anchor="middle" fill="#666">Trellis checkerboard - 9 x 6 inner corners - nominal 25.0 mm squares - print at 100 % / actual size, then MEASURE a square and record the real size</text>
+</svg>

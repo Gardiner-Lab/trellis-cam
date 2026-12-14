@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Trellis hotspot</title>
+<style>
+  :root { --ok:#2e7d32; --off:#6b6b6b; --warn:#b26a00; --err:#c62828; --bg:#f6f7f4; --fg:#1d1f1c; --card:#fff; --line:#d9ddd3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151714; --fg:#e8eae4; --card:#1f221e; --line:#353a33; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:28rem; margin:0 auto; padding:1rem; }
+  h1 { font-size:1.3rem; margin:.2rem 0 1rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem; margin-bottom:1rem; }
+  button { font:inherit; padding:.8rem 1rem; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--ok); color:#fff; border-color:transparent; }
+  button.danger { background:#444; color:#fff; border-color:transparent; }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1 1 0; }
+  .big { font-size:1.15rem; padding:1rem; }
+  #state { display:inline-block; min-width:6.5rem; text-align:center; padding:.35rem .8rem; border-radius:999px; font-weight:600; color:#fff; background:var(--off); }
+  #state.on { background:var(--ok); } #state.starting, #state.stopping { background:var(--warn); } #state.unknown { background:var(--err); }
+  input[type=password], input[type=text] { font:inherit; padding:.7rem; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); width:100%; letter-spacing:.15em; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:.25rem .8rem; margin:.6rem 0 0; }
+  dt { opacity:.7; } dd { margin:0; word-break:break-all; }
+  #msg { min-height:1.4em; margin:.6rem 0 0; }
+  .err { color:var(--err); } .muted { opacity:.7; font-size:.9rem; }
+  label.inline { display:flex; gap:.4rem; align-items:center; margin-top:.5rem; font-size:.95rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Trellis camera hotspot</h1>
+
+  <div class="card" id="unsupported" hidden>
+    <strong>Web Bluetooth is not available in this browser.</strong>
+    <p class="muted">Use Chrome (or Edge) on Android, Windows, macOS, Linux or ChromeOS. iOS Safari does not
+      support Web Bluetooth: on iPhone use the <em>Bluefy</em> browser, or the free <em>nRF Connect</em> app
+      (see README). The page must be opened over <code>https://</code> (or <code>file://</code> /
+      <code>localhost</code>).</p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button id="connect" class="primary grow big">Connect to camera</button>
+      <button id="disconnect" hidden>Disconnect</button>
+    </div>
+    <p id="devname" class="muted"></p>
+  </div>
+
+  <div class="card">
+    <div class="row"><span>Hotspot:</span> <span id="state">-</span>
+      <button id="refresh" disabled style="margin-left:auto">Refresh</button></div>
+    <dl id="details"></dl>
+  </div>
+
+  <div class="card">
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="6-digit PIN">
+    <label class="inline"><input type="checkbox" id="remember"> Remember PIN on this device</label>
+    <label class="inline"><input type="checkbox" id="showpin"> Show PIN</label>
+    <div class="row" style="margin-top:.8rem">
+      <button id="on" class="primary grow big" disabled>Turn ON</button>
+      <button id="off" class="danger grow big" disabled>Turn OFF</button>
+    </div>
+    <p id="msg" role="status"></p>
+  </div>
+
+  <p class="muted">After turning the hotspot on, join its Wi-Fi network; the camera page usually opens by
+    itself, otherwise go to <code>http://10.42.0.1/</code>. The hotspot switches itself off after a while
+    with no phone connected.</p>
+</main>
+
+<script>
+"use strict";
+const SVC    = "a5520001-27c6-44ee-8979-b973bc7a8973";
+const HOT    = "a5520002-27c6-44ee-8979-b973bc7a8973";
+const STATUS = "a5520003-27c6-44ee-8979-b973bc7a8973";
+const RESULT = "a5520004-27c6-44ee-8979-b973bc7a8973";
+const PIN_KEY = "trellis-ble-pin";
+
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+let device = null, chHot = null, chStatus = null, chResult = null, busy = false;
+
+function msg(text, isErr) { const m = $("msg"); m.textContent = text || ""; m.className = isErr ? "err" : ""; }
+function setConnected(c) {
+  $("on").disabled = $("off").disabled = $("refresh").disabled = !c || busy;
+  $("disconnect").hidden = !c;
+  $("connect").textContent = c ? "Connected" : (device ? "Reconnect" : "Connect to camera");
+  $("connect").disabled = c;
+}
+function showState(s) {
+  const el = $("state");
+  el.textContent = s; el.className = /^(on|off|starting|stopping|unknown)$/.test(s) ? s : "";
+}
+function showStatus(obj) {
+  const dl = $("details"); dl.textContent = "";
+  const rows = [["Wi-Fi name", obj.ssid], ["Address", obj.ip ? "http://" + obj.ip + "/" : null],
+    ["Phones connected", obj.clients], ["Captures", obj.captures],
+    ["Auto-off in", obj.off_in != null ? Math.ceil(obj.off_in / 60) + " min" : null]];
+  for (const [k, v] of rows) {
+    if (v === undefined || v === null) continue;
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k; dd.textContent = String(v); dl.append(dt, dd);
+  }
+  if (obj.hotspot) showState(obj.hotspot);
+}
+const text = (dv) => dec.decode(dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength));
+
+async function readStatus() {
+  if (!chStatus) return;
+  try { showStatus(JSON.parse(text(await chStatus.readValue()))); }
+  catch (e) { console.warn("status read failed", e); }
+}
+function describeResult(r) {
+  if (r.startsWith("ok:on")) return ["Hotspot is ON.", false];
+  if (r.startsWith("ok:off")) return ["Hotspot is OFF.", false];
+  if (r.startsWith("auto-ok:off")) return ["Hotspot was switched off automatically (no phones connected).", false];
+  if (r.startsWith("pending:")) return ["Working... (" + r.slice(8) + ")", false];
+  if (r.startsWith("err:pin")) return ["Wrong PIN " + r.slice(7).trim(), true];
+  if (r.startsWith("err:locked")) return ["Too many wrong PINs - locked for " + r.slice(11), true];
+  if (r.startsWith("err:busy")) return ["Busy, try again in a moment.", true];
+  if (r.startsWith("err:format")) return ["Bad command format.", true];
+  if (r.startsWith("err:")) return ["Failed: " + r.slice(4), true];
+  return [r, false];
+}
+
+const hooked = new WeakSet();  // reconnects may hand back the same characteristic objects
+function hook(ch, fn) { if (!hooked.has(ch)) { hooked.add(ch); ch.addEventListener("characteristicvaluechanged", fn); } }
+
+async function connect() {
+  if (!navigator.bluetooth) { $("unsupported").hidden = false; return; }
+  try {
+    if (!device) {
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SVC] }, { namePrefix: "Trellis" }, { namePrefix: "trellis" }],
+        optionalServices: [SVC],
+      });
+      device.addEventListener("gattserverdisconnected", () => {
+        chHot = chStatus = chResult = null; setConnected(false); showState("-"); msg("Disconnected.");
+      });
+    }
+    msg("Connecting...");
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    chHot = await svc.getCharacteristic(HOT);
+    chStatus = await svc.getCharacteristic(STATUS);
+    chResult = await svc.getCharacteristic(RESULT);
+    $("devname").textContent = device.name ? "Device: " + device.name : "";
+    hook(chHot, (e) => { showState(text(e.target.value)); readStatus(); });
+    // Status notifications may be truncated to the link MTU: treat them as a hint and re-read.
+    hook(chStatus, () => readStatus());
+    hook(chResult, (e) => {
+      const r = text(e.target.value), [m, bad] = describeResult(r);
+      msg(m, bad);
+      if (!r.startsWith("pending:")) { busy = false; setConnected(true); }
+    });
+    for (const c of [chHot, chStatus, chResult]) {
+      try { await c.startNotifications(); } catch (e) { console.warn("notify failed", e); }
+    }
+    showState(text(await chHot.readValue()));
+    await readStatus();
+    setConnected(true);
+    msg("Connected.");
+  } catch (e) {
+    if (e && e.name === "NotFoundError") { msg("No camera selected."); return; }
+    msg("Connection failed: " + (e && e.message ? e.message : e), true);
+    setConnected(false);
+  }
+}
+
+async function send(cmd) {
+  const pin = $("pin").value.trim();
+  if (!/^[0-9A-Za-z]{4,16}$/.test(pin)) { msg("Enter the PIN first (printed by install_ble.sh).", true); $("pin").focus(); return; }
+  if ($("remember").checked) localStorage.setItem(PIN_KEY, pin); else localStorage.removeItem(PIN_KEY);
+  busy = true; setConnected(true); msg("Sending...");
+  const data = enc.encode(pin + ":" + cmd);
+  try {
+    if (chHot.writeValueWithResponse) await chHot.writeValueWithResponse(data); else await chHot.writeValue(data);
+    msg(cmd === "on" ? "Starting hotspot (takes ~5-15 s)..." : "Stopping hotspot...");
+    // The final result arrives as a Result notification; fall back to a timeout.
+    setTimeout(() => { if (busy) { busy = false; setConnected(!!chHot); readStatus(); } }, 30000);
+  } catch (e) {
+    busy = false; setConnected(!!chHot);
+    // The ATT error is generic in browsers; the Result characteristic says why.
+    let why = "";
+    try { why = describeResult(text(await chResult.readValue()))[0]; } catch (_) { /* ignore */ }
+    msg(why || ("Write failed: " + (e && e.message ? e.message : e)), true);
+  }
+}
+
+$("connect").onclick = connect;
+$("disconnect").onclick = () => { if (device && device.gatt.connected) device.gatt.disconnect(); };
+$("refresh").onclick = async () => { if (chHot) { showState(text(await chHot.readValue())); await readStatus(); } };
+$("on").onclick = () => send("on");
+$("off").onclick = () => send("off");
+$("showpin").onchange = (e) => { $("pin").type = e.target.checked ? "text" : "password"; };
+$("remember").onchange = (e) => { if (!e.target.checked) localStorage.removeItem(PIN_KEY); };
+try {
+  const saved = localStorage.getItem(PIN_KEY);
+  if (saved) { $("pin").value = saved; $("remember").checked = true; }
+} catch (_) { /* storage disabled */ }
+if (!navigator.bluetooth) $("unsupported").hidden = false;
+setConnected(false);
+</script>
+</body>
+</html>
