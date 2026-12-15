@@ -53,6 +53,13 @@ STATS_W = 320
 ZIP_CHUNK = 256 * 1024
 DEFAULT_SQUARE_MM = 25.0
 DEFAULT_BAR_MM = 120.0
+# Bigger printed targets for a camera far above the tray (docs/calibration/TARGETS.md).
+BAR_MM_MAX, SQUARE_MM_MAX = 600.0, 150.0
+# Checkerboard preview check: corners are first looked for on the STATS_W preview; a board far
+# away (few px per square) is looked for again on a larger copy.
+SADDLE_RETRY_W = 1280
+# Scale-bar preview check: the marker is a small part of the frame when the camera is high.
+SCALE_MIN_DARK_PCT, SCALE_MIN_LIGHT_PCT = 0.02, 0.05
 # Saddle detector: a corner counts if its response is above this fraction of the strongest one
 # AND above an absolute floor (0-255 image units, after a 3x3 box blur).
 SADDLE_REL, SADDLE_ABS = 0.25, 60.0
@@ -116,10 +123,10 @@ def clean_params(p) -> dict:
             continue
         if k == "height_mm":
             out[k] = _num(v, -100, 5000, "height_mm")
-        elif k == "bar_measured_mm":
-            out[k] = _num(v, 50, 300, "bar_measured_mm")
-        elif k == "square_measured_mm":
-            out[k] = _num(v, 3, 100, "square_measured_mm")
+        elif k == "bar_measured_mm":  # up to the 420 mm A2 bar printed a little large
+            out[k] = _num(v, 50, BAR_MM_MAX, "bar_measured_mm")
+        elif k == "square_measured_mm":  # up to the 50 mm A2 board, or bigger home-made boards
+            out[k] = _num(v, 3, SQUARE_MM_MAX, "square_measured_mm")
         elif k == "label":
             if v not in ("canopy", "soil", "other"):
                 raise ValueError("label must be canopy, soil or other")
@@ -148,12 +155,12 @@ def clean_params(p) -> dict:
 # numpy-only sanity checks on the small preview image
 
 
-def _gray_small(img):
+def _gray_small(img, width=STATS_W):
     import numpy as np
 
     im = img.convert("RGB") if img.mode != "RGB" else img
-    if im.width > STATS_W:
-        im = im.resize((STATS_W, max(1, round(im.height * STATS_W / im.width))))
+    if im.width > width:
+        im = im.resize((width, max(1, round(im.height * width / im.width))))
     a = np.asarray(im, dtype=np.float32)
     return a, a @ np.array([0.299, 0.587, 0.114], np.float32)
 
@@ -211,6 +218,10 @@ def sanity_check(step: str, img, params: dict) -> dict:
                 add("warn", "very dark frame: are the grow lights on?")
         if step == "distortion":
             pts, mx = saddle_points(gray)
+            if len(pts) < 20 and img.width > STATS_W:
+                _rgb2, gray2 = _gray_small(img, SADDLE_RETRY_W)
+                if gray2.shape != gray.shape:
+                    pts, mx = saddle_points(gray2)
             zones = sorted({min(2, int(y * 3)) * 3 + min(2, int(x * 3)) for x, y in pts})
             ok = len(pts) >= 20
             out.update(corners=len(pts), zones_guess=zones if ok else [],
@@ -226,7 +237,7 @@ def sanity_check(step: str, img, params: dict) -> dict:
         elif step == "scale":
             dark = float(np.mean(gray < 70) * 100)
             light = float(np.mean(gray > 170) * 100)
-            if dark < 0.3 or light < 2:
+            if dark < SCALE_MIN_DARK_PCT or light < SCALE_MIN_LIGHT_PCT:
                 add("warn", "little black-and-white contrast: is the scale bar in the frame?")
             else:
                 add("ok", "contrast looks fine for the scale bar")
@@ -388,6 +399,25 @@ def _camera_model(service) -> str:
         return "unknown"
 
 
+def recommended_targets(cfg: dict, model) -> dict | None:
+    """Checkerboard / scale bar / grey card sizes for this camera at the camera height stored by the
+    setup wizard (experiment.camera_height_mm), or None when no height is stored."""
+    exp = cfg.get("experiment") or {}
+    h = exp.get("camera_height_mm")
+    if not isinstance(h, (int, float)) or isinstance(h, bool) or h <= 0:
+        return None
+    try:
+        from .setup_wizard import camera_variant, optics
+    except Exception:  # pragma: no cover - flask missing
+        return None
+    variant = camera_variant(model)
+    o = optics(variant if variant in ("wide", "standard", "hq") else "wide", h, exp.get("lens_focal_mm"))
+    if not o:
+        return None
+    return {k: o[k] for k in ("variant", "height_mm", "lens_mm", "mm_per_px", "frame_mm", "checkerboard",
+                              "scale_bar", "grey_card", "markers_ok")}
+
+
 def _disk_free_mb(path: Path):
     try:
         return shutil.disk_usage(path).free / 1e6
@@ -492,6 +522,7 @@ def make_blueprint(service) -> Blueprint:
             "white_balance_mode": (cam.get("white_balance") or {}).get("mode"),
             "medium": store.medium(), "free_mb": _disk_free_mb(store.active_root()),
             "square_mm": DEFAULT_SQUARE_MM, "bar_mm": DEFAULT_BAR_MM, "pattern": [9, 6],
+            "targets": recommended_targets(cfg, _camera_model(service)),
             "reference_roi": (aa or {}).get("reference_roi"),
             "reference_roi_supported": callable(getattr(service, "set_reference_roi", None)),
             "focus_status": focus_status(service, store),

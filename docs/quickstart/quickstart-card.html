@@ -7,7 +7,7 @@
 <!--
   Trellis Cam quick start card. Prints as ONE double-sided A5 card (page 1 = front, page 2 = back).
   Self-contained: no external fonts, scripts or images. See README.md in this folder for printing.
-  Every UI label below is copied from device/trellis_cam/templates/index.html; keep them in sync.
+  Every UI label below is copied from device/trellis_cam/templates/index.html and setup.html / static/setup.js; keep them in sync.
 -->
 <style>
 @page { size: A5; margin: 8mm; }
@@ -133,8 +133,8 @@ table.prob tr:first-child td { border-top: 0; }
 
   <ol class="steps">
     <li><span class="n">1</span><div class="st">
-      <h3><svg class="i"><use href="#i-plug"/></svg><span class="t">Power on</span></h3>
-      <p>Mount firmly, aim, plug in: <b>USB-C</b> (Pi 5) / <b>micro-USB</b> (Zero 2 W). Wait <b>~1 min</b>.</p>
+      <h3><svg class="i"><use href="#i-plug"/></svg><span class="t">Mount, stick in, power on</span></h3>
+      <p>Hang lens-down above the tray (GoPro screw finger-tight + &frac14; turn). USB stick into the lid-top opening. Plug in <b>USB-C</b>. Wait <b>~1 min</b>.</p>
     </div></li>
 
     <li><span class="n">2</span><div class="st">
@@ -145,37 +145,30 @@ table.prob tr:first-child td { border-top: 0; }
     </div></li>
 
     <li><span class="n">3</span><div class="st">
-      <h3><svg class="i"><use href="#i-phone"/></svg><span class="t">Join Wi-Fi &amp; open the page</span></h3>
-      <p>Join <b>Trellis-&hellip;</b>. &ldquo;No internet&rdquo; &rarr; <b>stay connected</b>. The camera page pops up; if not, open the browser and type:</p>
-      <span class="url">http://10.42.0.1</span>
-      <p class="note"><b>http</b>, not https. Read any notice at the top (clock, disk, error).</p>
+      <h3><svg class="i"><use href="#i-phone"/></svg><span class="t">Join Wi-Fi &rarr; the wizard opens</span></h3>
+      <p>Join <b>Trellis-&hellip;</b> (password: lab password store). &ldquo;No internet&rdquo; &rarr; <b>stay connected</b>. The <b>setup wizard</b> pops up; if not, scan the QR code on the label or type:</p>
+      <span class="url">http://10.42.0.1/setup</span>
+      <p class="note"><b>http</b>, not https. Already set up? The camera page opens; <span class="tab">Status</span> &rarr; <span class="ui">Setup wizard</span>.</p>
     </div></li>
 
     <li><span class="n">4</span><div class="st">
-      <h3><svg class="i"><use href="#i-eye"/></svg><span class="t"><span class="tab">Live</span>: aim, focus, exposure</span></h3>
-      <p><span class="ui">Start live view</span> (+ <span class="ui">Grid</span>, <span class="ui">Full screen</span>); leave room for growth. Lights at their normal level.
-      <span class="ui">Focus check</span>: plant in centre, sharp? fine-tune with <span class="ui">&minus;0.1</span> <span class="ui">+0.1</span>.
-      <span class="ui">Check exposure</span>: no &ldquo;Highlights clipped&rdquo; warning.</p>
+      <h3><svg class="i"><use href="#i-list"/></svg><span class="t">10 steps: <b>Next</b> through them</span></h3>
+      <p>1 Clock &middot; 2 Camera ID &amp; experiment &middot; 3 Storage (fits?) &middot; 4 Framing: drag corners to the tray &middot; 5 Focus: <span class="ui">Autofocus &amp; lock</span> &middot; 6 Lights on / off &middot; 7 Colour &middot; 8 Image quality (average 4, RAW on) &middot; 9 Schedule &middot; 10 Test photo. &#10003; = OK, &#9888; = look again.</p>
     </div></li>
 
     <li><span class="n">5</span><div class="st">
-      <h3><svg class="i"><use href="#i-lock"/></svg><span class="t"><span class="tab">Status</span>: <span class="ui">Calibrate &amp; lock</span></span></h3>
-      <p>Tap, confirm. Locks exposure, white balance, focus so every frame matches. <b>Lock only</b> = one of them.</p>
+      <h3><svg class="i"><use href="#i-lock"/></svg><span class="t">Step 7: <span class="ui">Set colour &amp; lock</span></span></h3>
+      <p>Lights at their normal level, nothing between camera and plants. Optional: grey/white card under the camera for that one shot. Keep <b>Locked (recommended)</b>; <b>Daily</b> for daylight.</p>
     </div></li>
 
     <li><span class="n">6</span><div class="st">
-      <h3><svg class="i"><use href="#i-gear"/></svg><span class="t"><span class="tab">Settings</span>: schedule</span></h3>
-      <p><b>Interval (seconds)</b> &middot; <b>Only capture between these local times</b> (From / Until) &middot; <b>Skip scheduled photos when it's dark</b> &middot; <b>Camera ID</b> &rarr; <span class="ui">Save settings</span></p>
+      <h3><svg class="i"><use href="#i-run"/></svg><span class="t"><span class="ui">Start experiment</span>, leave it running</span></h3>
+      <p>Header dot <b>green</b>, &ldquo;next in &hellip;&rdquo;. You can disconnect. Done: Bluetooth <code>PIN:off</code> (a Bluetooth-started hotspot also turns off after 30 min with no phone). Photos continue.</p>
     </div></li>
 
     <li><span class="n">7</span><div class="st">
-      <h3><svg class="i"><use href="#i-shot"/></svg><span class="t"><span class="ui">Capture now</span> &amp; check the photo</span></h3>
-      <p>View in <span class="tab">Status</span> &rsaquo; Last capture or <span class="tab">Gallery</span>: sharp, not too bright, in frame.</p>
-    </div></li>
-
-    <li><span class="n">8</span><div class="st">
-      <h3><svg class="i"><use href="#i-run"/></svg><span class="t">Leave it running</span></h3>
-      <p>Header dot <b>green</b>, &ldquo;next in &hellip;&rdquo;, button reads <span class="ui">Pause schedule</span>. Done: Bluetooth <code>PIN:off</code> (a Bluetooth-started hotspot also turns off after 30 min with no phone). Photos continue.</p>
+      <h3><svg class="i"><use href="#i-dl"/></svg><span class="t">Swap the USB stick</span></h3>
+      <p><span class="tab">Status</span> &rarr; <span class="ui">Eject USB stick</span> &rarr; wait for <b>Safe to remove</b> &rarr; pull &rarr; insert the new one (any stick, no formatting). Photos taken meanwhile move to it by themselves. <span class="warn">Never pull without Eject.</span></p>
     </div></li>
   </ol>
 </section>
@@ -188,7 +181,7 @@ table.prob tr:first-child td { border-top: 0; }
       <li>Dot green; <b>Schedule</b> running; <b>Next capture</b> in the future</li>
       <li><b>Last capture</b> recent; <b>Captures</b> count going up</li>
       <li>No red <b>Camera error</b> notice</li>
-      <li><b>Disk free</b> enough for the run</li>
+      <li>No <b>USB stick nearly full / full</b> banner; <b>Days left</b> enough</li>
       <li><b>Pi clock</b> matches your phone</li>
       <li><b>Skipped (dark)</b> fits the light schedule</li>
       <li>Latest photo: lens clean, no fog</li>
@@ -200,20 +193,21 @@ table.prob tr:first-child td { border-top: 0; }
   <div class="blk">
     <h2><svg class="i"><use href="#i-dl"/></svg>Getting photos</h2>
     <ul class="plain">
-      <li><b>Phone/laptop:</b> open <b>http://10.42.0.1</b> in the full browser (Safari/Chrome, not the pop-up sheet) &rarr; <span class="tab">Gallery</span> &rarr; day &rarr; <span class="ui">ZIP</span>. Logs: <span class="tab">Status</span> &rarr; <b>Download captures.csv</b>. The camera keeps running. One day can be &gt; 1 GB.</li>
-      <li><b>SD card: shut down first.</b> <code>ssh &lt;user&gt;@10.42.0.1</code> &rarr; <code>sudo shutdown -h now</code> &rarr; wait until the green LED has been <b>off 10 s</b> &rarr; unplug &rarr; remove card. No SSH? <span class="ui">Pause schedule</span>, wait 30 s after the last photo, unplug (still some risk). <span class="warn">Windows offers to format the card? Cancel!</span></li>
+      <li><b>USB stick</b> (fastest): Eject (front, 7), plug into the PC, copy <code>trellis-data\&lt;camera_id&gt;</code>.</li>
+      <li><b>Phone/laptop:</b> open <b>http://10.42.0.1</b> in the full browser (not the pop-up sheet) &rarr; <span class="tab">Gallery</span> &rarr; day &rarr; <span class="ui">ZIP</span> (logs in <code>_meta/</code>; <b>+RAW</b> adds the DNGs). The camera keeps running.</li>
+      <li><b>SD card: shut down first</b> (power button pin hole, or <code>sudo shutdown -h now</code>) &rarr; LED <b>steady red</b> &rarr; unplug &rarr; remove card. <span class="warn">Windows offers to format it? Cancel!</span></li>
     </ul>
   </div>
 
   <div class="blk">
     <h2><svg class="i"><use href="#i-warn"/></svg>Problems?</h2>
     <table class="prob">
-      <tr><td>No Trellis Wi-Fi</td><td>Wait 1&ndash;2 min after power-on. Bluetooth <code>PIN:on</code> (front, step 2), or power-cycle: a hotspot set to start at boot comes back.</td></tr>
-      <tr><td>Page won&rsquo;t open</td><td>Type <b>http://10.42.0.1</b> (not https). Turn <b>mobile data off</b>; also VPN / Private DNS. Check you are still on Trellis Wi-Fi.</td></tr>
+      <tr><td>No Trellis Wi-Fi</td><td>Wait 1&ndash;2 min. Bluetooth <code>PIN:on</code> (front, 2), or power-cycle.</td></tr>
+      <tr><td>Page won&rsquo;t open</td><td>Type <b>http://10.42.0.1</b> (not https). <b>Mobile data off</b>, also VPN / Private DNS.</td></tr>
       <tr><td>Bluetooth error</td><td><code>err:pin (N left)</code> wrong PIN &middot; <code>err:locked 57s</code> wait (doubles up to 1 h) &middot; <code>err:format</code> use TEXT/UTF8, not Byte Array &middot; <code>err:hotspot not set up</code> ask the maintainer.</td></tr>
-      <tr><td>Wrong time</td><td>Open the page from a phone with the correct time: it sets the Pi clock and shows a notice. Photos taken before keep the wrong time: log it.</td></tr>
-      <tr><td>Photos missing</td><td><b>PAUSED</b> &rarr; <span class="ui">Resume schedule</span>. &ldquo;outside window&rdquo; = active hours. <b>Skipped (dark)</b> rising with lights on: compare <b>Light (last frame)</b> with <b>Min. brightness</b> / <b>Min. light (lux)</b> in Settings.</td></tr>
-      <tr><td>Card full</td><td>Warning below 1 GB free; captures <b>stop</b> below 500 MB (nothing is deleted). Copy the data off, then ask the maintainer to clear it.</td></tr>
+      <tr><td>Wrong time</td><td>Open the page from a phone with the correct time: it sets the Pi clock. Log the affected period.</td></tr>
+      <tr><td>Photos missing</td><td><b>PAUSED</b> &rarr; <span class="ui">Resume schedule</span>. &ldquo;outside window&rdquo; = active hours. <b>Skipped (dark)</b> with lights on: re-run wizard step 6.</td></tr>
+      <tr><td>Stick (nearly) full</td><td>Amber / red banner (also in Bluetooth status): swap the stick (front, 7) or add a 2nd. Nothing is deleted. &ldquo;Saving to SD&rdquo;: re-seat the stick or tap <span class="ui">Mount USB stick</span>.</td></tr>
     </table>
   </div>
 

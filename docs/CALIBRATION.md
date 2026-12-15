@@ -1,8 +1,9 @@
 # Trellis Cam: calibration guide
 
-This guide is for plant researchers and technicians who run one or more Trellis cameras (Raspberry Pi Zero 2 W + Camera Module 3) in growth rooms or greenhouses. It explains how to set the cameras up so that images stay **comparable over weeks, between cameras and between experiments**.
+This guide is for plant researchers and technicians who run one or more Trellis cameras (Raspberry Pi 5 + Camera Module 3; the prototype uses the **Camera Module 3 Wide**, top-down at 30–40 cm) in growth rooms or greenhouses. It explains how to set the cameras up so that images stay **comparable over weeks, between cameras and between experiments**. (The older Pi Zero 2 W build works too, but it cannot save RAW.)
 
-- To build the camera, install the software and connect a phone to it, see [BUILD.md](BUILD.md). This guide assumes you can open the web UI at `http://10.42.0.1`.
+- To build the camera, install the software and connect a phone to it, see [BUILD.md](BUILD.md). This guide assumes you can open the web UI at `http://10.42.0.1` and have run the **setup wizard** (`/setup`, [USER_MANUAL.md §5](USER_MANUAL.md#5-first-time-setup-with-the-setup-wizard)).
+- The step-by-step phone and desktop procedure is the **calibration wizard** (`/calibrate`) plus `python -m trellis_calib` (sections 5, 6 and 10, and [USER_MANUAL.md §10](USER_MANUAL.md#10-measurement-calibration)). This guide explains the background and the checks.
 - Labels in **bold** are the exact button and field names in the phone web UI. Names in `code` are configuration keys in `config.yaml` (by default `~/trellis/config.yaml` on the Pi) or columns in the data files.
 - Printable targets (a checkerboard and scale bars) are in [`docs/calibration/`](calibration/TARGETS.md).
 - Anything this guide could not confirm in the software, or that depends on lab conditions, is marked **(unverified)**.
@@ -14,7 +15,7 @@ This guide is for plant researchers and technicians who run one or more Trellis 
 1. [Principles](#1-principles)
 2. [Before you calibrate](#2-before-you-calibrate)
 3. [Framing and focus](#3-framing-and-focus)
-4. [Exposure and white balance](#4-exposure-and-white-balance)
+4. [Exposure and white balance](#4-exposure-and-white-balance) (including the automatic adjustment modes, 4.6)
 5. [Colour reference](#5-colour-reference)
 6. [Spatial scale and lens distortion](#6-spatial-scale-and-lens-distortion)
 7. [Dark-skip thresholds](#7-dark-skip-thresholds)
@@ -31,7 +32,7 @@ This guide is for plant researchers and technicians who run one or more Trellis 
 
 ### 1.1 Why lock the settings
 
-Out of the box the camera runs in **auto** mode for exposure, white balance and focus (`camera.exposure.mode`, `camera.white_balance.mode` and `camera.focus.mode` are all `auto`). That suits snapshots but not research:
+Before setup, the camera runs in **auto** mode for exposure, white balance and focus (`camera.exposure.mode`, `camera.white_balance.mode` and `camera.focus.mode` are all `auto`). The setup wizard's **Set colour & lock** step (or **Calibrate & lock**) locks them, and the automatic-adjustment defaults then keep white balance and exposure **locked** and re-run focus once a day (section 4.6). Full auto suits snapshots but not research:
 
 | Auto feature | What goes wrong over a long experiment |
 |---|---|
@@ -45,14 +46,16 @@ Out of the box the camera runs in **auto** mode for exposure, white balance and 
 
 A camera is calibrated for an experiment when all of the following are true:
 
-1. **Settings locked.** Exposure, white balance and focus are all **manual**, with known values. **Calibrate & lock** does this in one step (section 4).
-2. **Geometry fixed and documented.** The mount is rigid, and the distance, angle and field of view are recorded. A scale reference has been photographed at plant depth (section 6).
-3. **Colour reference captured.** A colour card is in the frame, or reference shots are taken on a schedule (section 5).
+1. **Settings locked.** Exposure, white balance and focus are all **manual**, with known values. **Set colour & lock** (setup wizard) or **Calibrate & lock** does this in one step (section 4). For mm measurements, focus stays locked too (**Lock focus for measurement**, section 6.3).
+2. **Geometry fixed and documented.** The mount is rigid, and the distance, angle and field of view are recorded. The calibration wizard's scale and checkerboard shots are taken at plant depth, and `trellis_calib` reports the profile as **valid** (sections 6 and 10).
+3. **Colour reference captured.** A colour chart shot from the calibration wizard, a card in the frame, or reference shots on a schedule (section 5).
 4. **Clock verified.** The Pi clock matches true time and the right time zone (section 8).
 5. **Dark-skip thresholds checked** against real lights-on and lights-off readings, or dark-skip is turned off (section 7).
 6. **Everything written down** in the experiment log (Appendix A).
 
-**What it does not mean.** Trellis saves processed JPEGs. The camera's processing (tone curve, colour matrix, sharpening, noise reduction) is fixed by the libcamera tuning for the IMX708. It is the same for every frame, but pixel values are **not linear** with light intensity and are not reflectance. Locking makes frames *consistent*. A colour card (section 5) lets you make them *quantitatively comparable*. Trellis has no RAW/DNG capture option.
+**What it does not mean.** The JPEGs are processed images. The camera's processing (tone curve, colour matrix, sharpening, noise reduction) is fixed by the libcamera tuning for the IMX708. It is the same for every frame, but JPEG pixel values are **not linear** with light intensity and are not reflectance. Locking makes frames *consistent*. A colour card (section 5) and the `trellis_calib` profile let you make them *quantitatively comparable*.
+
+**RAW (DNG).** With **Save RAW (DNG)** on (`camera.raw.enabled`, `every_n: 1` = every photo; the recommended research setting, needs a Pi with ≥ 1 GB RAM), each photo also gets a linear sensor `.dng` next to the JPEG. The DNG is the **first frame** of an averaging burst, not the average. It records the white balance the camera used as `AsShotNeutral`, and the sidecar records the same neutral (`auto_adjust.as_shot_neutral`, CSV columns `asshot_neutral_r` / `asshot_neutral_b`), so white balance can be redone later without loss (section 4.6). At ~24 MB per DNG, a 3-week run at 10-minute intervals needs ~83–94 GB: use a 256 GB USB stick ([BOM.md §6a](../hardware/BOM.md)).
 
 ### 1.3 What to record per experiment
 
@@ -75,7 +78,7 @@ Work through this list before you press **Calibrate & lock**.
 1. **Remove the lens protective film.** New Camera Module 3 units have a clear film on the lens (BUILD.md section 3.3). *Why: the film causes haze and soft images that look like bad focus.*
 2. **Clean the lens or window.** Use a dry microfibre cloth or lens tissue. If the case has an acrylic window, don't use alcohol on it, because alcohol can craze acrylic. *Why: dust and fingerprints lower contrast and add flare around bright leaves.*
 3. **Mount the camera rigidly.**
-   - Tighten the GoPro-style thumbscrew firmly and fix the mount to something that won't be touched during watering.
+   - Tighten the GoPro-style M5 thumbscrew **finger-tight plus a ¼ turn** (no more: the printed lugs can crack) and fix the mount to something that won't be touched during watering.
    - Avoid flexible gooseneck or "magic" arms for runs longer than a day, because they creep and sag over hours, especially when warm.
    - Tie the power cable down so its weight doesn't pull on the camera.
    - Mark the mount position with tape or a paint pen and photograph it, so you can put it back exactly after maintenance.
@@ -240,6 +243,8 @@ Trellis has no histogram. Check clipping by eye on a full-resolution test frame:
 
 To change exposure time without changing brightness, keep **exposure time × analogue gain** constant.
 
+**White references need headroom.** A white card or a PTFE tab (90–98 % reflectance) clips at a normal exposure, and a clipped channel makes white balance impossible. An 18 % grey card sits at ~160/255 with ~1.5 EV of headroom. If you use a white reference in view (section 5), give it **about 1 EV of headroom**: lower the exposure for it (`bounded_exposure.target` ≈ 70–80 in bounded mode), or shade it with an opaque black hood. The camera's patch measurement (`refpatch`) drops clipped pixels and reports `headroom_ev`; a channel clipped in more than half the patch makes the reading unusable. Details: [grey_reference/README.md §3](calibration/grey_reference/README.md#3-brightness-18--grey-light-mid-grey-or-white).
+
 **Mains flicker (unverified for your fixtures):**
 
 - Many LED drivers and fluorescent tubes flicker at twice the mains frequency.
@@ -281,15 +286,46 @@ The desktop renderer (`python -m trellis_render`, or **Deflicker** in the dashbo
 
 > **Important:** deflicker works on whole-frame colour averages (gains limited to 0.5-2×), so the growing plant itself affects the correction. Rendered videos are also stabilised, resized and re-compressed. **Always measure from the original JPEGs, never from rendered video frames.**
 
+### 4.6 Automatic adjustment modes
+
+**Settings → Automatic adjustment** (`camera.auto_adjust`, logic in `device/trellis_cam/autoadjust.py`) decides what may change after setup. Every change happens **between** photos (never inside an averaging burst), is logged in `events.csv` (`auto_adjust`, `auto_adjust_daily`) and is written to the next photo's sidecar (`auto_adjust` block) and `captures.csv` (`wb_mode`, `exposure_mode`, `focus_mode`, `auto_adjust_changes`, …).
+
+| Part | Modes (default first) | What happens |
+|---|---|---|
+| **White balance** | **locked**, daily, reference, auto | **locked:** set once by **Set colour & lock**, then fixed. **daily:** re-measured once a day a few minutes after lights-on, then fixed for the day. **reference** (advanced): the gains are steered so a permanent grey card / PTFE tab in a marked box stays neutral (section 5). **auto:** re-guessed every photo; not for research, the UI warns. |
+| **Exposure** | **locked**, daily, bounded | **bounded:** brightness is nudged toward a target luma (`bounded_exposure.target`, default 110) in small steps (≤ 0.5 EV, ±0.15 EV deadband, 2 frames in a row), exposure time first, then gain, within min/max bounds and a 1 % highlight-clipping limit. |
+| **Focus** | **daily**, locked | **daily:** one autofocus cycle after lights-on, then fixed (ignored on cameras without autofocus, such as the HQ). A **focus-drift** warning (`focus_drift` event) is logged when sharpness falls ~30 % below the reference for 3 photos. |
+
+**Bounded exposure: normalise before you compare brightness.** In bounded (or daily) exposure mode, pixel brightness is **not** comparable between photos. Each sidecar records `ExposureTime` and `AnalogueGain`. To compare, scale linear values by a reference exposure: `relative_signal = linear_value × (E_ref × G_ref) / (E × G)`. Linearise the JPEG first (the sRGB curve is only an approximation of the camera's tone curve), or better, use the DNG, which is linear. Locked exposure avoids the problem.
+
+**RAW re-white-balance from the as-shot neutral.** With RAW on, every DNG carries the camera's `AsShotNeutral`, and the sidecar records the same value (`auto_adjust.as_shot_neutral` = [1/red gain, 1, 1/blue gain]; in reference mode this is the neutral derived from the patch, i.e. the "ideal" gains). A RAW processor (RawTherapee, darktable, `rawpy`) that uses the camera / as-shot white balance therefore reproduces the camera's colour. To re-balance a whole run to one neutral, set the same white balance on every DNG, for example the as-shot neutral of the reference frame or a neutral picked on the grey card. Trellis has no built-in RAW pipeline yet: `trellis_calib` fits its colour matrix on the JPEGs, and the renderer has **no `--wb-from-sidecar` option (not implemented)**.
+
+> **Measurement calibration and daily focus.** Each daily autofocus can move the lens and so change mm per pixel and the distortion model. For mm measurements, set **Focus** to **locked** (the calibration wizard's **Lock focus for measurement** button does this; section 6.3).
+
 ---
 
 ## 5. Colour reference
 
+### 5.0 White-balance options: which one do I need?
+
+Pick one in the setup wizard (step "Set colour & lock") or in **Settings → Automatic adjustment → White balance (colour)**. Most experiments need option 1. Full guide, including the printed holder and PTFE tab: [calibration/grey_reference/README.md](calibration/grey_reference/README.md).
+
+| Option | What is in the frame | Effort | Use it when |
+|---|---|---|---|
+| **1. Lock at setup (default)** | Nothing | One tap: **Set colour & lock** (`white_balance: locked`) | Fixed lights, comparing plants *within* one experiment. Colours are consistent but not "true". |
+| **2. Quick card at setup** | A grey card or PTFE tab held in view for that one shot, then removed | +30 s; tick "A grey or white card is under the camera" | You want a true neutral at the start, or several cameras to match. The camera finds the card near the image centre without markers. |
+| **3. Daily** | Nothing | None after setup (`white_balance: daily`) | The light changes slowly: daylight in a greenhouse, lamp ageing, a new photoperiod. |
+| **4. Permanent reference (advanced)** | A spectrally flat card in a printed holder, in **every** photo | Print the holder, place it, keep it clean (`white_balance: reference`, **Set reference patch**) | You **measure colour** under mixed or changing light, or want per-frame correction later from RAW. Mind the white-reference headroom (section 4.2). |
+
+Because RAW is saved on every photo (section 1.2), white balance can always be redone later from the DNGs (section 4.6), so option 1 is enough for most work. A **colour chart** (below) is a separate step: it corrects all colours, not just the neutral, and is part of the calibration wizard.
+
 ### 5.1 Which card
 
-[hardware/BOM.md](../hardware/BOM.md) (section 4, "Optional extras") recommends a **Calibrite ColorChecker Classic Mini** (24 patches, about 6.4 x 10.8 cm). For wider scenes, a full-size ColorChecker Classic or a Datacolor SpyderCheckr 24 works. A plain 18% grey card is enough to check exposure and white balance, but not for full colour correction. **Printed DIY charts are not colour-accurate.**
+[hardware/BOM.md](../hardware/BOM.md) (section 3, "Optional extras") recommends a **Calibrite ColorChecker Classic Mini** (24 patches, about 6.4 x 10.8 cm). For wider scenes, a full-size ColorChecker Classic or a Datacolor SpyderCheckr 24 works. A plain 18% grey card is enough to check exposure and white balance, but not for full colour correction. **Printed DIY charts are not colour-accurate.**
 
 ### 5.2 Placement: permanent card in the frame (best for daylight and long runs)
+
+For a permanent **grey / PTFE reference** that the camera itself keeps neutral (option 4), follow [grey_reference/README.md](calibration/grey_reference/README.md) instead. For a full colour chart left in view:
 
 1. Put the card **at plant depth** (the same distance from the lens as the plants), facing the camera, in a corner where leaves **won't grow over it** later.
 2. Make sure it is lit by **the same light as the plants**: not in shade and not under a different lamp.
@@ -312,7 +348,7 @@ The desktop renderer (`python -m trellis_render`, or **Deflicker** in the dashbo
 
 ### 5.4 Using the card later
 
-Trellis does **not** include a colour-correction tool. Common options:
+**Built in: the calibration wizard.** Step 3 (**Colour chart**) of `/calibrate` takes a chart shot at plant height. `python -m trellis_calib` detects the chart, fits a colour-correction matrix (after the flat field, if one was taken) on the linearised JPEG values, and reports the mean colour error **ΔE2000 before → after** in `report.html`. The renderer applies it with `--colour-correct` (section 6.4). Other tools remain useful for checks and for charts taken outside the wizard:
 
 - **Check:** measure the six neutral (grey) patches in ImageJ/Fiji. With locked settings, their values should stay the same over the experiment, and the R, G and B values should be close to each other. Drift points to lamp ageing, a fading card, a changed setting or a dirty lens.
 - **Correct:** fit a colour-correction transform from the 24 patches to their reference values, and apply it to the plant images. Tools that can do this include:
@@ -325,52 +361,67 @@ Trellis does **not** include a colour-correction tool. Common options:
 
 ## 6. Spatial scale and lens distortion
 
-### 6.1 Scale reference (mm per pixel)
+Scale (mm per pixel), lens distortion, the colour chart, the flat field and an optional reference patch are measured together by the **calibration wizard** on the phone and computed by **`trellis_calib`** on the desktop. The camera only takes tagged calibration shots; the maths runs on the PC. The click-by-click version is [USER_MANUAL.md §10](USER_MANUAL.md#10-measurement-calibration).
 
-1. Print the scale bars from [`calibration/scale_bars_120mm_A4.svg`](calibration/scale_bars_120mm_A4.svg) at **100% / actual size**. After printing, **measure the bar with a steel ruler** and use the measured length. A steel ruler or a machined block of known size works too.
-2. Place the marker **at plant depth**, flat and facing the camera:
-   - top-down: on a stand at the height of the part of the plant you'll measure,
-   - side view: in the plane of the stem.
-3. Take a **Capture now** with focus locked.
-4. On a PC (for example in ImageJ/Fiji: draw a line along the bar, then *Analyze → Set Scale*), compute:
+**When:** once per installation (per camera, height and focus), after the setup wizard and before the experiment starts, and again whenever the profile becomes invalid (section 10.3).
 
-   ```
-   mm_per_pixel = measured_length_mm / length_in_pixels
-   ```
-5. Record the value, the marker's distance from the lens, and the lens position in the log.
+### 6.1 The calibration wizard (`/calibrate`)
 
-**Perspective: the scale is only valid at the marker's depth.** Image size is inversely proportional to distance from the lens:
+Open **Status → Measurement calibration**, or `http://10.42.0.1/calibrate`. You need the printed scale bar ([`calibration/scale_bars_120mm_A4.svg`](calibration/scale_bars_120mm_A4.svg)) and checkerboard ([`calibration/checkerboard_9x6_25mm_A4.svg`](calibration/checkerboard_9x6_25mm_A4.svg), glued flat on rigid board), both printed at **100 % / actual size** and **measured with a steel ruler** ([TARGETS.md](calibration/TARGETS.md)). These A4 targets suit the typical heights (CM3 Wide at 30–40 cm, HQ with a matched lens at 1–2 m). With the CM3 Wide above about 1 m, use the **A3/A2 targets** (300 / 420 mm scale bar, 35 / 50 mm checkerboard): the wizard suggests the size from the camera height entered in the setup wizard. See [TARGETS.md](calibration/TARGETS.md) and [MOUNTING_DISTANCE.md](research/MOUNTING_DISTANCE.md). Optional: a colour chart, a matte white or light-grey sheet that covers the tray, and the lens cap. Turn RAW on (the page offers **Turn RAW on**).
 
-- An object 10% closer to the lens than the marker appears about 10% longer and about 21% larger in area.
-- In top-down views, a growing plant's upper leaves get closer to the lens, so they look larger than they are. For area or length measurements, either:
-  - photograph scale markers at **two heights** and interpolate, or
-  - correct each object by its distance (scale × distance / marker distance).
+| Step | What to do | Why |
+|---|---|---|
+| **1. Scale** | Enter the measured bar length. Lay the bar flat at **canopy height** near the centre; take the scale shot. Optionally a second shot at **soil level** (with its height above the soil). | px/mm at plant depth; two heights let the scale follow plant growth (parallax). |
+| **2. Lens distortion** | Enter the measured square size (10 squares = 250 mm). Take **10–20** checkerboard shots at plant distance, covering every zone of the frame, including the corners, tilted up to 30–45°. All 9 × 6 inner corners visible and sharp. The **Zone checklist** shows the coverage. | Essential for the **Wide** module (strong barrel distortion). |
+| **3. Colour chart** | Chart at plant height, lit like the plants, tilted 10–20°; white patch not clipped. | Colour-correction matrix (section 5.4). |
+| **4. Flat field** | 2–3 shots of a uniform matte sheet, shifted a little each time; optional dark frame with the lens covered. | Vignetting and uneven light. |
+| **5. Reference patch** | Optional: mark a permanent grey card / PTFE tab, **Use as auto-adjust reference**. | White-balance option 4 (section 5.0). |
+| **6. Summary** | **Finish session**, download the session ZIP (**ZIP with DNG** includes the RAW files). | |
 
-**Keep the scale valid:**
+Calibration shots go to `<data>/_calibration/<session_id>/` (sidecar `trigger: "calibration"`, plus `session.json`) on the active medium (USB stick or SD card). They never appear in the gallery, the day ZIPs, the timelapse or the analysis: the renderer, the dashboard and `trellis_segment` skip `_calibration/` (and `_analysis/`).
 
-- **Focus.** Changing the lens position slightly changes magnification. Repeat the scale shot after any focus change.
-- **Rendering.** Measure on the original JPEGs, not on stabilised or cropped renders.
-- **Camera position.** If the camera is moved or bumped, repeat the scale shot.
+### 6.2 Computing the profile (`python -m trellis_calib`)
 
-### 6.2 Lens distortion calibration (optional, not built into Trellis)
+Copy the session (or the whole data folder) to the PC so that `_calibration/<session>/` sits next to the day folders and `events.csv`. From the `desktop` folder:
 
-The standard module has low distortion. For most measurements near the frame centre this step isn't needed. **Do it for the Wide module**, or when you measure objects near the frame edges.
+```
+python -m trellis_calib "<data>/_calibration/<session_id>"     # compute the profile + report.html
+python -m trellis_calib "<data>" --status                       # list sessions and their validity
+```
 
-1. Print [`calibration/checkerboard_9x6_25mm_A4.svg`](calibration/checkerboard_9x6_25mm_A4.svg) at 100% (see [TARGETS.md](calibration/TARGETS.md)). Glue it **perfectly flat** onto rigid board, then measure the real square size.
-2. Set the camera up exactly as for the experiment: **same lens position, focus locked**. Distortion parameters depend on the focus setting.
-3. Take **15-25** photos with **Capture now**:
-   - move and tilt the board (up to about 30-45°) so the corners cover the **whole frame**, including the edges and corners,
-   - work at roughly the plant distance.
-   - Keep these shots out of the experiment dataset by doing them before the start date.
-4. On a PC, use OpenCV:
-   - `cv2.findChessboardCorners` with pattern size **(9, 6)**,
-   - refine with `cv2.cornerSubPix`,
-   - run `cv2.calibrateCamera` with the measured square size,
-   - save the camera matrix and distortion coefficients with the experiment.
-5. Check the **RMS reprojection error**: it should be below about 0.5 pixels. Remove blurred or badly detected shots and run again.
-6. Undistort the images (`cv2.undistort`) **before** measuring.
-   - Calibrate **each camera unit** separately.
-   - Recalibrate if the lens position changes or the camera is reassembled.
+It writes `calibration_profile.json`, `calibration_profile.npz` (flat field, camera matrix, distortion, colour matrix) and **`report.html`** into the session folder. Options: `--square-mm` / `--bar-mm` (override the measured sizes), `--model standard|rational|fisheye` (force a distortion model; by default the best cross-validated one is chosen), `--alpha` (undistort crop, 0–1, default 0.5), `--events`, `--no-report`. The dashboard has the same tools at `http://127.0.0.1:8090/calib/` (browse shots, click scale points or chart corners, exclude bad shots, compute, open the report).
+
+**Read `report.html` before you trust the profile.** Acceptance limits:
+
+| Step | Pass | Warn | Notes |
+|---|---|---|---|
+| Distortion | reprojection **RMS ≤ 0.5 px** and frame coverage ≥ 75 % | RMS ≤ 1.0 px, coverage ≥ 50 % | Above that: blurred or badly detected shots. Outlier views are dropped once automatically; exclude more on `/calib/` and recompute. The report also shows how straight the board lines are after undistortion. |
+| Scale | shots at the same height agree | they disagree (tray tilted, bar not flat) | Without a distortion step, px/mm is only valid near where the bar lay. Check px/mm against a ruler in an undistorted frame. |
+| Colour | ΔE2000 falls clearly after correction | — | The best of several models is kept. Under red/blue LEDs the correction is only exact for colours like the chart's. |
+| Session | focus **manual** during the whole session | focus not locked, or settings changed during the session | See the focus-lock advice below. |
+
+### 6.3 Lock focus for measurement
+
+The distortion model and mm per pixel are only valid at the **lens position** they were measured at. Automatic adjustment's default **daily** focus (section 4.6) re-runs autofocus every day, and each refocus can invalidate the profile. When a finished calibration exists and focus is still on daily, the wizard and the **Status** tab show a warning with a **Lock focus for measurement** button. Tap it (it sets automatic adjustment's focus to **locked** and logs a `calibration_focus_lock` event), or set **Settings → Automatic adjustment → Focus: locked** yourself, **before** the calibration session. `trellis_calib` warns in the report if focus was not locked during the session.
+
+### 6.4 Using the profile
+
+- **Renderer:** `python -m trellis_render <data> --calibration auto --undistort --colour-correct --flat-field` (`--calibration` takes `auto` = the newest profile in `<data>/_calibration/`, or a profile / session path). It prints the validity, the warnings and any frames shot at a different lens position (flagged, not dropped).
+- **Plant analysis** (`trellis_segment`): today it takes mm per pixel from `scale.json` (a line drawn in the dashboard) and otherwise reports pixels; it does **not** read the `trellis_calib` profile yet (planned, see `desktop/trellis_calib/INTEGRATION.md`). For mm² on Wide images, put the `report.html` px/mm into the scale, and keep plants away from the strongly distorted corners.
+- **Python:** `trellis_calib.load_profile`, `apply`, `check_validity` (see `desktop/trellis_calib/INTEGRATION.md`).
+
+### 6.5 Perspective: the scale is only valid at the bar's depth
+
+Image size is inversely proportional to distance from the lens:
+
+- An object 10 % closer to the lens than the bar appears about 10 % longer and about 21 % larger in area. At the Wide's 30–40 cm this matters a lot: 5 cm of canopy growth is a 12–17 % scale change.
+- Take the second scale shot at soil level, so the profile can interpolate by height (`px_per_mm(height_mm)`), or correct each object by its distance (scale × distance / bar distance).
+
+**Keep the scale valid:** don't change the focus (6.3), measure on the original JPEGs (or the renderer's undistorted frames, not stabilised/cropped videos), and repeat the session if the camera is moved or bumped.
+
+### 6.6 Manual method (without the wizard)
+
+Still possible, for example for old data: measure the scale bar in ImageJ/Fiji (*Analyze → Set Scale*, `mm_per_pixel = measured_length_mm / length_in_pixels`), and calibrate distortion with OpenCV (`findChessboardCorners` with pattern (9, 6), `cornerSubPix`, `calibrateCamera`, RMS below ~0.5 px, `undistort` before measuring). Calibrate each camera unit separately.
 
 ---
 
@@ -417,10 +468,10 @@ Do this **after** Calibrate & lock, because brightness depends on exposure.
 
 ### 8.1 How Trellis keeps time
 
-- The Pi Zero 2 W has **no built-in real-time clock (RTC)**. In hotspot mode it has no internet, so it can't sync with NTP either.
+- The Pi 5 has a **built-in real-time clock (RTC)**, but it only keeps time through a power cut with the optional **RTC battery** fitted. In hotspot mode the Pi has no internet, so it can't sync with NTP either.
 - **Phone sync.** Each time you open the web UI, the page compares the Pi's clock with your phone. If the Pi isn't NTP-synced and is more than 5 s off, the page sets the Pi's clock from the phone and shows a notice. **Your phone's own time must be correct**, so use automatic network time on the phone.
-- **RTC add-on (recommended for long experiments).** A DS3231 RTC (see BOM.md, BUILD.md section 3.6, and `install.sh --rtc`) keeps time through power cuts. When the phone sets the clock, the time is also written to the RTC.
-- **Without an RTC,** after a power cut the Pi restarts from the last saved time, which is wrong, until a phone connects and corrects it. Photos taken in between have wrong timestamps.
+- **RTC battery (recommended for long experiments).** The official rechargeable RTC battery on J5 "BAT" (see BOM.md section 3, BUILD.md section 3.6, and `install.sh --rtc`, which turns on trickle charging) keeps time through power cuts. When the phone sets the clock, the time is also written to the RTC. (The Pi Zero 2 W build needs a DS3231 board instead.)
+- **Without the battery,** after a power cut the Pi restarts from the last saved time, which is wrong, until a phone connects and corrects it. Photos taken in between have wrong timestamps.
 
 ### 8.2 Verification
 
@@ -484,14 +535,15 @@ Tick every item before data collection starts. Keep the completed list with the 
 - [ ] **Calibrate & lock** done; Settings shows **manual** for Exposure, White balance and Focus; values logged
 - [ ] Lens position checked or adjusted for expected growth (section 3.4); full-res test frame sharp at the near and far points
 - [ ] No clipping on white pots, labels, the card's white patch or pale leaves
-- [ ] Colour reference shot taken, or card fixed in frame without glare
-- [ ] Scale reference shot taken at plant depth; mm/pixel and distance logged
-- [ ] (Optional) Lens distortion calibration done and saved
+- [ ] White-balance option chosen (section 5.0); colour reference shot taken, or card fixed in frame without glare
+- [ ] **Focus locked for measurement** (automatic adjustment Focus: **locked**) before the calibration session
+- [ ] Calibration wizard session finished (scale at canopy height, 10–20 checkerboard shots covering the corners; Wide module: required)
+- [ ] `python -m trellis_calib` run; `report.html` checked: distortion RMS ≤ 0.5 px, px/mm checked against a ruler, ΔE reduced, validity **valid**; mm/pixel and distance logged
 - [ ] Dark-skip thresholds set from measured on/off readings, or dark-skip off
-- [ ] **Pi clock** matches the phone; time zone correct; RTC fitted (recommended)
+- [ ] **Pi clock** matches the phone; time zone correct; RTC battery fitted (recommended)
 - [ ] **Camera ID** set and unique; physical label matches
-- [ ] Interval, active hours and JPEG quality set (and identical across cameras)
-- [ ] **Disk free** is enough for the planned duration (about 0.5 GB per day at 10-minute intervals over 14 hours; see BUILD.md)
+- [ ] Interval, active hours, JPEG quality, averaging and RAW set (and identical across cameras)
+- [ ] **Storage** is enough for the planned duration: USB stick plugged in (256 GB for a 3-week run with RAW on every photo, ~83–94 GB; JPEG only ~0.5–1 GB/day), no storage alert on the camera page (see BOM.md section 6)
 - [ ] Schedule running: **Scheduled capture enabled** is on and the button reads **Pause schedule**
 - [ ] Experiment start time written down; setup photos identified
 
@@ -508,7 +560,8 @@ Signed: ____________ Date/time: ____________
 | **Colour reference** | Take the weekly card shot (section 5.3), or check the in-frame card for fading, glare and dirt. | Detects lamp ageing and card fading. |
 | **Light and temperature trend** | Dashboard **Lux** and **Sensor temperature** charts. | A lux change with locked settings points to a lighting change, which you should log. |
 | **Gaps** | Dashboard gap badges (**gap**, **scheduled off**, **lights off (skipped)**). On the phone: **Status → Captures**, **Skipped (dark)**, and any **Error**. | Finds power cuts, wrong dark-skip settings and SD card problems early. |
-| **Storage** | **Status → Disk free**. The UI warns below 1 GB. Below `storage.min_free_mb` (default 500 MB) captures **stop** with an error. | Plan downloads before the card fills up. |
+| **Storage** | **Status → Disk free** and the USB card (days left). A **"USB stick nearly full"** (amber) or **"USB stick full"** / **"Storage full"** (red) banner appears on every page, and the same alert is in the Bluetooth status. With two sticks the camera switches to the other one when the first is full; RAW pauses ~2 GB before full; below `storage.min_free_mb` (default 500 MB) captures **stop**. | Swap or empty the stick before it fills up (**Eject USB stick** first). |
+| **Calibration validity** | `python -m trellis_calib <data> --status` on a copy of the data. | Shows whether a move, refocus or settings change has invalidated the profile (section 10.3). |
 | **Clock** | **Status → Pi clock** vs phone. | Catches drift and power-cut resets. |
 
 ### 10.3 When to recalibrate
@@ -519,7 +572,19 @@ Recalibrate only when you have to:
 - The camera was moved, remounted or repaired.
 - Focus is clearly off: change **only the Lens position** in **Settings** instead of running a full Calibrate & lock (see below).
 
-**Calibrate & lock re-measures all three: exposure, white balance and focus.** If only one thing needs fixing, change just that field in **Settings** (Mode stays **manual**) and leave the other values as they were.
+**Calibrate & lock re-measures all three: exposure, white balance and focus.** If only one thing needs fixing, change just that field in **Settings** (Mode stays **manual**) and leave the other values as they were. **Set colour & lock** (and **Recalibrate now**) re-measure colour and brightness only, so they don't touch the measurement geometry.
+
+**Measurement-calibration validity.** `trellis_calib` checks the profile against `events.csv` (`python -m trellis_calib <data> --status`, the report, and the renderer's console output):
+
+| Event after the session | Effect on the profile |
+|---|---|
+| Camera moved or reframed (`camera_moved`, `camera_bumped`, `lens_changed`, `refocus`, `setup_reframe`, `calibration_invalidate`, …) | **invalid** from that moment: run a new calibration session |
+| **Calibrate & lock** or the daily auto-adjust with focus, landing on a lens position more than **0.05 dioptres** from the calibrated one | **invalid** |
+| Settings change of lens position, focus mode, resolution, flips, rotation, crop or zoom; auto-adjust changing focus | **invalid** |
+| Exposure / white-balance relocks, colour settings | **warn** (colour step only; geometry stays valid) |
+| `focus_drift` warning; profile older than 90 days | **warn** |
+
+**Lens tolerance.** Each frame's sidecar `LensPosition` is compared with the calibrated one. Frames more than 0.05 dpt away are **flagged, not dropped** (the renderer lists them). Focus breathing changes the scale by roughly 0.02 % per 0.05 dpt on the Camera Module 3, so the tolerance catches real refocusing, not autofocus repeatability. The simple way to stay inside it is to lock focus for measurement (section 6.3).
 
 ### 10.4 Recording a recalibration (it creates a discontinuity)
 
@@ -554,7 +619,9 @@ Frames before and after a recalibration are **not directly comparable**. To hand
 | Hazy morning frames | Condensation on the lens or window | Silica gel in the case; let the camera acclimatise; avoid cold air blowing on the camera. |
 | Colour card shows a whitish sheen | Specular glare | Tilt the card 10-20° away from the lamp reflection. Use a matte holder. |
 | Colours differ between cameras with identical settings | Unit-to-unit variation; different light at each position | Expected to a degree. Use per-camera colour correction from the same card (section 9.3). |
-| "Low disk space … capture skipped" | SD card nearly full | Download and remove old data (BUILD.md section 7). Captures resume once free space is above `storage.min_free_mb`. |
+| "Low disk space … capture skipped", **USB stick full** / **Storage full** banner | Stick or SD card full | Plug in an empty stick (with two sticks the camera switches by itself), or download and remove old data (BUILD.md section 7). Captures resume once free space is above `storage.min_free_mb`. |
+| `trellis_calib` reports the profile **invalid** | Camera moved, refocused (e.g. daily autofocus) or a geometry setting changed after the session | Lock focus for measurement (6.3) and take a new calibration session. Frames before the event stay covered. |
+| Distortion RMS above 0.5 px in `report.html` | Blurred, curved or badly detected checkerboard shots; too few corner shots | Exclude the worst shots on the dashboard's `/calib/` page and recompute, or retake with the board flat and sharp, covering every zone. |
 
 ---
 
@@ -584,7 +651,8 @@ CALIBRATION (date/time ................  warm-up ...... min, sensor temp ...... 
   Clock: Pi vs phone diff ...... s   time zone offset ......
   Colour card: in frame / reference shots   files/times .............................
   Scale: marker length ...... mm, depth ...... cm from lens, ...... mm/px (file ..........)
-  Distortion calibration: n/a / done (RMS ...... px, file ..........)
+  Calibration session (_calibration/...........): distortion RMS ...... px, ...... px/mm (ruler check ......),
+                       dE2000 ...... -> ......, validity: valid / warn / invalid   focus locked: yes / no
   Signed off by ................  Start of data (local) ...........................
 
 EVENTS (recalibration, bumps, cleaning, light changes, power cuts, downloads)
@@ -609,5 +677,9 @@ EVENTS (recalibration, bumps, cleaning, light changes, power cuts, downloads)
 | Timestamps | **Time**, **Pi local time** | `timestamp_utc`, `timestamp_local` | `timestamp_utc`, `timestamp_local`, `timestamp_unix`, `ntp_synced` | timeline |
 | Skipped dark slots | **Skipped (dark)** | — (`skipped.csv`) | — | **lights off (skipped)** |
 | Stabilisation offsets | — | — (render `--report` CSV: `dx`, `dy`, `angle_deg`, `ecc`, `align`) | — | **Stabilization offset (px)** |
+| Auto-adjust modes and changes | **Automatic adjustment** card | `wb_mode`, `exposure_mode`, `focus_mode`, `auto_adjust_changes` | `auto_adjust` | — |
+| As-shot neutral (RAW white balance) | — | `asshot_neutral_r`, `asshot_neutral_b` | `auto_adjust.as_shot_neutral`; in the DNG: `AsShotNeutral` | — |
+| RAW file | — | — | `raw_file` | RAW indicator |
+| Calibration shots and profile | **Measurement calibration** | — (`_calibration/<session>/`) | `trigger: "calibration"`, `calib_step` | `/calib/` page |
 
 `ColourTemperature` is the camera's own estimate. With white balance locked it may simply reflect the locked gains rather than the real light **(unverified)**, so don't use it as a light-colour measurement.

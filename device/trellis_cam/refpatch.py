@@ -122,6 +122,7 @@ CELL = 4  # cell size in subsampled pixels
 MIN_CELLS = 12
 GREEN_LOG = 0.35  # G above both R and B by > ~40 % (linear) = plant, not a reference
 HALF_RES_MIN_SIDE = 20  # px: trust half-size marker detection only for markers this big there
+MIN_MARKER_SIDE_PX = 16  # smallest marker side searched for (~2.7 px per module; camera far away)
 
 
 # ---------------------------------------------------------------------------
@@ -550,13 +551,19 @@ def detect_markers(img_rgb, search_box=None, half: bool = True) -> list:
 def _aruco_raw(gray) -> list:
     ar = cv2.aruco
     d = _aruco_dictionary()
+    # OpenCV ignores markers whose perimeter is below 3 % of the larger image side (35 px wide in a
+    # 4608 px frame). With the camera 1-2 m above the tray a 30 mm marker is smaller than that:
+    # accept markers down to MIN_MARKER_SIDE_PX instead (never stricter than OpenCV's default).
+    rate = min(0.03, 4.0 * MIN_MARKER_SIDE_PX / max(1, max(gray.shape[:2])))
     if hasattr(ar, "ArucoDetector"):
         p = ar.DetectorParameters()
         p.cornerRefinementMethod = ar.CORNER_REFINE_SUBPIX
+        p.minMarkerPerimeterRate = rate
         corners, ids, _ = ar.ArucoDetector(d, p).detectMarkers(gray)
     else:  # pragma: no cover - old OpenCV (Debian Bookworm: 4.6)
         p = ar.DetectorParameters_create()
         p.cornerRefinementMethod = ar.CORNER_REFINE_SUBPIX
+        p.minMarkerPerimeterRate = rate
         corners, ids, _ = ar.detectMarkers(gray, d, parameters=p)
     if ids is None:
         return []

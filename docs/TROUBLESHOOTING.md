@@ -289,9 +289,9 @@ The kernel logs `Undervoltage detected!` (and `Voltage normalised` when it recov
 
 For example, `0x50000` means under-voltage and throttling have both happened since boot. A non-zero last hex digit (`0x…1` to `0x…f`) means the problem is happening right now.
 
-**Fix:** use the official Raspberry Pi USB-C supply with its fixed cable, no extension, plugged straight into the wall. If you add a USB stick or other USB devices, prefer the **27 W** supply. If the bits point to temperature rather than voltage, see [§11.1](#overheating).
+**Fix:** use the official Raspberry Pi USB-C supply with its fixed cable, no extension, plugged straight into the wall. The official **15 W** supply is enough with a USB stick (BOM §1c); if under-voltage appears only with the stick attached, swap the stick and the cable first, then try the **27 W** supply. Power-hungry USB devices (an SSD) need the 27 W. If the bits point to temperature rather than voltage, see [§11.1](#overheating).
 
-**When to escalate:** under-voltage with the official 27 W supply and nothing else plugged in. Swap the supply first; if it persists, the board or the USB-C plug fit ([§11.7](#usb-c-plug)) is suspect.
+**When to escalate:** under-voltage with an official supply (15 W or 27 W) and nothing else plugged in. Swap the supply first; if it persists, the board or the USB-C plug fit ([§11.7](#usb-c-plug)) is suspect.
 
 *Zero 2 W:* use the official 5.1 V 2.5 A micro-USB supply in **PWR IN**.
 
@@ -1302,7 +1302,7 @@ The `*_fold200.stl` case variant (12 mm deeper) takes the official 150 or 200 mm
 **Symptom:** the plug stops short of the socket; the Pi doesn't power, or only powers when you push the plug; under-voltage warnings ([§1.1](#undervoltage)).
 
 **Likely cause:** the plug's **overmold** (the moulded plastic around the metal) is too big or too short for the opening.
-- **Pi 5 case:** the overmold must be at most **13 × 8 mm**. The official 27 W supply's plug (12 × 7 × 19 mm) fits.
+- **Pi 5 case:** the cutout is **13.5 × 8.5 mm**. The BOM's official 15 W supply's plug (12 × 8.25 mm, 19.2 mm long) fits with only 0.25 mm to spare in thickness, so clear any PETG stringing from the cutout; the 27 W supply's plug (12 × 7 mm) fits easily.
 - **HQ case:** the socket face is **14.1 mm** inside the wall, so the overmold must also be **at least 14 mm long**; short-boot plugs and right-angle plugs won't reach (`hardware/case/hq/README.md`).
 
 **Fix:** use the official Raspberry Pi supply; don't trim the plug or the case. If a print is slightly undersized, check hole compensation and elephant foot ([§11.8](#print-fit)).
@@ -1340,6 +1340,7 @@ The lid top has a shallow **0.4 mm deboss** of the 28 mm logo (lines 0.85 mm, ga
 - The label never carries secrets: **no Wi-Fi password, no PIN**. They live in the lab password store. Some older instructions said to print the password on the label: don't.
 - The label generator limits the SSID to 25 characters and the camera ID to 17. The setup wizard enforces the 17 (`Camera ID is N characters; at most 17 fit on the camera label`).
 - Print at **100 %** (no "fit to page") and check the 100 mm ruler on the sheet (`hardware/label/README.md`).
+- The classic 62 × 35 mm case label doesn't fit the bio lid: print `--layout bio` (58 × 15 mm strip for the lid top + 50 × 85 mm hang tag). `bio-strip-back` (10 × 58 mm, no QR) is for the back between the roots.
 
 <a id="usb-a-access"></a>
 ### 11.11 Getting at the USB stick in the case
@@ -1489,7 +1490,7 @@ The Status tab's **USB stick** card shows **State**, **Detected** (`USB stick de
 Rules that prevent nearly all problems:
 1. Always **Eject USB stick** and wait for "**Safe to remove**" before pulling the stick.
 2. Use exFAT sticks of 64–256 GB; formatting is optional ([§14.3](#usb-wrong-fs)).
-3. Use the **27 W** supply with a stick ([§14.8](#usb-power)).
+3. The official 15 W supply is enough for one or two low-power sticks; use the 27 W only for power-hungry devices or if `diagnose.sh` flags under-voltage with the stick ([§14.8](#usb-power)).
 
 **What is never used:** sticks under 1 GB, the disk the Pi boots from (also when it boots from USB or NVMe), partitions already mounted elsewhere (e.g. by a desktop automounter), swap, encrypted (LUKS, BitLocker) and unsupported filesystems (e.g. HFS+, btrfs). With `storage.usb.label` set to a name (default `any`), only sticks with that volume label are used; `TRELLIS` is just an optional lab convention.
 
@@ -1618,7 +1619,7 @@ To switch the automatic move off: Settings, or `storage.usb.auto_migrate: false`
 <a id="usb-power"></a>
 ### 14.8 Power problems with a stick
 
-The Pi 5 limits USB ports to 600 mA in total unless it has a 5 A supply (then 1.6 A). A stick drawing more, or a 15 W supply near its limit, gives under-voltage, USB resets (`USB errors (dmesg)`) and `I/O error` reasons. **Fix:** use the **official 27 W (5.1 V 5 A)** supply; use a low-power stick (avoid USB SSDs and hubs). `diagnose.sh` prints the current limit as INFO and flags `Power with stick`. Setting `usb_max_current_enable=1` without a 5 A supply is not recommended.
+The Pi 5 limits USB ports to 600 mA in total unless it has a 5 A supply (then 1.6 A). A normal stick draws ~100–300 mA, so the BOM's official **15 W** supply is enough. A stick drawing more, a USB SSD or hub, or a weak non-official supply gives under-voltage, USB resets (`USB errors (dmesg)`) and `I/O error` reasons. **Fix:** use a low-power stick (avoid USB SSDs and hubs) and the official supply with its own cable; if `diagnose.sh` still flags `Power with stick`, use the **official 27 W (5.1 V 5 A)** supply. `diagnose.sh` prints the current limit as INFO and flags `Power with stick`. Setting `usb_max_current_enable=1` without a 5 A supply is not recommended.
 
 <a id="usb-several"></a>
 ### 14.9 Several sticks

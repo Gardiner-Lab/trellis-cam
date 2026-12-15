@@ -122,6 +122,11 @@ DEFAULTS = {
         "planned_days": 21,
         "setup_utc": None,
         "start_utc": None,  # a future time = the schedule switches on then ("start at")
+        # Camera-to-soil distance (lens front to the soil surface, mm) from the wizard's framing
+        # step, 200-3000; null = not entered. Used on the desktop for the height correction and to
+        # pick calibration target sizes. lens_focal_mm: the HQ Camera's lens (null for the CM3).
+        "camera_height_mm": None,
+        "lens_focal_mm": None,
     },
     # Tray outline from the wizard's framing step, for desktop analysis: 4 corners [[x, y], ...]
     # as fractions (0-1) of the frame as shown (after hflip/vflip), TL, TR, BR, BL. null = none.

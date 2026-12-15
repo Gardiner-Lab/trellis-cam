@@ -5,31 +5,38 @@
     720
   ],
   "fps": 30,
-  "seconds": 175.0,
-  "frames_rendered": 1605,
-  "frame_render_s": 1545.4,
-  "compose_encode_s": 775.3,
-  "total_s": 2323.8,
-  "workers": 10,
-  "geometry_key": "82274e8200",
+  "seconds": 200.0,
+  "frames_rendered": 1830,
+  "frame_render_s": 6256.4,
+  "compose_encode_s": 605.5,
+  "total_s": 6863.2,
+  "workers": 2,
+  "geometry_key": "2900b783ce",
   "defines": {
     "cam_variant": "\"wide\"",
     "cable": "\"fold\"",
-    "cable_len": "200"
+    "cable_len": "200",
+    "usb_a_cutout": "true",
+    "branding_face": "\"side\"",
+    "style": "\"bio\""
   },
-  "style_param_present": false,
+  "style_param_present": true,
   "scad_sha256_12": {
+    "hardware/case/bio/bio.scad": "bb2a5e69f77f",
+    "hardware/case/bio/bio_patterns.scad": "37faa13aca53",
     "hardware/case/branding/branding.scad": "12e4a866106a",
     "hardware/case/branding/trellis_logo.scad": "b611feaf5ccb",
     "hardware/case/test_coupon.scad": "8e805421c881",
-    "hardware/case/trellis_case.scad": "252f1b43cb7f"
+    "hardware/case/trellis_case.scad": "5c535adc5946"
   },
   "stl_sha256_12": {
-    "body": "c5337ea41ae0",
-    "lid": "1739082acb2d",
-    "brand_inlay": "6244bf6831be"
+    "body": "990e69d9c415",
+    "lid": "cb1f9f5525ac",
+    "brand_inlay": "7274934193be",
+    "body_source": "cda9cdb63244",
+    "lid_source": "942bfdb4b3c1"
   },
   "case_dims": "48.87, 66, 93.7, 31.6, 46, 9.63684, 87.4, 23.65, 36.25",
-  "torque_text": "finger-tight",
-  "rendered": "2026-12-14 21:06"
+  "torque_text": "finger-tight + \u00bc turn, no pliers",
+  "rendered": "2026-12-15 13:24"
 }

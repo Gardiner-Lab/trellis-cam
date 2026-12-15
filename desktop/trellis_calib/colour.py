@@ -183,9 +183,18 @@ def sample_patches(bgr: np.ndarray, centres: np.ndarray, half: float) -> Tuple[n
 
 def detect_chart(bgr: np.ndarray, max_dim: int = 1600) -> Optional[dict]:
     """Find a 24-patch chart. Returns {"centres" (24,2) full-res px in reference order, "pitch_px",
-    "orientation", "n_found", "method"} or None."""
+    "orientation", "n_found", "method"} or None. A small chart (camera far above the tray, e.g. a
+    Mini chart at 1 m with the CM3 Wide: ~24 px patches) is lost on the downscaled copy, so a miss
+    is retried once at full resolution."""
     h, w = bgr.shape[:2]
-    s = min(1.0, max_dim / max(h, w))
+    det = _detect_chart_at(bgr, min(1.0, max_dim / max(h, w)))
+    if det is None and max_dim < max(h, w):
+        det = _detect_chart_at(bgr, 1.0)
+    return det
+
+
+def _detect_chart_at(bgr: np.ndarray, s: float) -> Optional[dict]:
+    h, w = bgr.shape[:2]
     small = cv2.resize(bgr, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA) if s < 1 else bgr
     group = _best_group(_candidates(small))
     lat = _lattice(group)

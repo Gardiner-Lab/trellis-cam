@@ -22,7 +22,7 @@ Tests: `tests/test_labels.py`.
   - The QR uses error correction Q (25 %) and a 4-module quiet zone. The code is at least 12.7 mm (0.508 mm modules) on every size.
   - There is no Wi-Fi-join QR. A WPA network can't be joined from a QR code without putting the password in it.
 - **Bluetooth** name of the hotspot toggle, if BLE is installed (`ble` column, default yes).
-- **Power 5 V ⎓ 3 A USB-C**. This is the minimum for the Pi 5: with a 3 A supply it limits USB peripherals to 600 mA. The BOM's 27 W PSU gives 5.1 V 5 A.
+- **Power 5 V ⎓ 3 A USB-C**. This is the BOM's official 15 W PSU (5.1 V 3 A), the Pi 5 build's supply. With a 3 A supply the Pi 5 limits USB peripherals to 600 mA in total, which is plenty for the USB stick (~100–300 mA); the optional 27 W PSU (5.1 V 5 A) is only for power-hungry USB devices.
 - **Safe shutdown: press button through pin hole.** This is the paper-clip hole in the floor (`pwr_button = "pin"`).
 - An orientation bar, which depends on the face the label goes on (`face` column; see *Where to stick it*):
   - `face=top` (lid top): **▼ LENS SIDE ▼ · DO NOT COVER VENTS**. Stick the label with the bar along the lens (front) edge. When the camera hangs lens-down over a tray, the bar is at the bottom and the text reads normally.
@@ -201,6 +201,6 @@ The logo PNGs in `assets/` were rendered from the SVGs with Edge headless (1024 
 5. Cut the `case` labels along the cut marks (a craft knife and steel rule, or a cutting plotter), then round the corners slightly.
 6. Scan the QR code with a phone that has joined the camera's Wi-Fi. It should open the camera page.
 
-## Doc conflict
+## Documentation
 
-`docs/USER_MANUAL.md` section 1 ("a label or note with the hotspot name and password, the Bluetooth PIN …"), the password row of its hotspot table ("See the label") and its Bluetooth section ("update the label on the camera"), and `docs/BUILD.md` (hotspot step: "Write the SSID and password down, for example on a label on the camera"; Bluetooth step: "Put the PIN on the camera's label") all say to put the password and PIN on the label. **This label deliberately doesn't**, following the quick start card's rule. Those passages should be changed to "the label shows the hotspot name; the password and PIN are in the lab password store".
+The "no secrets on labels" rule is settled and the same everywhere: the user manual, BUILD.md, TROUBLESHOOTING.md and the quick start card all say that the label shows the camera ID, the Wi-Fi name and a QR code to the phone page, and that the hotspot password and the Bluetooth PIN live in the lab password store. Keep it that way when you edit any of them.

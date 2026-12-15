@@ -15,6 +15,9 @@ BAR_MM = 120.0          # nominal bar length
 BLOCK_PITCH_MM = 20.0   # black-to-black block spacing (10 mm blocks alternate black / white)
 BLOCK_W_MM, BLOCK_H_MM = 10.0, 8.0
 SQUARE_MM = 20.0        # the solid 20 x 20 mm square next to the bar
+# Two-height model: warn when the heights differ by less than this px/mm ratio (= height gap of
+# ~5 % of the camera height: 2 cm at 35 cm, 10 cm at 2 m).
+HEIGHT_MODEL_MIN_RATIO = 1.05
 
 
 def _dark_mask(gray: np.ndarray, block: int) -> np.ndarray:
@@ -164,10 +167,21 @@ def height_model(measurements: Sequence[dict]) -> Optional[dict]:
                 "error": "px/mm did not grow with height: check the heights entered for the scale shots"}
     f = -1.0 / b
     D = a * f
-    return {"type": "pinhole_height", "valid": True, "a": float(a), "b": float(b), "focal_px": round(f, 3),
-            "lens_to_soil_mm": round(D, 2), "heights_mm": hs.tolist(),
-            "px_per_mm": [round(1 / x, 5) for x in inv],
-            "formula": "px_per_mm(h) = 1 / (a + b * h), h = mm above the soil"}
+    out = {"type": "pinhole_height", "valid": True, "a": float(a), "b": float(b), "focal_px": round(f, 3),
+           "lens_to_soil_mm": round(D, 2), "heights_mm": hs.tolist(),
+           "px_per_mm": [round(1 / x, 5) for x in inv],
+           "formula": "px_per_mm(h) = 1 / (a + b * h), h = mm above the soil"}
+    # With the camera far above the tray (1-2 m) two bar heights a few cm apart differ by only a
+    # few % in px/mm, so a 0.3 % measuring error moves lens_to_soil_mm a lot. Interpolating px/mm
+    # between the measured heights stays accurate; extrapolating above them does not.
+    ratio = float(inv.max() / inv.min())
+    out["px_per_mm_ratio"] = round(ratio, 4)
+    if ratio < HEIGHT_MODEL_MIN_RATIO:
+        out["warning"] = (f"the bar heights change px/mm by only {100 * (ratio - 1):.1f}% (camera far above the "
+                          "tray?): lens_to_soil_mm is uncertain. Put the higher bar at least "
+                          f"{100 * (HEIGHT_MODEL_MIN_RATIO - 1):.0f}% of the camera height above the soil, e.g. "
+                          "on a box, or check it against the measured camera height")
+    return out
 
 
 def px_per_mm_at(model: Optional[dict], height_mm: float, default: Optional[float] = None) -> Optional[float]:

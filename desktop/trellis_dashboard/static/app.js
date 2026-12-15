@@ -237,15 +237,29 @@ function isDark(i) { const v = S.data.luma[i]; return v != null && v < S.data.da
 function isManual(i) { return !!(S.data.trigger && S.data.trigger[i] === "manual"); }
 const EVENT_LABELS = { service_start: "service started", service_stop: "service stopped", calibrate: "calibrated & locked",
   config_change: "settings changed", config_import: "settings imported", schedule_paused: "schedule paused",
-  schedule_resumed: "schedule resumed", clock_set: "clock set from phone" };
+  schedule_resumed: "schedule resumed", clock_set: "clock set from phone", capture_delayed: "photo delayed",
+  usb_detected: "USB stick detected", usb_removed: "USB stick removed", usb_selected: "USB stick selected",
+  usb_switched: "switched to another USB stick", usb_ready: "USB stick ready", usb_lost: "USB stick lost",
+  usb_unavailable: "no usable USB stick", usb_io_error: "USB stick write error",
+  usb_nearly_full: "USB stick nearly full", usb_full: "USB stick full", all_full: "all storage full",
+  usb_full_resolved: "storage full: resolved", usb_eject: "USB stick ejected", usb_eject_failed: "USB eject failed",
+  usb_migrate_start: "moving photos SD → USB", usb_migrate_partial: "moving photos SD → USB (partial)",
+  usb_migrate_done: "photos moved SD → USB", usb_migrate_failed: "moving photos SD → USB failed",
+  auto_adjust: "auto-adjust", auto_adjust_roi: "auto-adjust reference patch set",
+  auto_adjust_daily: "daily auto-adjust", auto_adjust_daily_failed: "daily auto-adjust failed",
+  auto_adjust_failed: "auto-adjust failed", auto_adjust_recalibrate: "auto-adjust restarted",
+  focus_drift: "focus drift detected", set_colour_lock: "colour set & locked", setup: "setup wizard",
+  calibration_session_start: "calibration session started", calibration_session: "calibration session finished",
+  calibration_focus_lock: "focus locked for measurement" }; // friendly names; the raw name is kept in a tooltip
 function eventText(e) {
   const d = e.details && typeof e.details === "object" ? e.details : {};
   let t = EVENT_LABELS[e.event] || e.event, extra = "";
-  if (e.event === "calibrate") extra = (d.parts || []).join(", ").replace(/_/g, " ") + (d.settled === false ? " (NOT settled)" : "");
+  if (e.event === "calibrate" || e.event === "auto_adjust_daily") extra = (d.parts || []).join(", ").replace(/_/g, " ") + (d.settled === false ? " (NOT settled)" : "");
   else if (e.event === "config_change" || e.event === "config_import") {
     extra = Object.entries(d.changes || {}).map(([k, v]) => `${k}: ${JSON.stringify(v[0])} → ${JSON.stringify(v[1])}`).join("; ");
     if (d.source_camera_id) extra = `from ${d.source_camera_id}${extra ? "; " + extra : ""}`;
   } else if (e.event === "clock_set" && d.drift_seconds != null) extra = `was off by ${Math.round(d.drift_seconds)} s`;
+  else if (e.event === "setup" && d.step) extra = String(d.step).replace(/_/g, " ") + (d.result ? ` (${d.result})` : "");
   else if (typeof e.details === "string") extra = e.details;
   return t + (extra ? ": " + extra : "");
 }
@@ -756,7 +770,7 @@ function renderNotes(body) {
     h("thead", null, h("tr", null, ["Time (camera local)", "Event", ""].map((x) => h("th", null, x)))),
     h("tbody", null, ev.length ? ev.map((e) => {
       const i = Math.min(S.data.n - 1, Math.max(0, lowerBound(S.data.t, e.t)));
-      return h("tr", null, h("td", { class: "t" }, fmtLocal(e.local || e.utc)), h("td", null, h("span", { class: "event-chip" }, eventText(e))),
+      return h("tr", null, h("td", { class: "t" }, fmtLocal(e.local || e.utc)), h("td", null, h("span", { class: "event-chip", title: e.event }, eventText(e))),
         h("td", null, h("a", { class: "btn", href: `#/ds/${S.ds.id}/review/${i}`, title: "First frame after the event" }, "Go")));
     }) : h("tr", null, h("td", { colspan: 3, class: "muted" }, "No events.csv in this dataset (older firmware, or not copied)."))))));
 }
@@ -1200,7 +1214,7 @@ class ChartPanel {
       if (Math.abs(this.x(a.t, w) - px) <= 6) kids.push(h("div", { class: "note-chip" }, a.text));
     }
     for (const ev of d.events || []) {
-      if (Math.abs(this.x(ev.t, w) - px) <= 6) kids.push(h("div", { class: "event-chip" }, `${fmtLocal(ev.local || ev.utc)}  ${eventText(ev)}`));
+      if (Math.abs(this.x(ev.t, w) - px) <= 6) kids.push(h("div", { class: "event-chip", title: ev.event }, `${fmtLocal(ev.local || ev.utc)}  ${eventText(ev)}`));
     }
     tt.replaceChildren(...kids);
     tt.classList.remove("hidden");
@@ -1620,10 +1634,21 @@ async function renderPlants(body) {
     const m = P.model || {}, r = P.run || {};
     const desc = [m.backend === "sam3" ? `SAM backend (${m.model || "?"}, prompts: ${(m.prompts || []).join(", ")})` : `colour backend (${m.method || "exg"})`,
       `${(P.plants || []).length} plants`, `${r.n_frames_total || 0} frames`, r.finished ? `run ${fmtLocal(r.finished)}` : (r.status || ""),
-      P.unit === "mm2" ? "areas in mm² (scale.json)" : "areas in pixels (no scale.json: use Measure scale on the Review tab)"];
+      P.unit === "mm2" ? `areas in mm² (${(r.resolution && r.resolution.scale_source) || (r.scale && r.scale.source) || "scale.json"})` : "areas in pixels (no scale.json: use Measure scale on the Review tab)",
+      r.resolution && r.resolution.px_per_cm_effective != null ? `1 cm seedling ≈ ${Math.round(r.resolution.px_per_cm_effective)} px` : null,
+      P.has_corrected ? "height-corrected areas available" : (P.has_heights ? "heights measured; areas not corrected (set the lens-to-soil distance on the Heights page)" : null)].filter(Boolean);
     const files = P.files || {};
     body.append(h("div", { class: "row plants-head" }, h("span", { class: "muted" }, desc.join(" · ")), h("div", { class: "spacer" }),
+      h("a", { class: "btn", href: `/heights/#${S.ds.id}`, title: "Measure plant heights on side-view ruler photos" }, "Heights"),
       Object.entries(files).filter(([n]) => n.endsWith(".csv") || n.endsWith(".mp4")).map(([n, rel]) => h("a", { class: "btn", href: fileUrl(rel, true) }, n))));
+    const res = r.resolution || {};
+    if (res.warning) {
+      // low-resolution guard (trellis_segment resolution.py): seedlings too small at this height/lens
+      body.append(h("div", { class: "card pad plants-res-warn", style: "background: var(--warn-bg); color: var(--warn); font-weight: 600;" },
+        "Resolution: " + res.warning,
+        res.px_per_cm_effective != null ? h("span", { class: "muted", style: "font-weight: normal;" },
+          ` (${res.px_per_cm_effective} px per 1 cm seedling; plants.csv column resolution_flag marks each plant)`) : null));
+    }
     const chartCard = h("div", { class: "card plants-chart" });
     body.append(chartCard);
     const pc = new PlantChart(chartCard, P, unit);
@@ -1639,6 +1664,7 @@ async function renderPlants(body) {
 
 function plantTable(P, unit, pc) {
   const hidden = S.plants.hidden;
+  const corr = P.has_corrected && plantsCorrected();
   const rows = (P.plants || []).map((p) => h("tr", null,
     h("td", null, h("input", { type: "checkbox", checked: !hidden.has(p.plant_id), title: "show in chart",
       onchange: (e) => { if (e.target.checked) hidden.delete(p.plant_id); else hidden.add(p.plant_id); pc.draw(); } })),
@@ -1646,7 +1672,8 @@ function plantTable(P, unit, pc) {
     h("td", null, p.cell || ""), h("td", null, p.genotype || ""), h("td", null, p.treatment || ""),
     h("td", { class: "num" }, p.n),
     h("td", { class: "t" }, p.emergence_utc ? (p.emerged_before_start ? "≤ " : "") + fmtLocal(new Date(p.emergence_utc).toISOString()) : "-"),
-    h("td", { class: "num" }, p.last_area != null ? fmtNum(p.last_area) : "-"),
+    h("td", { class: "num" }, (corr ? p.last_area_corrected : p.last_area) != null ? fmtNum(corr ? p.last_area_corrected : p.last_area) : "-"),
+    P.has_heights ? h("td", { class: "num" }, p.last_height != null ? p.last_height.toFixed(1) : "-") : null,
     h("td", { class: "num" }, p.rgr_last != null ? p.rgr_last.toFixed(3) : "-"),
     h("td", { class: "num" + (p.n_flagged ? " warn" : "") }, p.n_flagged || ""),
     h("td", null, p.notes || "")));
@@ -1655,7 +1682,7 @@ function plantTable(P, unit, pc) {
       h("button", { onclick: () => { hidden.clear(); pc.draw(); renderTab(); } }, "Show all"),
       h("button", { onclick: () => { for (const p of P.plants) hidden.add(p.plant_id); pc.draw(); renderTab(); } }, "Hide all")),
     h("div", { class: "tbl-scroll" }, h("table", { class: "notes plants" },
-      h("thead", null, h("tr", null, ["", "Plant", "Cell", "Genotype", "Treatment", "Frames", "Emergence (UTC)", `Last area (${unit})`, "RGR /day (last)", "Flagged", "Notes"].map((c) => h("th", null, c)))),
+      h("thead", null, h("tr", null, ["", "Plant", "Cell", "Genotype", "Treatment", "Frames", "Emergence (UTC)", `Last area (${unit})${corr ? " corrected" : ""}`, P.has_heights ? "Height (mm)" : null, "RGR /day (last)", "Flagged", "Notes"].filter((c) => c !== null).map((c) => h("th", null, c)))),
       h("tbody", null, rows))));
 }
 
@@ -1670,7 +1697,8 @@ function genotypeTable(P, unit) {
   const sd = (a) => { const m = mean(a); return a.length > 1 ? Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)) : null; };
   const rows = [...groups.entries()].sort().map(([k, ps]) => {
     const [g, t] = k.split("\u0000");
-    const areas = ps.map((p) => p.last_area).filter((v) => v != null), rgr = ps.map((p) => p.rgr_last).filter((v) => v != null);
+    const corr = P.has_corrected && plantsCorrected();
+    const areas = ps.map((p) => (corr ? p.last_area_corrected : p.last_area)).filter((v) => v != null), rgr = ps.map((p) => p.rgr_last).filter((v) => v != null);
     const ma = mean(areas), sa = sd(areas), mr = mean(rgr);
     return h("tr", null, h("td", null, g), h("td", null, t), h("td", { class: "num" }, ps.length),
       h("td", { class: "num" }, ma != null ? fmtNum(ma) + (sa != null ? ` ± ${fmtNum(sa)}` : "") : "-"),
@@ -1681,9 +1709,13 @@ function genotypeTable(P, unit) {
       h("tbody", null, rows)));
 }
 
+function plantsCorrected() { return localStorage.getItem("plantsCorrected") !== "0"; }
+
 class PlantChart {
   constructor(host, P, unit) {
-    this.P = P; this.unit = unit; this.log = localStorage.getItem("plantsLog") === "1";
+    this.P = P; this.areaUnit = unit; this.log = localStorage.getItem("plantsLog") === "1";
+    this.metric = P.has_heights && localStorage.getItem("plantsMetric") === "height" ? "height" : "area";
+    this.corrected = !!P.has_corrected && plantsCorrected();
     this.by = localStorage.getItem("plantsColorBy") || "plant";
     this.canvas = h("canvas", { class: "plant-canvas" });
     this.info = h("span", { class: "muted plant-info" }, "Hover a point; click to open that frame with masks.");
@@ -1691,7 +1723,13 @@ class PlantChart {
     const by = h("select", { onchange: (e) => { this.by = e.target.value; localStorage.setItem("plantsColorBy", this.by); this.draw(); } },
       h("option", { value: "plant" }, "colour by plant"), h("option", { value: "genotype" }, "colour by genotype"));
     by.value = this.by;
-    host.append(h("div", { class: "row", style: "gap:10px" }, h("h3", { style: "margin:0" }, `Plant area (${unit})`), by,
+    this.title = h("h3", { style: "margin:0" });
+    const metric = P.has_heights ? h("select", { title: "What to plot", onchange: (e) => { this.metric = e.target.value; localStorage.setItem("plantsMetric", this.metric); this.draw(); } },
+      h("option", { value: "area" }, "area"), h("option", { value: "height" }, "height (side view)")) : null;
+    if (metric) metric.value = this.metric;
+    const corrBox = P.has_corrected ? h("label", { class: "check", title: "Areas corrected for each plant's canopy height (closer to the lens = looks bigger). Raw soil-scale areas are drawn dashed." },
+      h("input", { type: "checkbox", checked: this.corrected, onchange: (e) => { this.corrected = e.target.checked; localStorage.setItem("plantsCorrected", this.corrected ? "1" : "0"); this.draw(); renderTab(); } }), "height-corrected area") : null;
+    host.append(h("div", { class: "row", style: "gap:10px" }, this.title, metric, by, corrBox,
       h("label", { class: "check" }, logBox, "log scale"), h("div", { class: "spacer" }), this.info), this.canvas);
     this.canvas.addEventListener("mousemove", (e) => this.hover(e));
     this.canvas.addEventListener("mouseleave", () => { $("#tooltip").classList.add("hidden"); this.hot = null; });
@@ -1703,7 +1741,21 @@ class PlantChart {
     const genos = [...new Set((P.plants || []).map((p) => p.genotype || "-"))].sort();
     this.genoColor = new Map(genos.map((g, k) => [g, GENO_COLORS[k % GENO_COLORS.length]]));
   }
-  vals(p) { return this.unit === "mm²" ? p.area_mm2 : p.area_px; }
+  get unit() { return this.metric === "height" ? "mm" : (this.corrected ? "mm²" : this.areaUnit); }
+  vals(p) {
+    if (this.metric === "height") return p.height_mm || [];
+    if (this.corrected && p.area_mm2_corrected) return p.area_mm2_corrected;
+    return this.areaUnit === "mm²" ? p.area_mm2 : p.area_px;
+  }
+  rawVals(p) {  // the uncorrected curve drawn dashed under the corrected one
+    if (this.metric !== "area" || !this.corrected || !p.area_mm2_corrected) return null;
+    return this.areaUnit === "mm²" ? p.area_mm2 : null;
+  }
+  heightPoints(p) {
+    const H = this.P.heights && this.P.heights.points;
+    if (!H) return [];
+    return (H[p.plant_id] || []).concat(p.cell ? (H["cell:" + p.cell] || []) : []);
+  }
   color(p) { return this.by === "genotype" ? this.genoColor.get(p.genotype || "-") : labelColor(p.label); }
   draw() {
     const cv = this.canvas, dpr = window.devicePixelRatio || 1;
@@ -1714,9 +1766,13 @@ class PlantChart {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, H);
     const shown = (this.P.plants || []).filter((p) => !S.plants.hidden.has(p.plant_id));
+    this.title.textContent = this.metric === "height" ? "Plant height above soil (mm)" : `Plant area (${this.unit})${this.corrected ? ", height-corrected" : ""}`;
     let t0 = Infinity, t1 = -Infinity, vmax = 0, vmin = Infinity;
+    const acc = (t, v) => { if (v == null || t == null) return; t0 = Math.min(t0, t); t1 = Math.max(t1, t); vmax = Math.max(vmax, v); if (v > 0) vmin = Math.min(vmin, v); };
     for (const p of shown) {
-      p.t.forEach((t, k) => { const v = this.vals(p)[k]; if (v == null || t == null) return; t0 = Math.min(t0, t); t1 = Math.max(t1, t); vmax = Math.max(vmax, v); if (v > 0) vmin = Math.min(vmin, v); });
+      const vs = this.vals(p), raw = this.rawVals(p);
+      p.t.forEach((t, k) => { acc(t, vs[k]); if (raw) acc(t, raw[k]); });
+      if (this.metric === "height") for (const [t, v] of this.heightPoints(p)) acc(t, v);
     }
     const top = 10, bottom = H - 26, text2 = cssVar("--text-2");
     ctx.font = "11px system-ui, sans-serif";
@@ -1741,7 +1797,33 @@ class PlantChart {
       const d = new Date((t + off * 60) * 1000).toISOString();
       ctx.fillText(step >= day ? d.slice(5, 10) : d.slice(5, 16).replace("T", " "), x, H - 8);
     }
+    const days = (this.P.heights && this.P.heights.days) || [];
+    if (days.length) {  // side-view measurement days
+      ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = text2; ctx.globalAlpha = 0.55;
+      for (const d of days) {
+        const t = Date.parse(d + "T12:00:00Z") / 1000 - off * 60;
+        if (t < t0 || t > t1) continue;
+        const x = Math.round(X(t)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+      }
+      ctx.restore();
+      ctx.fillStyle = text2; ctx.textAlign = "left"; ctx.fillText("┆ side-view measurement day", PADL + 4, top + 10);
+    }
     this.pts = [];
+    for (const p of shown) {
+      const raw = this.rawVals(p);
+      if (!raw) continue;
+      ctx.save(); ctx.setLineDash([5, 4]); ctx.globalAlpha = 0.5; ctx.strokeStyle = this.color(p); ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      let pen = false;
+      p.t.forEach((t, k) => {
+        const v = raw[k];
+        if (v == null || t == null || (this.log && v <= 0)) { pen = false; return; }
+        if (pen) ctx.lineTo(X(t), Y(v)); else ctx.moveTo(X(t), Y(v));
+        pen = true;
+      });
+      ctx.stroke(); ctx.restore();
+    }
     for (const p of shown) {
       const vs = this.vals(p), col = this.color(p);
       ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6;
@@ -1757,7 +1839,15 @@ class PlantChart {
       });
       ctx.stroke();
       if (p.t.length < 200) for (const q of this.pts) if (q.p === p) { ctx.beginPath(); ctx.arc(q.x, q.y, 2, 0, 7); ctx.fill(); }
+      if (this.metric === "height") {
+        for (const [t, v] of this.heightPoints(p)) {  // the measurements themselves
+          ctx.beginPath(); ctx.arc(X(t), Y(v), 4.5, 0, 7); ctx.fillStyle = col; ctx.fill();
+          ctx.lineWidth = 2; ctx.strokeStyle = cssVar("--surface"); ctx.stroke();
+          this.pts.push({ x: X(t), y: Y(v), p, k: null, meas: v, mt: t });
+        }
+      }
     }
+    if (this.corrected && this.metric === "area") { ctx.fillStyle = text2; ctx.textAlign = "right"; ctx.fillText("solid = height-corrected, dashed = raw", w - PADR - 4, top + 10); }
   }
   hover(e) {
     const r = this.canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
@@ -1765,12 +1855,23 @@ class PlantChart {
     for (const q of this.pts || []) { const d = (q.x - mx) ** 2 + (q.y - my) ** 2; if (d < bd) { bd = d; best = q; } }
     const tt = $("#tooltip");
     if (!best) { tt.classList.add("hidden"); this.hot = null; this.canvas.style.cursor = ""; return; }
-    const p = best.p, k = best.k, i = p.i[k];
+    const p = best.p, k = best.k, i = k != null ? p.i[k] : null;
     this.hot = { i };
+    if (best.meas != null) {
+      const tt2 = $("#tooltip");
+      tt2.replaceChildren(h("div", { class: "tt-time" }, new Date(best.mt * 1000).toISOString().slice(0, 10)),
+        h("div", null, `${p.plant_id}${p.cell ? " · " + p.cell : ""}`), h("div", null, h("span", { class: "tt-val" }, fmtNum(best.meas)), " mm measured (side view)"));
+      tt2.classList.remove("hidden");
+      tt2.style.left = (e.clientX + 14) + "px"; tt2.style.top = (e.clientY + 14) + "px";
+      this.canvas.style.cursor = "";
+      return;
+    }
     this.canvas.style.cursor = i != null ? "pointer" : "";
     tt.replaceChildren(h("div", { class: "tt-time" }, i != null ? `#${i + 1}  ${fmtLocal(S.data.local[i])}` : new Date(p.t[k] * 1000).toISOString()),
       h("div", null, `${p.plant_id}${p.cell ? " · " + p.cell : ""}${p.genotype ? " · " + p.genotype : ""}`),
-      h("div", null, h("span", { class: "tt-val" }, fmtNum(this.vals(p)[k])), ` ${this.unit}`));
+      h("div", null, h("span", { class: "tt-val" }, fmtNum(this.vals(p)[k])), ` ${this.unit}`),
+      this.metric === "area" && this.rawVals(p) && this.rawVals(p)[k] != null ? h("div", { class: "muted" }, `raw ${fmtNum(this.rawVals(p)[k])} mm² · height ${p.height_mm && p.height_mm[k] != null ? p.height_mm[k].toFixed(1) : "?"} mm`) : null,
+      this.metric === "height" && p.height_source ? h("div", { class: "muted" }, p.height_source[k]) : null);
     tt.classList.remove("hidden");
     const b = tt.getBoundingClientRect();
     let left = e.clientX + 14, tp = e.clientY + 14;

@@ -122,7 +122,8 @@ def _seedling_mask(shape, cx, cy, r, angle):
 
 def generate_tray(out_dir: Path, count: int = 12, size=(1200, 900), rows: int = 3, cols: int = 4,
                   seed: int = 7, interval_min: int = 240, dark_frames=(), late=None, never=None,
-                  touch_pair=None, camera_id: str = "traycam") -> dict:
+                  touch_pair=None, camera_id: str = "traycam", tray_frac=None, radii=None, specks=(),
+                  jpeg_quality: int = 95) -> dict:
     """Top-down seedling tray: brown soil in a dark grid tray on a light bench, one seedling per
     cell growing linearly in radius. Returns the ground truth:
 
@@ -130,13 +131,18 @@ def generate_tray(out_dir: Path, count: int = 12, size=(1200, 900), rows: int = 
 
     ``late``: {cell: first frame index the seedling is visible}; ``never``: cells left empty;
     ``touch_pair``: two horizontally adjacent cells whose seedlings grow into each other by the end.
+
+    Distance tests (pixel sizes of a far camera): ``tray_frac`` places the tray (x0, y0, x1, y1 as
+    fractions of the frame; default TRAY_FRAC); ``radii`` {cell: radius px} gives those seedlings a
+    fixed size in every frame (a seedling of radius r is ~2.1 r across); ``specks`` [(x, y, r_px)]
+    adds small green discs (algae / debris, listed in the truth as "specks").
     """
     rng = np.random.default_rng(seed)
     w, h = size
     late = {"B2": 3, "C4": 5} if late is None else late
     never = {"C1"} if never is None else set(never)
     touch_pair = ("A1", "A2") if touch_pair is None else touch_pair
-    corners = tray_corners(size)
+    corners = tray_corners(size, tray_frac or TRAY_FRAC)
     (x0, y0), (x1, y1) = corners[0], corners[2]
     cw, ch = (x1 - x0) / cols, (y1 - y0) / rows
     # background: light bench, dark tray, brown soil per cell
@@ -182,16 +188,25 @@ def generate_tray(out_dir: Path, count: int = 12, size=(1200, 900), rows: int = 
                 continue
             g = (i - p["start"] + 1) / max(1, count - p["start"])
             rad = 6 + (p["rmax"] - 6) * g
+            if radii and name in radii:
+                rad = float(radii[name])
             m = _seedling_mask((h, w), p["cx"], p["cy"], rad, p["angle"])
             img[m] = (40, 165, 55)
             fr["plants"][name] = {"cx": p["cx"], "cy": p["cy"], "r": rad, "area": int(m.sum())}
+        if specks:
+            fr["specks"] = []
+            for sx, sy, sr in specks:
+                m = np.zeros((h, w), np.uint8)
+                cv2.circle(m, (int(round(sx)), int(round(sy))), max(1, int(round(sr))), 1, -1)
+                img[m.astype(bool)] = (40, 165, 55)
+                fr["specks"].append({"cx": sx, "cy": sy, "area": int(m.sum())})
         img = np.clip(img.astype(np.float32) + rng.normal(0, 2, img.shape), 0, 255).astype(np.uint8)
         if fr["dark"]:
             img = (img * 0.02).astype(np.uint8)
         stem = f"{camera_id}_{ts:%Y%m%dT%H%M%SZ}"
         day = out_dir / f"{ts.astimezone(LOCAL_TZ):%Y-%m-%d}"
         day.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(day / f"{stem}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        cv2.imwrite(str(day / f"{stem}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, int(jpeg_quality)])
         side = {"timestamp_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "timestamp_local": ts.astimezone(LOCAL_TZ).isoformat(), "camera_id": camera_id,
                 "width": w, "height": h, "trigger": "schedule"}

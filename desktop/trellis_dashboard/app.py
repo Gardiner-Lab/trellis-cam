@@ -26,6 +26,9 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
     # Measurement calibration (trellis_calib): /calib/ page + /api/ds/<id>/calibration*.
     from trellis_calib.dashboard import register as _register_calibration
     _register_calibration(app)
+    # Side-view plant heights (trellis_segment.heights): /heights/ page + /api/ds/<id>/heights*.
+    from .heights import register as _register_heights
+    _register_heights(app)
     app.config["JSON_SORT_KEYS"] = False
     hosts = set(LOCAL_HOSTS) | set(allowed_hosts or ())
 

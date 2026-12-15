@@ -349,6 +349,10 @@ def validate_config(cfg: dict, mem_mb=None) -> dict:
     if c.get("tray_roi") not in (None, [], {}):
         from .setup_wizard import validate_tray_roi  # lazy: setup_wizard imports flask
         c["tray_roi"] = validate_tray_roi(c["tray_roi"])
+    exp = c.get("experiment")
+    if isinstance(exp, dict) and (exp.get("camera_height_mm") is not None or exp.get("lens_focal_mm") is not None):
+        from .setup_wizard import validate_camera_height  # lazy, as above
+        exp.update(validate_camera_height(exp))
     return c
 
 
