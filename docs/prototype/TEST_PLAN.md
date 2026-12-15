@@ -98,7 +98,7 @@ One person can hold several roles. The field user should be someone who hasn't r
 | Phase | Tests | Hands-on | Elapsed (incl. unattended) |
 |---|---|---|---|
 | 0 Incoming inspection | 5 | 2 h | 4 h (H2testw on 128 GB runs 2–3 h) |
-| 1 Print & fit | 14 | 6–8 h | 2 days (≈ 10–14 h print time, plus a reprint if a fit fails) |
+| 1 Print & fit | 18 | 7–9 h | 2 days (≈ 10–14 h print time, plus a reprint if a fit fails) |
 | 2 Bring-up | 9 | 3 h | ½ day |
 | 3 Camera & image pipeline | 16 | 8–10 h | 1½ days |
 | 4 Networking & access | 13 | 5 h | 1 day |
@@ -108,7 +108,7 @@ One person can hold several roles. The field user should be someone who hasn't r
 | 8 Soak test | 8 | 3–4 h (≈ 20 min/day) | 7 days |
 | 9 Desktop pipeline | 9 | 5 h | 1 day |
 | 10 Documentation check | 5 | 4 h | ½ day |
-| **Total** | **101** | **≈ 50–56 h (≈ 7 person-days)** | **≈ 3 weeks** calendar, with the soak test the long pole |
+| **Total** | **105** | **≈ 50–56 h (≈ 7 person-days)** | **≈ 3 weeks** calendar, with the soak test the long pole |
 
 Phases 0–2 are sequential. Phase 3, 4 and 5 can be interleaved. Start Phase 8 as soon as Phase 7 has fixed the height, interval and thresholds; do Phase 9 and 10 during the soak, on the data collected so far.
 
@@ -278,6 +278,37 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **PASS:** real antenna area inside the assumed zone; no added metal within 3 mm.
 - **Record:** photo with the zone marked.
 - **If it fails →** `ant_b` in the .scad.
+
+#### MNT-01 Hang test, 5× weight (M1)
+- **Purpose:** the strengthened back GoPro mount (case README *GoPro mount*; FEA in `hardware/case/fea/RECOMMENDATIONS.md`) holds 5× its weight for a day without creep or cracking.
+- **Pre:** case assembled (or the lid alone with a dummy load); the real clamp/arm. Mark the joint with a pen line across both parts.
+- **Steps:** hang the case lens-down from the arm by the GoPro joint. Tighten the thumb screw finger-tight + ¼ turn (main case; HQ: firmly). Add a bag of sand or water so the total is 5× the case mass (Wide fold: ~0.75 kg; HQ: ~1.5 kg). Hold 24 h at room temperature, ideally in the grow room.
+- **PASS:** no cracking or whitening at the finger roots or pad edges; no visible bending; the pen line on the joint has not moved; lid screws unchanged.
+- **Record:** case variant, total hanging mass, duration, room temperature, photos of the roots before and after.
+- **If it fails →** TROUBLESHOOTING.md §11.3; `mount_pos="quarter20"`; PRINTING.md §2.5 (mount region settings).
+
+#### MNT-02 Twist / knock test (M2)
+- **Purpose:** side knocks and twisting don't crack the finger roots (FEA load cases LC3/LC4).
+- **Pre:** case on the arm at normal weight; a luggage or kitchen scale.
+- **Steps:** push the lens end sideways (across the finger plane) with the scale to 20 N (2 kg) and release, 10× each side. Then push along the other horizontal axis to 20 N, 10×.
+- **PASS:** no crack or whitening at the roots; the case returns to plumb with no permanent set. Slipping in the hinge direction is fine and intended.
+- **Record:** case variant, force reached, any slip, photos of the roots.
+- **If it fails →** TROUBLESHOOTING.md §11.3; HQ: `mount_pos="quarter20"`.
+
+#### MNT-03 Clamp-crack check (M3)
+- **Purpose:** tightening the thumb screw on a thin mating mount doesn't bend our fingers or whiten their roots (FEA load cases LC5/LC6).
+- **Pre:** every GoPro clamp/arm you intend to use; calipers; bright light or magnifier.
+- **Steps:** measure the mating middle finger thickness and the outer gap. Tighten finger-tight + ¼ turn and look at our two fingers from the end: they must not visibly bow toward each other. Then tighten ½ turn more than that, once, and inspect the roots for whitening.
+- **PASS:** no whitening at finger-tight + ¼ turn; fingers don't bow visibly.
+- **Record:** per mount: brand, mating finger thickness, outer gap, result. A mating finger < 2.9 mm = shim it with a 0.2 mm washer, or don't use that clamp.
+- **If it fails →** shim or change the mount; TROUBLESHOOTING.md §11.3.
+
+#### MNT-04 Monthly in-service inspection (M4)
+- **Purpose:** catch creep, loosening or cracking during long runs.
+- **Steps:** monthly in service, inspect the finger roots and pad edges in good light from both sides; check that the case still hangs plumb and that the thumb screw hasn't backed off.
+- **PASS:** no whitening or cracks; hangs plumb; screw still tight.
+- **Record:** date, findings, photos if anything changed.
+- **If it fails →** reprint the part (don't glue it); USER_MANUAL.md §13.1.
 
 ### Phase 2: Bring-up
 
@@ -886,7 +917,7 @@ Also required: no open **S1** issue; every **S2** issue has a fix or a documente
 | Cooling | Passive heatsink (default) vs official Active Cooler (`cooling = "active"`, reprint) | THM-01–04, SOAK-03, ambient of the real site |
 | PSU | Keep 15 W vs 27 W | PWR-07, BRG-03 |
 | Camera cable | 38 mm same-side (current) vs opposite-side vs another length | FIT-05, BRG-04, INC-04 |
-| Case changes | `sd_gap`/scoop, `prong_t`/`prong_gap`, `tol`, standoffs, LED hole, any measured dimension | INC-05, FIT-01–14 |
+| Case changes | `sd_gap`/scoop, `prong_t`/`prong_gap`, `tol`, standoffs, LED hole, any measured dimension | INC-05, FIT-01–14, MNT-01–04 |
 | Camera for 1 m | Wide at 30–40 cm (recommended) vs standard CM3 at 55–60 cm vs HQ + 2.8–12 mm at 1 m | IMG-01–05 (px/mm, distortion, coverage), user's required resolution per seedling |
 | Default averaging N | 1 / 4 / 8 | CAM-12 (noise ratio, time, RAM), THM-03 |
 | RAW `every_n` | off / 1 / 6 / other | CAM-13, SOAK-02 (disk/day), research need |

@@ -25,7 +25,7 @@ Design and assembly notes are in [`README.md`](README.md). The numbers here come
 | Orientation | As exported. Body front face down, lid top down. Don't rotate either one off the bed plane. |
 | Elephant foot compensation | 0.2 mm |
 | Before the real print | Print `test_coupon.stl` and check the inserts and the GoPro clamp |
-| Time / filament (Wide pair) | ~6 h 10 min on an MK3S/Ender-class printer, ~4 h 30 min on a fast printer; **~63 g** (section 7) |
+| Time / filament (Wide pair) | ~6 h 50 min on an MK3S/Ender-class printer; **~67 g**. Prototype (Wide + fold 200 + USB opening): ~8 h 20 min, **~80 g** (section 7) |
 
 ---
 
@@ -128,14 +128,39 @@ The "≥ 3 perimeters around every insert" rule is met for the M2.5 and M3 inser
 | Glass | Glue stick as a release layer. |
 | First layer | 20 mm/s, slightly **less** squish than for PLA (PETG sticks to the nozzle if squished hard). |
 
+### 2.5 Mount strength: settings for the GoPro fingers
+
+The fingers carry the whole camera, so give their region a little more than the rest of the case. They are **already** oriented for strength (layers run root to tip in both parts), and with 4 perimeters the 3 mm fingers already print solid. These settings make the pad under the fingers solid too and improve layer bonding there.
+
+| Setting | Mount region | Why |
+|---|---|---|
+| Perimeters | **6** (modifier) | The pad + wall under the fingers is 4.5 mm thick. 6 × 0.45 mm per side makes it solid perimeter, with no infill boundary at the root. |
+| Infill | **100 %** (modifier; rectilinear or gyroid) | No sparse infill anywhere in the load path |
+| Nozzle temperature | **+5 °C** (245–250 °C), whole print | Better layer bond. PrusaSlicer can't change temperature for a region, so raise it for the whole job (the case doesn't mind). |
+| Part cooling fan | **≤ 30 %** over the fingers' layers | Less fan = stronger layers. See below for how to limit it to those layers. |
+| Speed | Outer wall ≤ 25 mm/s over the fingers | Hotter, slower lines bond better |
+| Seam | Not on a finger face (paint it onto the back wall or a corner) | A seam blob on a finger face makes the clamp tight |
+
+**PrusaSlicer modifier (2 min):**
+1. Load the part (lid for the default back mount; body for `mount_pos="bottom"`).
+2. Right-click it > **Add modifier > Box**. Scale and move the box so it encloses the fingers, the pad and the wall behind the pad. For the default lid: about **25 × 30 × 45 mm** (X × Y × Z) over the fingers, from the finger tips into the back wall. In the 3D view the box shows as a transparent volume; just make sure it covers the fingers and the pad.
+3. Select the modifier > right-click > **Add settings > Layers and perimeters > Perimeters = 6**, and **Add settings > Infill > Fill density = 100 %**.
+4. **Fan (optional):** in the Preview, find the first and last layer of the fingers on the vertical slider. Click the **+** icon > **Add custom G-code**: `M106 S77` (30 %) at the first finger layer, and your normal fan value (e.g. `M106 S102` for 40 %) after the last one. For the default lid that is about **z 19–61 mm**. For the bottom-mount body the fingers span most of the body's height, so set the filament's max fan to 30–40 % for the whole job instead.
+
+Effect: the modifier region is ~5 cm³ and already mostly solid at 4 perimeters, so expect well under 1 g extra **(estimate, not sliced: the CLI cannot place modifiers)**.
+
+**Elephant foot:** the bottom-mount fingers now have a 0.4 mm chamfer on their bed edges (`ef_chamfer`), so slicer compensation no longer decides the clamp fit there. Keep the 0.2 mm compensation for the rest of the body. The back fingers never touch the bed.
+
+**After printing:** check the finger faces and the hole with the real clamp (section 6). Then look at the finger roots against the light. A pale line (stress whitening), a gap between layers or a missing fillet means reprint. Don't try to fix it with glue.
+
 ## 3. Orientation and printability (Pi 5 case)
 
 Both STLs are exported in print orientation. **Don't re-orient them.** Note that the **body lies flat** (33.4 mm tall; Wide 34.7 mm), while the **lid is the tall part** (93.7 mm on a 36.9 × 66 mm footprint).
 
 | Part | Orientation | Print height / bed contact | Why |
 |---|---|---|---|
-| **Body** | Front face down | 33.4 / 34.7 (Wide) mm; footprint 108 × 62 mm incl. fingers; ~55 cm² contact | Lens bore, cone and window pocket come out round and true. The camera bosses and insert holes are vertical. The GoPro fingers lie with their layers along the finger length (strong in bending) and their flat edge on the bed. |
-| **Lid** | Top down | 93.7 mm; ~24 cm² contact | The top is a flat first layer. All four walls grow straight up. Standoffs, screw blocks and vents were all drawn for this direction. |
+| **Body** | Front face down | 33.4 / 34.7 (Wide) mm; footprint 91 × 62 mm (108 × 62 with `bottom` fingers); ~55 cm² contact | Lens bore, cone and window pocket come out round and true. The camera bosses and insert holes are vertical. With `mount_pos="bottom"` the GoPro fingers lie with their layers along the finger length (strong in bending) and their flat edge on the bed; the default back fingers are on the lid. |
+| **Lid** | Top down | 93.7 mm; ~24 cm² contact | The top is a flat first layer. All four walls grow straight up. Standoffs, screw blocks and vents were all drawn for this direction. The back GoPro fingers (default) stand on edge, so their layers also run root to tip. |
 
 **Overhangs and bridges (checked in the `.scad`; PrusaSlicer reports no support needed for any of the 8 STLs):**
 
@@ -148,7 +173,7 @@ Both STLs are exported in print orientation. **Don't re-orient them.** Note that
 | Body | microSD thumb scoop (1.2 deep) | 13 mm roof, 1.2 deep | OK |
 | Body | Floor vents 6 × 2 | **2 mm bridges** | OK |
 | Body | M3 clearance Ø3.4, pin hole Ø2.2 + cone, LED Ø2.5 | Small horizontal holes | OK, slight teardrop sag |
-| Body | GoPro fingers | Vertical plates, flat edge on the bed, 45° chamfer under the round end; M5 Ø5.2 is a horizontal hole | OK; the hole top may droop ~0.1 mm (a 5.2 mm drill clears it) |
+| Body (`mount_pos="bottom"`) | GoPro fingers | Vertical plates, flat edge on the bed (0.4 mm elephant-foot chamfer), 45° chamfer under the round end; M5 Ø5.2 is a horizontal hole | OK; the hole top may droop ~0.1 mm (a 5.2 mm drill clears it) |
 | Lid | Pi standoffs Ø7 | Horizontal **teardrops**, point toward the bed (45°) | OK |
 | Lid | M2.5 insert holes Ø4.0 × 6.7 | **Horizontal** holes in the standoffs | OK; the roof droops slightly, which the iron melts flat |
 | Lid | M3 screw blocks | 45° undersides; insert holes vertical and open at the top | OK |
@@ -156,7 +181,7 @@ Both STLs are exported in print orientation. **Don't re-orient them.** Note that
 | Lid | USB-C cutout 8.5 × 13.5 | **8.5 mm bridge** (r 1.5 corners) | OK; sag directly eats the 0.25 mm margin around the 15 W PSU plug, so trim |
 | Lid | RTC battery ring | 0.9 mm ledge | OK |
 | Lid | Rib under the top | Grows from the bed side | OK |
-| Lid (option) | Back GoPro fingers (`mount_pos="back"`) | 45° gusset | OK |
+| Lid | Back GoPro fingers (default) and doubler pad | 45° gusset; pad edges 45° chamfered; R2 lower-root fillet faces up | OK, no support |
 
 **Branding (Trellis Cam badge on the lid top, 0.4 mm deboss; see README *Branding*):**
 * The badge is on the face on the bed, so it prints as **recessed first layers**: layers 1–2 have the logo and lettering left open, and layer 3 bridges over them. The widest recess is 4 mm, so these are short bridges 0.4 mm above the bed.
@@ -245,21 +270,25 @@ The solid STL volume is computed separately with numpy as a cross-check: the lid
 
 **Uncertainty:** grams ±5 % (flow and density vary). Time ±25 %: real printers differ from the estimator, and Bambu/MK4 stock profiles can be faster than "fast".
 
-| Variant | Part | Solid volume | Filament | Time, conservative | Time, fast |
-|---|---|---|---|---|---|
-| **CM3 Wide (prototype)** | `body_wide.stl` | 21.5 cm³ | **23.1 g** | 2 h 15 min | 1 h 39 min |
-| | `lid_wide.stl` | 31.4 cm³ | **39.6 g** | 3 h 57 min | 2 h 50 min |
-| | **Pair** | | **~63 g** | **~6 h 10 min** | **~4 h 30 min** |
-| CM3 standard | `body.stl` / `lid.stl` | 21.2 / 31.0 cm³ | 22.7 / 39.1 g (~62 g) | 2 h 12 / 3 h 55 | 1 h 36 / 2 h 48 |
-| **Long cable, CM3 Wide** | `body_wide_fold200.stl` / `lid_wide_fold200.stl` | 26.6 / 37.0 cm³ | **29.4 / 46.7 g (~76 g)** | 3 h 02 / 4 h 35 (**~7 h 40**) | ~2 h 05 / ~2 h 55 (~5 h)\* |
-| Long cable, CM3 standard | `body_fold200.stl` / `lid_fold200.stl` | 26.2 / 36.4 cm³ | not sliced (~75 g by volume) | – | – |
-| Zero 2 W | `zero2w/body.stl` / `lid.stl` (brim on both) | 9.9 / 23.2 cm³ | 12.1 / 29.5 g (~42 g) | 2 h 00 / 3 h 13 | 1 h 52 / 1 h 58 |
-| HQ (draft, will change) | `hq/body.stl` / `lid.stl` | 30.9 / 40.0 cm³ | 31.2 / 50.5 g (~82 g) | 3 h 16 / 5 h 32 | 2 h 25 / 3 h 26 |
-| Coupon | `test_coupon.stl` | 7.3 cm³ | 8.6 g | ~1 h | – |
+Re-sliced after the mount and FEA changes (back mount with pad, `mount_hole_h = 13`; 2026-12-15). Profile speeds only ("conservative"); the "fast" column of the previous table was not re-sliced, expect about 0.7× these times on a fast printer. Volumes are the solid STL volumes.
 
-\* The long-cable "fast" times were sliced with fast settings that came out ~7 % slower on `body_wide.stl` than the row above (1 h 46 vs 1 h 39), and are scaled by that. The conservative times were checked the same way: `body_wide.stl` re-sliced to the same 23.1 g / 2 h 15 as above.
+| Variant | Part | Solid volume | Filament | Time, conservative |
+|---|---|---|---|---|
+| **CM3 Wide** | `body_wide.stl` / `lid_wide.stl` | 20.2 / 35.5 cm³ | **21.5 / 45.2 g (~67 g)** | 2 h 03 / 4 h 45 (**~6 h 50**) |
+| CM3 standard | `body.stl` / `lid.stl` | 20.0 / 35.1 cm³ | 21.2 / 44.6 g (~66 g) | 2 h 00 / 4 h 43 |
+| **Long cable, CM3 Wide** | `body_wide_fold200.stl` / `lid_wide_fold200.stl` | 25.3 / 41.2 cm³ | **27.7 / 52.3 g (~80 g)** | 2 h 50 / 5 h 24 (**~8 h 14**) |
+| Long cable, CM3 standard | `body_fold200.stl` / `lid_fold200.stl` | 25.0 / 40.5 cm³ | 27.4 / 51.4 g (~79 g) | 2 h 44 / 5 h 20 |
+| **Prototype build** (Wide, fold 200, USB opening, side badge) | `body_wide_fold200_usb.stl` / `lid_wide_fold200_usb.stl` | 25.3 / 41.0 cm³ | **27.7 / 51.9 g (~80 g)** | 2 h 50 / 5 h 28 (**~8 h 18**) |
+| Same, bio style | `body_wide_fold200_bio.stl` / `lid_wide_fold200_bio.stl` | 25.3 / 53.3 cm³ | **27.7 / 67.2 g (~95 g)** | 2 h 53 / 7 h 34 (**~10 h 27**) |
+| Zero 2 W | `zero2w/body.stl` / `lid.stl` (brim on both) | 11.1 / 23.1 cm³ | 13.6 / 29.4 g (~43 g) | 2 h 05 / 3 h 15 |
+| HQ | `hq/body.stl` / `lid.stl` | 30.8 / 41.2 cm³ | 31.2 / 52.2 g (~83 g) | 3 h 15 / 5 h 41 |
+| HQ accessories | `hq/hood.stl` / `collar.stl` | 5.2 / 3.7 cm³ | 6.4 / 4.7 g | 0 h 35 / 0 h 27 |
+| Badge inlay | `branding/inlay_wide_fold200.stl` | 0.16 cm³ | 0.2 g | 2 min |
+| Coupon | `test_coupon.stl` | 7.3 cm³ | 8.6 g | ~1 h |
 
-This agrees with BOM.md's "~55–70 g per case" for the stub-cable case. The long-cable case is ~76 g. You can print both parts in one job; the time is about the same as printing them one after the other.
+PrusaSlicer reports one stability warning, **"Long bridging extrusions"**, for every lid with the badge on the top (`lid*.stl` except the `_usb`/`_bio` ones, `hq/lid.stl`, `zero2w/lid.stl`): the layer-3 bridges over the badge (section 3), safe to ignore. No other warnings; none of the STLs needs support.
+
+The stub-cable case is now ~66 g (the back mount and its pad add ~5 g to the lid; BOM.md says ~55–70 g). The long-cable case is ~80 g. You can print both parts in one job; the time is about the same as printing them one after the other.
 
 ## 8. Troubleshooting
 
@@ -288,7 +317,26 @@ This agrees with BOM.md's "~55–70 g per case" for the stub-cable case. The lon
 | Pi Zero 2 W | `zero2w/body.stl` + `zero2w/lid.stl` | Older design, 4 M3 lid inserts. Here the **body** is the tall part (82 mm on an 11 cm² footprint): **brim on the body**. Same settings otherwise. See `zero2w/README.md`. |
 | HQ camera (in progress) | `hq/` | Draft. Bigger (lid ~94 mm tall on 62 × 75 mm) and heavier (~80 g). Extra printable `hood` and `collar` parts; a horizontal M3 side screw; a thicker 4 mm front wall. The `.scad` uses the same teardrop "solid point to the bed, holes point up" rules. **Check `hq/README.md` when it is finished** for orientation, inserts and brim. |
 
-Re-exported STLs (Active Cooler, back mount, self-tap) keep the same orientation and settings. Re-slice and re-check for support warnings.
+Re-exported STLs (Active Cooler, bottom mount, `quarter20`, self-tap) keep the same orientation and settings. Re-slice and re-check for support warnings.
+
+### 9.1 Bio-inspired style (`style = "bio"`)
+
+Same profile, orientation and settings as classic: body front face down, lid top down with a 4 mm brim, supports off. Sliced with `print_profiles/trellis_petg_prusaslicer.ini` (Wide, fold-200, USB-A opening, side badge, back mount; final geometry, `mount_hole_h = 13`):
+
+| Part | Classic | Bio | Change |
+|---|---|---|---|
+| Body | 27.7 g, 2 h 50 | 27.7 g, 2 h 53 | +2 % time |
+| Lid | 51.9 g, 5 h 28 | 67.2 g, 7 h 34 | +30 % g, +38 % time (thicker walls, groove perimeters) |
+| **Pair** | **79.6 g, 8 h 18** | **94.9 g, 10 h 27** | **+19 % g, +26 % time** |
+| Lid, `texture = "none"` | | 68.3 g, 7 h 25 | pair 96.0 g, 10 h 18: +24 % time |
+
+The vein texture itself costs only ~9 min; most of the extra time is the 1 mm thicker lid walls (`bio_grow`). Without grooves the walls are slightly more solid, so the plain bio lid is 1 g heavier.
+
+* **Seam:** keep `seam_position = rear`. On the lid the rear is the back face (mount pad and roots), where a seam is not seen. On rounded corners PrusaSlicer would otherwise scatter it; "aligned" also works.
+* **Texture and vents:** the vein grooves are 0.5 mm deep and at least 0.8 mm wide; leave "detect thin walls" off. The tapered vent tips are 45-degree channels like the slots: clear strings with a heat gun, not a drill. Don't sand the side walls: it erases the grooves.
+* **Lid top:** it is the first layer and stays flat. The roll at the edges starts at 45 degrees, so the 4 mm brim still touches the whole outline.
+* **Elephant foot:** scrape the lid's first-layer edge as on classic. The rounded edges hide a small foot better than the sharp classic edge.
+* **Floor leaflets:** stand vertical in print and are cut from solid rungs every 8.5 mm; webs are 1.4 mm or more. If a web looks starved, print the body with 0.4 mm lines (no thinner).
 
 ## Design notes for the next `.scad` revision (not applied)
 

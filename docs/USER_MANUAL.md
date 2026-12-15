@@ -324,7 +324,7 @@ Approximate sizes: **JPEG ≈ 3.5–7 MB** (say 4.5 MB), **RAW (DNG) ≈ 24 MB**
 - **When space runs low**, RAW stops first (the JPEGs continue), then photos stop entirely when the reserve is reached (500 MB by default). The camera never deletes photos to make room.
 - **Recommended stick:** a **low-profile** USB 3 stick of **256 GB** (it plugs into the Pi inside a case with a USB opening, so it must be short), formatted **exFAT** with the volume label **`TRELLIS`** ([7.5](#75-swapping-the-usb-stick-safely)).
 
-> **USB stick storage needs installing once.** The maintainer runs `sudo bash device/install.sh --usb-storage` and prints the case with the `usb_a_cutout` option (the logo then moves to the side wall). If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md) (final case design pending).
+> **USB stick storage needs installing once.** The maintainer runs `sudo bash device/install.sh --usb-storage` and prints the case with the `usb_a_cutout` option (the logo then moves to the side wall). If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md).
 
 ### 6.5 Image quality: averaging and RAW
 
@@ -998,7 +998,7 @@ This keeps the old data on the card as an extra copy until you need the space. T
 | **Monthly** | **Inspect the mount:** GoPro thumb screw tight, no sag or creep, tether in place, case not cracked, label still stuck. Tighten the GoPro screw **finger-tight plus about ¼ turn** — no tools, don't force it. Check the lens for dust and condensation. |
 | Between experiments | Clean the lens (blower, then microfibre, no solvents); re-check focus afterwards. Re-wrap the PTFE tab. Replace or reformat the stick. |
 
-> **(being finalised — verify against the device UI)** The strengthened back GoPro mount and its tightening guidance (finger-tight + ¼ turn) are part of the final case design, which was still pending. Check [hardware/case/README.md](../hardware/case/README.md) for your case version.
+> **Mount tightening:** finger-tight + ¼ turn applies to the main case's back GoPro mount. On the HQ-camera case, tighten the thumb screw **firmly** and re-check it monthly, or print it with the `quarter20` mount. Details: [hardware/case/README.md](../hardware/case/README.md), *Mount tightening*.
 
 ### 13.2 microSD card and USB stick
 
@@ -1047,7 +1047,6 @@ Or **Settings → Export settings**. To restore over SSH: copy the file back to 
 
 The case variants (standard and Wide camera, short or folded 200 mm cable, the Trellis logo on the lid top or side wall, a USB-stick opening, back or bottom GoPro mount, and a bio-inspired style option) are described in [hardware/case/README.md](../hardware/case/README.md). Assembly is shown in the [assembly video](assembly_video/README.md).
 
-> **(being finalised — verify against the device UI)** The final case design (folded-cable variant with the logo, the strengthened back mount, the `usb_a_cutout` with the logo moved to the side, and the bio-inspired style) was still pending when this guide was written. The case README is the reference.
 
 ![Assembly video contact sheet](assembly_video/contact_sheet.png)
 

@@ -1,0 +1,34 @@
+{
+ "tag": "main_r3_final",
+ "case": "LC5 clamp nominal",
+ "levels": "run_fea.py --converge --levels 1.5,1,0.75 (h_root x level; root box and hole band scale too)",
+ "root": "within 2 mm of the pad face (outer-face root fillet, tension)",
+ "contact_edge": "6-7.5 mm from the bolt axis on the gap face (edge of the rigid contact disc)",
+ "conclusion": "root converged (1.6 % spread); contact-disc edge does not converge (modelling singularity)",
+ "levels_data": [
+  {
+   "h_root": 0.6,
+   "tets": 44414,
+   "dof": 208323,
+   "LC5_SF_peak": 1.42,
+   "LC5_SF_root": 2.52,
+   "LC5_SF_contact_edge": 1.42
+  },
+  {
+   "h_root": 0.4,
+   "tets": 125110,
+   "dof": 553275,
+   "LC5_SF_peak": 2.16,
+   "LC5_SF_root": 2.56,
+   "LC5_SF_contact_edge": 2.16
+  },
+  {
+   "h_root": 0.3,
+   "tets": 276665,
+   "dof": 1189533,
+   "LC5_SF_peak": 1.58,
+   "LC5_SF_root": 2.52,
+   "LC5_SF_contact_edge": 1.58
+  }
+ ]
+}
