@@ -1251,7 +1251,7 @@ For history: `SensorTemperature` in the sidecars and `captures.csv` (the camera 
 - **Inspect monthly**: screw tight, no sag, no cracks, tether in place (USER_MANUAL maintenance table).
 - **Replace** a case whose finger roots show whitening or cracks: don't glue it.
 
-**Strengthened mount (being finalised — verify against the device).** A strengthened mount (stress analysis in `hardware/case/fea/`) was still being finalised. Until its report is published (`docs/reports/STRESS_TEST_REPORT.md` is still pending), the physical check from the FEA README applies: hang about 5× the camera's weight for 24 h, twist by hand, tighten the clamp with a thin mating mount, then check the roots for whitening.
+**Strengthened mount.** The case now has the strengthened back mount: a doubler pad, root fillets and longer fingers (case README *GoPro mount*; FEA in `hardware/case/fea/RECOMMENDATIONS.md`). On the **HQ case** tighten the thumb screw **firmly** (not just ¼ turn), or use the `quarter20` mount. The written report (`docs/reports/STRESS_TEST_REPORT.md`) is still a draft, and the physical checks still apply: hang about 5× the camera's weight for 24 h, twist by hand, tighten the clamp with a thin mating mount, then check the roots for whitening (tests MNT-01…04 in `docs/prototype/TEST_PLAN.md`).
 
 <a id="heat-set-inserts"></a>
 ### 11.4 Heat-set insert problems
@@ -1344,7 +1344,7 @@ The lid top has a shallow **0.4 mm deboss** of the 28 mm logo (lines 0.85 mm, ga
 <a id="usb-a-access"></a>
 ### 11.11 Getting at the USB stick in the case
 
-By default (`usb_a_cutout = false`) the Pi 5's USB-A ports are **inside** the case, so the stick stays in for the whole experiment and you must open the case to swap it ([§0.5](#lockout-ports)). The `usb_a_cutout` option opens the lid top above the USB-A ports so a stick can be swapped without opening the case; it moves the logo to the side ([§11.9](#logo-artefacts)). **(being finalised — verify against the device:** stick access through the cutout is not yet tested.)
+By default (`usb_a_cutout = false`) the Pi 5's USB-A ports are **inside** the case, so the stick stays in for the whole experiment and you must open the case to swap it ([§0.5](#lockout-ports)). The `usb_a_cutout` option opens the lid top above the USB-A ports so a stick can be swapped without opening the case; the logo then goes on the side wall (`branding_face = "side"`, [§11.9](#logo-artefacts)). The opening is 15 × 8.5 mm (21 × 11 mm with rounded, flared edges on the bio-style lid). Stick access through it has not yet been tested on a printed case.
 
 ---
 

@@ -556,7 +556,7 @@ def main(argv=None):
     if a.converge:
         conv = []
         for fac in [float(x) for x in a.levels.split(",")]:
-            mo = dict(h_max=a.h_max * min(1, fac * 1.4), h_root=a.h_root * fac, h_hole=a.h_hole * min(1, fac * 1.4))
+            mo = dict(h_max=a.h_max * min(1, fac * 1.4), h_root=a.h_root * fac, h_hole=a.h_hole * fac)
             st = Study(cfg, model, region, mass, mo, out, tag)
             st.mesher, st.file_tag = a.mesher, f"{tag}__conv{fac:g}"
             st.build()

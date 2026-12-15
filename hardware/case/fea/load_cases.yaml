@@ -44,6 +44,30 @@ mass_models:
       - {name: RTC battery ML-2020, g: 3.0, at: "[bat_c[0], OW - wall - 1, bat_c[1]]"}
       - {name: 200 mm camera cable (Z-fold), g: 3.0, at: "[x_run2 if x_run2 is not None else cam_xb, cam_yc, H/2]"}
       - {name: screws + heat-set inserts, g: 6.0, at: "[OL/2, OW/2, H/2]"}
+  # final user config (wide, fold 200, usb_a_cutout, side badge), slicer grams of the final STLs
+  main_user:
+    mass_factor: 1.10
+    items:
+      - {name: body_wide_fold200_usb (slicer), g: 27.73, at: "centroid:body"}
+      - {name: lid_wide_fold200_usb (slicer), g: 51.86, at: "centroid:lid"}
+      - {name: Raspberry Pi 5 1GB, g: 46.0, at: "[pcb_back + pi_t/2, y_usb - 28, pi_z0 + 42.5]"}
+      - {name: passive heatsink, g: 8.0, at: "[pcb_front + hs_h/2, y_usb - (hs_b[1]+hs_b[3])/2, pi_z0 + (hs_b[0]+hs_b[2])/2]"}
+      - {name: Camera Module 3 Wide, g: 4.0, at: "[cam_xf, cam_yc, lens_z]"}
+      - {name: RTC battery ML-2020, g: 3.0, at: "[bat_c[0], OW - wall - 1, bat_c[1]]"}
+      - {name: 200 mm camera cable (Z-fold), g: 3.0, at: "[x_run2 if x_run2 is not None else cam_xb, cam_yc, H/2]"}
+      - {name: screws + heat-set inserts, g: 6.0, at: "[OL/2, OW/2, H/2]"}
+  # same config, style="bio" (slicer grams of the final bio STLs)
+  main_bio:
+    mass_factor: 1.10
+    items:
+      - {name: body_wide_fold200_bio (slicer), g: 27.67, at: "centroid:body"}
+      - {name: lid_wide_fold200_bio (slicer), g: 67.22, at: "centroid:lid"}
+      - {name: Raspberry Pi 5 1GB, g: 46.0, at: "[pcb_back + pi_t/2, y_usb - 28, pi_z0 + 42.5]"}
+      - {name: passive heatsink, g: 8.0, at: "[pcb_front + hs_h/2, y_usb - (hs_b[1]+hs_b[3])/2, pi_z0 + (hs_b[0]+hs_b[2])/2]"}
+      - {name: Camera Module 3 Wide, g: 4.0, at: "[cam_xf, cam_yc, lens_z]"}
+      - {name: RTC battery ML-2020, g: 3.0, at: "[bat_c[0], OW - wall - 1, bat_c[1]]"}
+      - {name: 200 mm camera cable (Z-fold), g: 3.0, at: "[x_run2 if x_run2 is not None else cam_xb, cam_yc, H/2]"}
+      - {name: screws + heat-set inserts, g: 6.0, at: "[OL/2, OW/2, H/2]"}
   hq:
     mass_factor: 1.10
     items:

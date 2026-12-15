@@ -98,8 +98,12 @@ prong_t = 3.0;
 prong_gap = 3.2;
 prong_r = 7.5;
 mount_hole_d = 5.2;
-mount_hole_h = 9;
-mount_pad = 2.0;            // back mount: doubler pad under the fingers / nut boss
+mount_hole_h = 13;          // bolt axis distance from the pad surface
+mount_pad = 2.5;            // doubler pad under the fingers / nut boss, 45 deg chamfered edges (0 = off)
+prong_end_fillet = 2;       // lower root-corner fillet of the back fingers (FEA: needed for twist/side knock)
+prong_fillet = 1.2;         // concave root fillet on both faces of every finger (<= mount_hole_h - prong_r - 0.3)
+prong_gusset = 3;           // bottom mount: in-plane gusset behind the fingers' back edge
+ef_chamfer = 0.4;           // bottom mount: 45 deg chamfer on the bed-side edges of fingers + pad (elephant foot)
 back_mount_z = -1;          // back mount bolt height; -1 = estimated centre of mass (hangs plumb)
 
 /* [Hood + collar (separate parts)] */
@@ -307,7 +311,12 @@ mnt_y = min(max(com_y, prong_tot/2 + 6), OW - prong_tot/2 - 6);
 bmz = back_mount_z < 0 ? com_z : back_mount_z;
 back_pad = (mount_pos == "back" || mount_pos == "quarter20") ? mount_pad : 0;
 q20_boss_l = 8;  q20_boss_d = 20;
-mount_p = mount_pos == "bottom"    ? [front_out - prong_r, mnt_y, -mount_hole_h]
+mnt_front = front_out;                                                    // bottom-mount front face
+pad_w = mount_pos == "quarter20" ? q20_boss_d + 4 : prong_tot + 2*prong_fillet + 6;   // pad flat face across Y
+bpad_l = 2*prong_r + prong_gusset + 3;                                    // bottom pad flat face along X
+bpad_z = mount_pos == "quarter20" ? [bmz - q20_boss_d/2 - 2, bmz + q20_boss_d/2 + 2]
+       : [bmz - prong_r - 2, bmz + mount_hole_h + sqrt(2)*prong_r + 2];   // back pad flat face z range
+mount_p = mount_pos == "bottom"    ? [front_out - prong_r, mnt_y, -mount_pad - mount_hole_h]
         : mount_pos == "back"      ? [-back_pad - mount_hole_h, mnt_y, bmz]
         : mount_pos == "quarter20" ? [-back_pad - q20_boss_l, mnt_y, bmz] : [-100, -100, -100];
 
@@ -357,6 +366,12 @@ assert(!rtc_battery || y_usb + hdmi_over + 0.5 < OW - wall - bat_t, "RTC battery
 assert(!rtc_battery || bat_c[1] - bat_d/2 > usbc_c[1] + usbc_cut[1]/2 + 1, "RTC battery overlaps the USB-C cutout");
 assert(fblk_x + blk_l < front_in && wall + blk_w + 1 < cam_yc - hq_w/2 - fence_gap - fence_t, "Front GPIO block hits the camera fence");
 assert(bmz + mount_hole_h + sqrt(2)*prong_r < H || mount_pos != "back", "Back mount sticks out above the top");
+assert(prong_fillet >= 0 && prong_fillet <= mount_hole_h - prong_r - 0.3,
+       "prong_fillet too big: the mating GoPro fingers' round ends would hit it");
+assert(2*prong_fillet <= prong_gap - 0.6, "prong_fillet leaves no gap between the fingers");
+assert(mount_pad >= 0 && ef_chamfer >= 0 && ef_chamfer <= 0.8, "mount_pad / ef_chamfer out of range");
+assert(mount_pos != "back" && mount_pos != "quarter20" || (bpad_z[0] - mount_pad > 0 && bpad_z[1] + mount_pad < H),
+       "Back pad sticks out past the lid");
 
 // ---- branding (lid top, deboss; see ../branding/branding.scad) ----
 brand_on = branding != "none";
@@ -374,7 +389,7 @@ module brand_inlay() if (brand_on) brand_place() trellis_badge(branding_logo_h, 
 
 echo(str("TRELLIS CASE HQ (Pi 5 + HQ Camera)  outer D x W x H = ", OL, " x ", OW, " x ", H,
          "  (+", mount_pos == "back" ? back_pad + mount_hole_h + prong_r : mount_pos == "quarter20" ? back_pad + q20_boss_l
-               : mount_pos == "bottom" ? mount_hole_h + prong_r : 0, " mount)"));
+               : mount_pos == "bottom" ? mount_pad + mount_hole_h + prong_r : 0, " mount)"));
 echo(str("  lens axis y,z = ", cam_yc, ", ", lens_z, "  HQ PCB front x = ", cam_xf, "  boss length = ", boss_len,
          "  back-focus ring proud of body face = ", ring_out_u, " (", ring_out_u - (OL - front_out), " past the lip)"));
 echo(str("  ribbon bend r = ", cable_r, "  path = ", cable_path, " mm  (slack with ", cable_len, " mm cable: ", cable_len - cable_path, ")"));
@@ -429,7 +444,7 @@ module prongs(n) {
 module bottom_finger_2d() {
     difference() {
         hull() {
-            translate([-prong_r, -eps]) square([2*prong_r, 0.6]);
+            translate([-prong_r - prong_gusset, -eps]) square([2*prong_r + prong_gusset, 0.6]);
             translate([0, -mount_hole_h]) circle(r=prong_r);
             translate([prong_r - eps, -mount_hole_h - (sqrt(2)-1)*prong_r]) square(eps);
         }
@@ -438,12 +453,96 @@ module bottom_finger_2d() {
 }
 module back_finger_2d() {
     difference() {
-        hull() {
-            translate([-0.6, -prong_r]) square([0.6, prong_r + mount_hole_h + sqrt(2)*prong_r]);
-            translate([mount_hole_h, 0]) circle(r=prong_r);
+        union() {
+            hull() {
+                translate([-0.6, -prong_r]) square([0.6, prong_r + mount_hole_h + sqrt(2)*prong_r]);
+                translate([mount_hole_h, 0]) circle(r=prong_r);
+            }
+            // concave fillet in the lower root corner (the finger's straight lower edge meets the pad);
+            // without it this sharp corner is the hot spot for twist, side knock and clamp (FEA)
+            if (prong_end_fillet > 0) translate([0, -prong_r]) difference() {
+                translate([-0.6, -prong_end_fillet]) square([prong_end_fillet + 0.6, prong_end_fillet + eps]);
+                translate([prong_end_fillet, -prong_end_fillet]) circle(r=prong_end_fillet);
+            }
         }
         translate([mount_hole_h, 0]) circle(d=mount_hole_d);
     }
+}
+
+// ---- mount strength details ----
+// Concave root fillets (radius f) on both faces of every finger, for prongs(n)
+// whose base lies in the local plane z = 0 with the fingers toward -z.
+// children() = the finger 2D profile in that frame (u -> x, v -> z, v < 0);
+// the fillets are clipped to it, so their ends follow the finger outline.
+module prong_root_fillets(n, f) {
+    tot = n*prong_t + (n-1)*prong_gap;
+    if (f > 0) intersection() {
+        for (i = [0:n-1], s = [0, 1])
+            translate([0, -tot/2 + i*(prong_t + prong_gap) + s*prong_t, 0])
+                mirror([0, s, 0])                                   // s=0: fillet on the -y face, s=1: +y face
+                    translate([-50, 0, 0]) rotate([90, 0, 90]) linear_extrude(100)   // 2D (y, z) along x
+                        translate([-f, -f]) difference() { square(f + eps); circle(r=f); }
+        translate([0, 50, 0]) rotate([90, 0, 0]) linear_extrude(100) children();
+    }
+}
+// Back-finger profile turned into the prong_root_fillets() frame
+module back_finger_2d_c() rotate(180) mirror([1, -1]) back_finger_2d();
+
+// Doubler pad: flat outer face a x b at distance t from the base plane z = 0
+// (pad toward -z), every edge chamfered 45 deg so it grows out of the wall.
+// edges = [-a, +a, -b, +b]: true = chamfer that edge (false = flush, e.g. at the front face)
+module doubler(a, b, t, edges=[true, true, true, true]) {
+    if (t > 0) hull() {
+        translate([0, 0, -t]) cube([a, b, t]);
+        translate([edges[0] ? -t : 0, edges[2] ? -t : 0, -eps])
+            cube([a + (edges[0] ? t : 0) + (edges[1] ? t : 0), b + (edges[2] ? t : 0) + (edges[3] ? t : 0), 2*eps]);
+    }
+}
+
+// Bed-side (x = mnt_front) 45 deg chamfer of c on everything below z = 0 (elephant foot):
+// the slab x in [mnt_front-c, mnt_front] is rebuilt from the section just behind it, inset in
+// 0.2 mm layer steps.  z >= 0 (the floor/front wall outline) is left alone.
+module ef_front(c, w) {
+    n = max(1, round(c/0.2));
+    difference() { children(); translate([mnt_front - c, -200, -50]) cube([c + 1, 400, 50 + 3*eps]); }
+    if (c > 0) intersection() {
+        children();
+        for (i = [0:n-1])
+            translate([mnt_front - (i+1)*c/n, 0, 0]) rotate([0, 90, 0]) linear_extrude(c/n + (i > 0 ? eps : 0))
+                intersection() {   // 2D frame: (a, b) = (-z, y)
+                    offset(delta=-(c - i*c/n)) union() {
+                        projection(cut=true) translate([0, 0, -(mnt_front - c - 0.05)]) rotate([0, -90, 0]) children();
+                        translate([-5, mnt_y - w/2]) square([5 + eps, w]);   // keep the joint to the floor square
+                    }
+                    translate([-2*eps, -200]) square([100, 400]);
+                }
+    }
+}
+
+// Bottom mount: pad + fingers + fillets, clipped flush with the front face, bed edges chamfered
+module bottom_mount() {
+    wb = pad_w + 2*mount_pad;
+    ef_front(ef_chamfer, wb) intersection() {
+        translate([mnt_front - 200, -200, -60]) cube([200, 400, 60 + eps]);
+        union() {
+            translate([mnt_front - bpad_l, mnt_y - pad_w/2, eps]) doubler(bpad_l, pad_w, mount_pad + eps, [true, false, true, true]);
+            translate([mnt_front - prong_r + 0.3, mnt_y, -mount_pad + eps]) {   // 0.3 proud, clipped
+                prongs(mount_prongs) bottom_finger_2d();
+                prong_root_fillets(mount_prongs, prong_fillet) bottom_finger_2d();
+            }
+        }
+    }
+}
+
+// Back mount (lid): pad + fingers + fillets, or the 1/4"-20 nut boss
+module back_mount() {
+    translate([0, mnt_y, 0]) rotate([0, 90, 0]) translate([-bpad_z[1], -pad_w/2, eps])   // base plane = back face x = 0
+        doubler(bpad_z[1] - bpad_z[0], pad_w, mount_pad + eps);
+    if (mount_pos == "back")
+        translate([-mount_pad + eps, mnt_y, bmz]) {
+            prongs(mount_prongs) mirror([1,0]) back_finger_2d();
+            rotate([0, 90, 0]) prong_root_fillets(mount_prongs, prong_fillet) back_finger_2d_c();
+        }
 }
 
 // HQ mount tab outlines in (dy, r): r = distance from the lens axis along the tab direction
@@ -464,7 +563,7 @@ floor_ko = concat(
     [[sd_xy[0]-6, sd_xy[1]-8, sd_xy[0]+6, sd_xy[1]+8]],
     [[btn_xy[0]-4, btn_xy[1]-5.5, btn_xy[0]+8, btn_xy[1]+5.5]],
     [[led_xy[0]-3, led_xy[1]-3, led_xy[0]+3, led_xy[1]+3]],
-    mount_pos == "bottom" ? [[front_out - 2*prong_r - 2, mnt_y - prong_tot/2 - 2, OL + 1, mnt_y + prong_tot/2 + 2]] : [],
+    mount_pos == "bottom" ? [[front_out - bpad_l - mount_pad - 2, mnt_y - pad_w/2 - mount_pad - 2, OL + 1, mnt_y + pad_w/2 + mount_pad + 2]] : [],
     [[cam_xb - 1, cam_yc - hq_w/2 - fence_gap - fence_t - 1.5, OL + 1, OW + 1]],      // camera supports + side-screw boss
     [[front_in - 1.5, -1, OL + 1, OW + 1]]);
 function hits(r, k) = r[0] < k[2] && r[2] > k[0] && r[1] < k[3] && r[3] > k[1];
@@ -542,8 +641,7 @@ module body() {
                 if (pwr_button == "flex")
                     translate([btn_xy[0], btn_xy[1], floor_t - eps])
                         cylinder(d=3, h=max(0.1, pi_z0 - btn_protrude - floor_t - 0.3) + eps);
-                if (mount_pos == "bottom")
-                    translate([front_out - prong_r + 0.3, mnt_y, eps]) prongs(mount_prongs) bottom_finger_2d();
+                if (mount_pos == "bottom") bottom_mount();   // pad + root fillets + elephant-foot chamfer
             }
             cam_clear();
             // camera screws
@@ -633,18 +731,8 @@ module lid() {
                         translate([0,0,-1]) cylinder(d=bat_d + 0.8, h=3);
                         translate([-3, -bat_d, -1]) cube([6, bat_d/2, 3]);
                     }
-            // back mount doubler pad (45 deg chamfer on the edge that faces down in print = +Z)
-            if (back_pad > 0) {
-                pw = max(prong_tot, mount_pos == "quarter20" ? q20_boss_d : 0) + 10;
-                pz0 = bmz - (mount_pos == "quarter20" ? q20_boss_d/2 : prong_r) - 4;
-                pz1 = bmz + (mount_pos == "quarter20" ? q20_boss_d/2 : mount_hole_h + sqrt(2)*prong_r) + 2;
-                hull() {
-                    translate([-back_pad, mnt_y - pw/2, pz0]) cube([back_pad + eps, pw, pz1 - pz0]);
-                    translate([-eps, mnt_y - pw/2, pz0]) cube([eps, pw, pz1 - pz0 + back_pad]);
-                }
-            }
-            if (mount_pos == "back")
-                translate([-back_pad, mnt_y, bmz]) prongs(mount_prongs) mirror([1,0]) back_finger_2d();
+            // back mount: doubler pad (all edges 45 deg) + fingers with root fillets
+            if (back_pad > 0) back_mount();
             if (mount_pos == "quarter20")
                 translate([-back_pad - q20_boss_l, mnt_y, bmz]) tear_x(q20_boss_d, q20_boss_l + eps, "+z");
         }
@@ -662,8 +750,11 @@ module lid() {
         }
         // 1/4"-20 nut pocket, inserted from inside (vertex toward print-up = -Z) + bolt hole
         if (mount_pos == "quarter20") {
-            translate([-back_pad - q20_boss_l + 2, mnt_y, bmz]) rotate([0,90,0]) rotate([0,0,0])
-                cylinder(d=(q20_nut_af + 0.3)/cos(30), h=q20_boss_l + back_pad + wall, $fn=6);
+            translate([-back_pad - q20_boss_l + 2, mnt_y, bmz]) rotate([0,90,0]) linear_extrude(q20_boss_l + back_pad + wall)
+                hull() {   // 45 deg roof over the hex (point -> -Z = print-up)
+                    circle(d=(q20_nut_af + 0.3)/cos(30), $fn=6);
+                    translate([(q20_nut_af + 0.3)/2*sqrt(2), 0]) square(eps, center=true);
+                }
             translate([-back_pad - q20_boss_l - 1, mnt_y, bmz]) tear_x(q20_clear_d, q20_boss_l + 2, "-z");
         }
         if (vents) {

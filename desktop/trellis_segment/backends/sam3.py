@@ -295,6 +295,8 @@ class Sam3Backend(Backend):
         model.eval()
         if device == "cuda" and self.fp16:
             model = to_fp16(model)
+            self.load_notes.append("fp16 weights; convolutions and decoder FFNs kept in fp32 "
+                                   "(cuDNN fp16 convs gave NaN on GTX 16xx)")
         model = move_caches(model.to(device), device)
         return version, path, model
 

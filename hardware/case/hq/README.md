@@ -17,7 +17,7 @@ It is a copy of `../trellis_case.scad` with the camera part redesigned. The main
 The STLs use the default parameters: passive heatsink, back 2-prong mount, through-bolted camera, heat-set inserts for the Pi and lid, `cs_30x39` lens. Each STL is a single closed solid (checked: one shell, every edge shared by exactly two faces). The variants below compile without errors and give single solids: `cooling="active"`, `mount_pos="bottom"/"quarter20"/"none"`, `cam_fix="insert"`, `tripod_anchor=true`, all lens presets, `pwr_button="flex"`, `lip_t=0`, `mount_prongs=3`, the self-tap options, `usb_a_cutout`, `rtc_battery=false`, and `cable_len` 25–61.
 
 **Outer size:** 43.3 × 74.5 × 93.7 mm (depth × width × height). The main case is 35.6 × 66 × 93.7.
-* The back GoPro mount adds 18.5 mm behind the case; in use that is on top.
+* The back GoPro mount adds 23 mm behind the case (pad 2.5 + bolt 13 + finger end 7.5); in use that is on top.
 * The back-focus ring stands 2.0 mm proud of the body's front face (0.6 mm past the lip frame), and the lens hangs below that: 39–64 mm depending on the lens and adapter.
 * `cooling = "active"` makes the case 3 mm deeper (46.3 mm).
 
@@ -60,9 +60,11 @@ openscad -o preview_section.png --imgsize=1400,1100 --viewall --autocenter --pro
   * The front wall is held in front by the lid's **lip frame** (1.2 mm lips over both side edges and the top edge), so the load goes front wall → lid → back mount without loading the M3 screws.
   * Static load is about 2.4–3.3 N with a 53–145 g lens.
 * **Mount (default `back`):** in use the back wall faces up. The fingers' bolt sits at the estimated centre of mass (`back_mount_z = -1`), so the case hangs plumb with almost no torque on the GoPro joint. The bolt axis is horizontal, so you can still tilt the camera.
-  * A 2 mm doubler pad spreads the load into the back wall.
+  * Strengthened as in the main case (main README *GoPro mount* and *Mount FEA*): a 2.5 mm doubler pad with 45° chamfered edges, 1.2 mm root fillets on both finger faces, an R2 fillet in each finger's lower root corner (`prong_end_fillet`), and the bolt 13 mm from the pad (`mount_hole_h`, was 9).
+  * FEA with the heaviest lens (`c_45x59`, 366 g design mass): hang SF 69, 5 g knock 13.8, twist 3.14, clamp 2.00 (root 2.48), clamp + 5 g 1.98 (root 2.37), all at or above target. **The 3 g side knock reaches only SF 2.43 (target 3)** at the finger-tip lug around the bolt hole, and that assumes a loose thumb screw. The lug size is fixed by GoPro compatibility.
+  * **Tightening (HQ): tighten the thumb screw firmly** (more than the main case's finger-tight + ¼ turn; still by hand, no pliers) and re-check it at every inspection: clamp friction then carries the side-knock load instead of the lug. **Or use `mount_pos = "quarter20"`** (below), which has no lug. To use GoPro arms with `quarter20`, fit an **aluminium 1/4"-20-to-GoPro adapter**, not printed fingers.
   * Why not `bottom`: with the lens down, the floor faces sideways. The case would hang about 40 mm off the bolt axis, and only the thumbscrew's friction would stop it from swinging. Use `bottom` only on a rigid arm.
-  * `quarter20`: a captive **1/4"-20 nut** in a boss on the back wall instead of fingers. Use it for magic arms, super clamps or ball heads with a standard camera screw.
+  * `quarter20`: a captive **1/4"-20 nut** in a boss on the back wall instead of fingers. Use it for magic arms, super clamps or ball heads with a standard camera screw. It is the recommended mount for the heavy C-mount lens if the thumb screw can't be kept firmly tight.
 * **Cable:** the Pi 5 MIPI connector is top-entry. The ribbon leaves the Pi toward the camera, makes one 90° bend (r = 6.7 mm) and enters the HQ connector from the board edge. The geometry is the same as the CM3 case.
 
 ## Camera orientation and software flip
@@ -128,7 +130,10 @@ A standard 1020 tray (about 54 × 28 cm) fills the frame at about 11–12 mm, th
 | `tripod_anchor`, `anchor_gap` | `false`, 0.5 | Bracket above the HQ tripod tab with a Ø6.6 hole. A 1/4"-20 screw ties the aluminium mount directly to the front wall. See *Assembly*, step 8. |
 | `mount_pos` | `back` | `back` / `bottom` / `quarter20` / `none`. |
 | `back_mount_z` | −1 | −1 = estimated centre of mass. It uses the assumed masses in the `.scad`. |
-| `mount_pad` | 2 | Doubler pad under the back fingers or nut boss. |
+| `mount_pad` | 2.5 | Doubler pad under the back fingers or nut boss, 45° chamfered edges. |
+| `mount_hole_h` | 13 | Bolt axis distance from the pad surface (was 9; FEA). |
+| `prong_fillet`, `prong_end_fillet` | 1.2, 2 | Root fillets on both finger faces, and in each back finger's lower root corner. |
+| `prong_gusset`, `ef_chamfer` | 3, 0.4 | Bottom mount only: gusset behind the fingers and elephant-foot chamfer. |
 | `hood_len`, `hood_f`, `hood_grip`, `hood_t` | 12, 2.8, 8, 1.6 | Flare half-angle = atan(3.95 / `hood_f`) + 5°. The default never vignettes at 2.8 mm but is a wide, shallow cup. If you only use ≥ 6 mm, set `hood_f = 6` for a tighter, more effective hood. |
 | `collar_w`, `collar_clear` | 10, 0 | Collar ID = lens OD + `collar_clear`. |
 | `cooling`, `cool_clear_passive`, `cool_clear_active` | `passive`, 1.0, 3.0 | With `active`, the HQ board covers about a third of the fan intake, so there is 3 mm of air between the cooler and the connector. |
@@ -159,7 +164,7 @@ The `assert()`s stop the render when:
    * Why: its floor block collided with the HQ board's lower corner and boss.
    * Unchanged: the front GPIO-side and back USB-side screws still go in from under the floor.
    * Still 3 inserts, 3 × M3 × 8.
-5. **Back mount is the default** (main: bottom), at the centre of mass, with a doubler pad. The `quarter20` nut option is new.
+5. **Back mount is the default** (now also in the main case), at the centre of mass, with the same strengthened pad and fingers as the main case. The `quarter20` nut option is ported to the main case too.
 6. **`active` cooling** keeps 3 mm (not 1 mm) between the cooler and the HQ connector, so the case is 3 mm deeper. The camera also sits 3 mm lower, and the side screw drops automatically.
 7. `mipi_port = "hdmi"` is no longer possible.
 
@@ -232,7 +237,7 @@ The `assert()`s stop the render when:
    * The front wall's top edge must slip between the rib and the top lip, and its side edges behind the side lips.
    * Fasten 2 × M3 × 8 from under the floor and 1 × M3 × 8 through the USB-side wall (low, near the front).
 6. **Lens:** screw the lens onto the back-focus ring (CS directly; C onto the adapter) until it seats. Hold the lens by its rear barrel, not by the zoom/focus rings.
-7. **Mount:** fit the GoPro thumbscrew and hang the case from the clamp/arm with the lens down. The back wall faces up, and the case should hang plumb.
+7. **Mount:** fit the GoPro thumbscrew and hang the case from the clamp/arm with the lens down. The back wall faces up, and the case should hang plumb. **Tighten the thumb screw firmly** by hand (see *Mount* above) and re-check it monthly, or use the `quarter20` mount.
 8. *(Option `tripod_anchor`)*
    * Before step 5, put a washer or shim stack into the gap between the bracket and the tripod tab end. It should fill the gap without lifting the tab (nominal 0.5 mm; the tab length is scaled, so measure).
    * Then drive a 1/4"-20 × 3/8" down through the bracket into the tripod thread, snug only. Over-tightening bends the HQ PCB.
