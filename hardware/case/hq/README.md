@@ -108,6 +108,8 @@ Any C- or CS-mount lens works. The case doesn't constrain the lens size, because
 
 The HQ CS version ships with the C-CS adapter ring. C lenses need it; CS lenses go straight onto the back-focus ring.
 
+The HQ is the production camera for heights of about 1–2 m (supported 0.35–2 m overall). For the lens per height (8 / 12 / 16 mm at ~1 / 1.5 / 2 m) and pixels per seedling, see [docs/research/MOUNTING_DISTANCE.md](../../../docs/research/MOUNTING_DISTANCE.md).
+
 **Field of view at 1.0 m** (computed from the sensor: 4056 × 3040 px at 1.55 µm = 6.29 × 4.71 mm, thin-lens, no distortion):
 
 | Focal length | Field at 1 m (W × H) |

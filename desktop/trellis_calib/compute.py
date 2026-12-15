@@ -137,7 +137,8 @@ def run_scale(sess: Session, dist: dict, bar_mm: Optional[float], log: Log) -> d
             rec.update(method="auto", px_per_mm=step / (scale_mod.BLOCK_PITCH_MM * k),
                        px_per_mm_original=det["px_per_mm"] / k, points=det["points"], n_blocks=det["n_blocks"],
                        residual_px=det["residual_px"], bar_measured_mm=float(measured),
-                       square_px_per_mm=det.get("square_px_per_mm"))
+                       square_px_per_mm=None if det.get("square_px_per_mm") is None
+                       else round(det["square_px_per_mm"] / k, 4))  # an enlarged print has a k x bigger square
         rec["px_per_mm"] = round(rec["px_per_mm"], 5)
         meas.append(rec)
     if not meas:
@@ -160,6 +161,8 @@ def run_scale(sess: Session, dist: dict, bar_mm: Optional[float], log: Log) -> d
     if hm is not None and not hm.get("valid"):
         warnings.append(hm.get("error"))
         status = "warn"
+    elif hm is not None and hm.get("warning"):
+        warnings.append(hm["warning"])  # informational: px/mm between the heights is still fine
     if dist.get("status") not in ("pass", "warn"):
         warnings.append("no lens calibration: px/mm is only valid near where the bar was (distortion not removed)")
         status = "warn"

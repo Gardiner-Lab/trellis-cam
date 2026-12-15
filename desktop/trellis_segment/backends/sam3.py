@@ -7,9 +7,12 @@ Memory strategy for small GPUs (GTX 1650, 4 GB): the model is stored in fp16 on 
 instead of ~3.4 GB fp32) and run under fp16 autocast (Turing has no bf16). The processor resizes
 every input to the model's native 1008x1008, then upsamples each mask to the size of the image it
 was given, so we hand it a working image capped at ``work_max_side`` and upsample each mask crop
-to full resolution on the CPU. Optional tiling runs the model on overlapping crops of the full
-frame for plants that are too small at 1008 px. On CUDA OOM the frame is retried at a smaller
-working size, then the model falls back to the CPU (fp32) with a warning.
+to full resolution on the CPU. The pipeline hands it the tray crop (not the whole frame), and
+``tile="auto"`` splits that crop into overlapping tiles when a 1 cm seedling would otherwise have
+< 40 px at the model input (from the frame's mm/px; resolution.plan_tiles). Tiles run one after
+the other, so VRAM per tile is that of one 1008 px pass. On CUDA OOM the frame is retried at a
+smaller working size (which re-plans to more tiles), then the model falls back to the CPU (fp32)
+with a warning.
 
 Why not SAM 3's video predictor? It keeps every frame and a per-object memory bank on the GPU
 (too big for 4 GB with hundreds of 12 MP frames taken 10 minutes apart), and the SAM 3.1
@@ -259,6 +262,8 @@ class Sam3Backend(Backend):
         self.weights_path = None
         self.load_notes: List[str] = []
         self._non_finite = 0
+        self.mm_per_px = None
+        self.frame_size = None
         self._load()
 
     # -- model ------------------------------------------------------------------------------
@@ -394,14 +399,28 @@ class Sam3Backend(Backend):
             del state
         return [(p, s, pr, b) for p, s, pr, b in out], f
 
+    def regions(self, W: int, H: int, work_max: int) -> List[Tuple[int, int, int, int]]:
+        """Tile boxes for a W x H input (records the plan in self.tile_plan)."""
+        from ..resolution import input_scale, plan_tiles
+        input_px = min(int(work_max), int(self.resolution))
+        if self.tile is None:
+            plan = {"rows": 1, "cols": 1, "reason": "tiling off"}
+        elif isinstance(self.tile, (tuple, list)):
+            plan = {"rows": int(self.tile[0]), "cols": int(self.tile[1]), "reason": "--tile RxC"}
+        else:
+            plan = plan_tiles(W, H, self.mm_per_px, input_px, self.tile_overlap)
+        rows, cols = plan["rows"], plan["cols"]
+        boxes = tile_grid(W, H, rows, cols, self.tile_overlap) if rows * cols > 1 else [(0, 0, W, H)]
+        s = input_scale(boxes, input_px)
+        self.tile_plan = dict(plan, n_tiles=len(boxes), input_px=input_px, input_scale=round(s, 4),
+                              region=[int(W), int(H)])
+        if self.mm_per_px:
+            self.tile_plan["px_per_cm_effective"] = round(10.0 / self.mm_per_px * s, 2)
+        return boxes
+
     def _detections(self, image_bgr: np.ndarray, work_max: int) -> List[Detection]:
         H, W = image_bgr.shape[:2]
-        if self.tile is None:
-            regions = [(0, 0, W, H)]
-        else:
-            rows, cols = self.tile if isinstance(self.tile, tuple) else (
-                max(1, round(H / 2048)), max(1, round(W / 2048)))
-            regions = tile_grid(W, H, rows, cols, self.tile_overlap) if rows * cols > 1 else [(0, 0, W, H)]
+        regions = self.regions(W, H, work_max)
         dets: List[Detection] = []
         for (x0, y0, x1, y1) in regions:
             rgb = cv2.cvtColor(image_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2RGB)
@@ -471,6 +490,10 @@ class Sam3Backend(Backend):
                   file=sys.stderr)
         info.update(device=self.device, elapsed_s=round(time.perf_counter() - t0, 3), work_max_side=work,
                     n_detections=len(dets), model=self.version)
+        plan = getattr(self, "tile_plan", None) or {}
+        info.update(tiles=plan, input_scale=plan.get("input_scale"))
+        if plan.get("px_per_cm_effective"):
+            info["px_per_cm_effective"] = plan["px_per_cm_effective"]
         if self.device == "cuda":
             info["max_vram_mb"] = round(torch.cuda.max_memory_allocated() / 2 ** 20, 1)
             info["max_vram_reserved_mb"] = round(torch.cuda.max_memory_reserved() / 2 ** 20, 1)

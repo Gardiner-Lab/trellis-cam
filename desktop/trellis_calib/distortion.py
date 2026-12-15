@@ -30,26 +30,36 @@ def object_points(pattern=PATTERN, square_mm: float = SQUARE_MM) -> np.ndarray:
     return g
 
 
-def detect_corners(img: np.ndarray, pattern=PATTERN, max_dim: int = DETECT_MAX_DIM) -> Optional[np.ndarray]:
-    """(N, 1, 2) float32 sub-pixel corners in full-resolution pixels, or None."""
-    gray = to_gray(img)
+def _find_board(gray: np.ndarray, s: float, pattern) -> Optional[np.ndarray]:
+    """Corners found on ``gray`` resized by ``s`` (in the resized image's pixels), or None."""
     h, w = gray.shape
-    s = min(1.0, max_dim / max(h, w))
     small = cv2.resize(gray, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA) if s < 1 else gray
-    corners = None
     try:
         ok, c = cv2.findChessboardCornersSB(small, pattern, flags=cv2.CALIB_CB_NORMALIZE_IMAGE
                                             | cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY)
         if ok:
-            corners = c
+            return c
     except cv2.error:
         pass
+    ok, c = cv2.findChessboardCorners(small, pattern, flags=cv2.CALIB_CB_ADAPTIVE_THRESH
+                                      | cv2.CALIB_CB_NORMALIZE_IMAGE)
+    return c if ok else None
+
+
+def detect_corners(img: np.ndarray, pattern=PATTERN, max_dim: int = DETECT_MAX_DIM) -> Optional[np.ndarray]:
+    """(N, 1, 2) float32 sub-pixel corners in full-resolution pixels, or None."""
+    gray = to_gray(img)
+    h, w = gray.shape
+    corners, s = None, 1.0
+    # A board far from the camera (small squares, e.g. an A4 board at 1.5-2 m with the Wide) is
+    # lost on the downscaled copy: retry once at twice the size before giving up.
+    for md in (max_dim, max_dim * 2):
+        s = min(1.0, md / max(h, w))
+        corners = _find_board(gray, s, pattern)
+        if corners is not None or s >= 1.0:
+            break
     if corners is None:
-        ok, c = cv2.findChessboardCorners(small, pattern, flags=cv2.CALIB_CB_ADAPTIVE_THRESH
-                                          | cv2.CALIB_CB_NORMALIZE_IMAGE)
-        if not ok:
-            return None
-        corners = c
+        return None
     corners = corners.reshape(-1, 1, 2).astype(np.float32)
     if s < 1:
         corners = (corners + 0.5) / s - 0.5

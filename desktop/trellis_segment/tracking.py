@@ -9,6 +9,11 @@
   ``merged:<other ids>`` -- IDs are never silently merged. Fragments of one previous plant are
   united (``multi_part``). Unmatched detections become new plants (``new``); plants that are not
   found are kept for ``max_missed`` frames so they can be re-acquired, then marked lost.
+
+Distances and areas are physical (the camera may be 0.35-2 m away): :meth:`Tracker.set_scale`
+converts the gate (``gate_mm``, else 40 % of the layout's cell pitch, else 11 mm) and the minimum
+new-plant area (``min_new_area_mm2``) to pixels. ``gate_px`` / ``min_new_area`` are used as given
+when ``fixed_gate`` / a pixel area is requested, and as the fallback when the scale is unknown.
 """
 from __future__ import annotations
 
@@ -75,23 +80,68 @@ class Observation:
 class Tracker:
     def __init__(self, layout: Optional[TrayLayout] = None, gate_px: float = 60.0, gate_factor: float = 1.5,
                  max_missed: int = 12, merge_frac: float = 0.25, fragment_frac: float = 0.3,
-                 span_frac: float = 0.2, min_new_area: int = 0):
+                 span_frac: float = 0.2, min_new_area: int = 0, gate_mm: Optional[float] = None,
+                 fixed_gate: bool = False, min_new_area_mm2: Optional[float] = None,
+                 gate_pitch_frac: float = 0.4):
         self.layout = layout
         self.gate_px = float(gate_px)
+        self.gate_mm = None if gate_mm is None else float(gate_mm)
+        self.fixed_gate = bool(fixed_gate)
+        self.min_new_area_mm2 = None if min_new_area_mm2 is None else float(min_new_area_mm2)
+        self.gate_pitch_frac = float(gate_pitch_frac)
+        self.gate_eff = self.gate_px  # effective values (set_scale)
+        self.gate_source = "px (no scale)"
         self.gate_factor = float(gate_factor)
         self.max_missed = int(max_missed)
         self.merge_frac = float(merge_frac)
         self.fragment_frac = float(fragment_frac)
         self.span_frac = float(span_frac)
         self.min_new_area = int(min_new_area)
+        self.min_new_eff = self.min_new_area
         self.tracks: Dict[int, Track] = {}
         self.n_outside = 0
 
     def describe(self) -> dict:
-        return {"mode": "layout" if self.layout else "hungarian", "gate_px": self.gate_px,
-                "gate_factor": self.gate_factor, "max_missed": self.max_missed, "merge_frac": self.merge_frac,
-                "fragment_frac": self.fragment_frac, "span_frac": self.span_frac,
-                "min_new_area": self.min_new_area}
+        """Requested parameters (fingerprinted in run.json); effective pixels: :meth:`effective`."""
+        d = {"mode": "layout" if self.layout else "hungarian", "gate_px": self.gate_px,
+             "gate_factor": self.gate_factor, "max_missed": self.max_missed, "merge_frac": self.merge_frac,
+             "fragment_frac": self.fragment_frac, "span_frac": self.span_frac,
+             "min_new_area": self.min_new_area}
+        if self.fixed_gate:
+            d["fixed_gate"] = True
+        if self.gate_mm is not None:
+            d["gate_mm"] = self.gate_mm
+        if self.min_new_area_mm2 is not None:
+            d["min_new_area_mm2"] = self.min_new_area_mm2
+        return d
+
+    def set_scale(self, mm_per_px: Optional[float], pitch_px: Optional[float] = None) -> dict:
+        """Convert the mm-based gate and minimum new-plant area to pixels for this frame scale.
+        Gate: --gate px (fixed) > --gate-mm > gate_pitch_frac x the layout's cell pitch > 11 mm >
+        gate_px when the scale is unknown."""
+        from .resolution import GATE_MM, mm2_to_px
+        if self.fixed_gate:
+            self.gate_eff, self.gate_source = self.gate_px, "px (--gate)"
+        elif self.gate_mm is not None and mm_per_px:
+            self.gate_eff, self.gate_source = self.gate_mm / mm_per_px, f"{self.gate_mm:g} mm"
+        elif pitch_px:
+            self.gate_eff = self.gate_pitch_frac * pitch_px
+            self.gate_source = f"{self.gate_pitch_frac:g} x cell pitch ({pitch_px:.0f} px)"
+        elif mm_per_px:
+            self.gate_eff, self.gate_source = GATE_MM / mm_per_px, f"{GATE_MM:g} mm (default)"
+        else:
+            self.gate_eff, self.gate_source = self.gate_px, "px (no scale)"
+        if self.min_new_area > 0:
+            self.min_new_eff = self.min_new_area
+        elif self.min_new_area_mm2 and mm_per_px:
+            self.min_new_eff = mm2_to_px(self.min_new_area_mm2, mm_per_px)
+        else:
+            self.min_new_eff = self.min_new_area
+        return self.effective()
+
+    def effective(self) -> dict:
+        return {"gate_px": round(self.gate_eff, 2), "gate_source": self.gate_source,
+                "min_new_area_px": self.min_new_eff}
 
     # -- identity helpers ------------------------------------------------------------------
 
@@ -163,7 +213,7 @@ class Tracker:
                 self.n_outside += 1
                 continue
             cells = sorted(((c, n) for c, n in ov.items() if c >= 0), key=lambda x: -x[1])
-            big = [c for c, n in cells if n >= self.span_frac * total and n >= max(1, self.min_new_area)]
+            big = [c for c, n in cells if n >= self.span_frac * total and n >= max(1, self.min_new_eff)]
             if len(big) >= 2:  # one mask over several cells: split at the cell boundaries
                 for c in big:
                     sub = Detection(d.x0, d.y0, lay.cell_mask(d, c), d.score, d.label).tight()
@@ -179,14 +229,14 @@ class Tracker:
             flags = [f for _d, fl in items for f in fl]
             if len(items) > 1:
                 flags.append("multi_part")
-            if det.area < self.min_new_area and tr.hits == 0:
+            if det.area < self.min_new_eff and tr.hits == 0:
                 continue
             out.append(Observation(tr, det, flags))
         return out
 
     def _gate(self, tr: Track) -> float:
         diam = 2.0 * math.sqrt(max(tr.area, 1) / math.pi)
-        return max(self.gate_px, self.gate_factor * diam) * (1.0 + 0.25 * min(tr.misses, 8))
+        return max(self.gate_eff, self.gate_factor * diam) * (1.0 + 0.25 * min(tr.misses, 8))
 
     def _update_free(self, dets: List[Detection]) -> List[Observation]:
         active = [tr for tr in self.tracks.values() if tr.misses <= self.max_missed and tr.det is not None]
@@ -258,7 +308,7 @@ class Tracker:
 
         # 4) leftovers are new plants (emergence) -- or re-acquired lost ones (handled by gating above)
         for i in range(nd):
-            if i in used_d or areas[i] < self.min_new_area:
+            if i in used_d or areas[i] < self.min_new_eff:
                 continue
             out.append(Observation(self._new_track(), dets[i], []))
         return out

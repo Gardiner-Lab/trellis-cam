@@ -3,7 +3,9 @@
 ``tray.yaml`` (or ``.json``)::
 
     corners: [[412, 300], [3610, 296], [3622, 2710], [405, 2718]]  # TL, TR, BR, BL, full-res px
-    # corners: auto        # detect the tray rectangle on the first frame (best effort)
+    # corners: auto        # the setup wizard's tray_roi if the dataset has one, else detect the
+    #                      # tray on the first frame (best effort); any 4-corner quad works
+    #                      # (rotated / perspective): cells are mapped with a homography
     rows: 4
     cols: 5
     row_labels: ABCD       # optional (default A, B, C...); columns are numbered 1..cols
@@ -99,6 +101,7 @@ class TrayLayout:
         self.source = source
         self.auto = corners in (None, "auto")
         self.H = self.Hinv = None
+        self.corners_source = "" if self.auto else "tray.yaml"
         if not self.auto:
             self.set_corners(corners)
 
@@ -143,18 +146,31 @@ class TrayLayout:
         self.Hinv = np.linalg.inv(self.H)
         self.auto = False
 
-    def ensure_corners(self, image_bgr: np.ndarray) -> None:
+    def ensure_corners(self, image_bgr: np.ndarray, min_frac: Optional[float] = None,
+                       log=None) -> None:
         if self.auto or self.H is None:
-            self.set_corners(detect_tray(image_bgr))
+            c, how = detect_tray_fallback(image_bgr, min_frac, log)
+            self.set_corners(c)
+            self.corners_source = how
+
+    def pitch_px(self) -> Optional[float]:
+        """Mean cell pitch in pixels (the smaller of the two directions), None without corners."""
+        if self.H is None:
+            return None
+        c = self.corners
+        top, bottom = np.linalg.norm(c[1] - c[0]), np.linalg.norm(c[2] - c[3])
+        left, right = np.linalg.norm(c[3] - c[0]), np.linalg.norm(c[2] - c[1])
+        return float(min(0.5 * (top + bottom) / self.cols, 0.5 * (left + right) / self.rows))
 
     def to_dict(self) -> dict:
         return {"rows": self.rows, "cols": self.cols,
                 "corners": None if self.H is None else [[round(float(v), 2) for v in p] for p in self.corners],
                 "row_labels": self.row_labels, "cells": self.cells_meta, "margin": self.margin,
-                "source": self.source}
+                "source": self.source, "corners_source": self.corners_source}
 
     def fingerprint(self) -> str:
-        return hashlib.sha1(json.dumps({k: v for k, v in self.to_dict().items() if k != "source"},
+        return hashlib.sha1(json.dumps({k: v for k, v in self.to_dict().items()
+                                        if k not in ("source", "corners_source")},
                                        sort_keys=True).encode()).hexdigest()[:12]
 
     # -- cells ------------------------------------------------------------------------------
@@ -233,8 +249,9 @@ def _order_corners(pts: np.ndarray) -> np.ndarray:
 
 def detect_tray(image_bgr: np.ndarray, min_frac: float = 0.15) -> np.ndarray:
     """Best-effort tray rectangle: the largest quadrilateral-ish region that contrasts with its
-    surroundings. Works for a dark tray on a light bench (or vice versa) filling a good part of the
-    view. Returns ordered corners (TL, TR, BR, BL). Raises LayoutError if nothing plausible."""
+    surroundings and covers at least ``min_frac`` of the frame. Works for a dark tray on a light
+    bench (or vice versa). Returns ordered corners (TL, TR, BR, BL). Raises LayoutError if nothing
+    plausible. See :func:`detect_tray_fallback` for small (far) trays."""
     H, W = image_bgr.shape[:2]
     f = 1000.0 / max(H, W)
     small = cv2.resize(image_bgr, (max(1, int(W * f)), max(1, int(H * f))), interpolation=cv2.INTER_AREA)
@@ -260,5 +277,26 @@ def detect_tray(image_bgr: np.ndarray, min_frac: float = 0.15) -> np.ndarray:
                 continue
             best, best_area = quad, a
     if best is None:
-        raise LayoutError("could not auto-detect the tray rectangle; give 'corners' in the layout")
+        raise LayoutError("could not auto-detect the tray rectangle; give 'corners' in the layout "
+                          "(or set the tray outline in the camera's setup wizard)")
     return _order_corners(np.asarray(best, np.float64) / f)
+
+
+def detect_tray_fallback(image_bgr: np.ndarray, min_frac: Optional[float] = None, log=None):
+    """detect_tray with a minimum scaled to the expected tray size (``min_frac``, from mm/px; see
+    resolution.tray_min_frac), else the old 15 %; if that finds nothing, retry with the 0.5 % floor
+    and warn (a far camera: the tray is ~1 % of the frame with the CM3 Wide at 2 m).
+    -> (corners, how) with how = "detected" or "detected_floor"."""
+    from .resolution import TRAY_MIN_FRAC, TRAY_MIN_FRAC_FLOOR
+    first = TRAY_MIN_FRAC if min_frac is None else float(min_frac)
+    try:
+        return detect_tray(image_bgr, first), "detected"
+    except LayoutError:
+        if first <= TRAY_MIN_FRAC_FLOOR:
+            raise
+    c = detect_tray(image_bgr, TRAY_MIN_FRAC_FLOOR)
+    if log:
+        log(f"layout: warning: no tray of >= {first * 100:g} % of the frame; used the "
+            f"{TRAY_MIN_FRAC_FLOOR * 100:g} % floor (found {cv2.contourArea(c.astype(np.float32)) / (image_bgr.shape[0] * image_bgr.shape[1]) * 100:.2f} %). "
+            "Check layout_resolved.json / the overlays, or set the tray outline in the setup wizard")
+    return c, "detected_floor"

@@ -41,7 +41,7 @@
     /* step 1 */
     w_h: "Set up this camera",
     w_lead: "This takes about 5 minutes. Put the camera in its final place above the seedling tray, with the grow lights at their normal level. Each step checks something and tells you if it is OK (✓) or needs attention (⚠).",
-    w_rerun: "This camera was set up before ({when}). Your current settings are pre-filled; change only what you need.",
+    w_rerun: "This camera was set up before{when}. Your current settings are pre-filled; change only what you need.",
     w_clock_h: "Clock",
     w_clock_ok: "Camera clock agrees with this phone ({drift}).",
     w_clock_synced: "Camera clock is synchronised over the internet (NTP).",
@@ -93,7 +93,11 @@
     f_lead: "Point the camera straight down at the tray. Drag the 4 yellow corners onto the corners of the tray.",
     f_live_off: "Live view starting…", f_live_err: "Live view unavailable: showing snapshots.",
     f_height: "Suggested height for this camera ({cam}): {h} from lens to tray.",
-    f_height_all: "Suggested height: Camera Module 3 Wide 30-40 cm, standard Camera Module 3 55-60 cm, HQ Camera about 1 m.",
+    f_height_all: "Typical height: Camera Module 3 Wide 30-40 cm, standard Camera Module 3 55-60 cm, HQ Camera 1-2 m (8 mm lens at 0.75-1.15 m, 12 mm at 1.1-1.7 m, 16 mm at 1.45-2 m). Anything from 0.35 to 2 m works.",
+    f_dist: "Camera height (lens to soil, cm)", f_dist_h: "Optional. Measure from the front of the lens to the soil surface. Used on the desktop for plant heights and to suggest calibration target sizes.",
+    f_lens: "Lens focal length (mm)", f_lens_h: "HQ Camera only: the number on the lens (for a zoom, the setting you use).",
+    f_optics: "At {h} cm: the picture covers about {fw} × {fh} cm, {mmpx} mm per pixel; a 1 cm seedling is ~{px} px across, the tray fills ~{fill}% of the width.",
+    f_optics_targets: "Calibration targets for this height: {cb} checkerboard, {sb} scale bar.",
     f_upside: "Is the picture upside down?", f_rotate: "Turn picture 180°",
     f_rotated: "Picture turned (flips {state}).",
     f_level_ok: "Looks level: the tray outline is nearly rectangular.",
@@ -104,7 +108,7 @@
     /* step 5 */
     fo_h: "Focus",
     fo_lead_af: "Autofocus once with the plants in the picture, then the focus is locked for the whole experiment.",
-    fo_lead_hq: "The HQ camera has a manual focus ring. Turn it slowly while watching the sharpness meter; stop at the peak, then tighten the ring's lock screw.",
+    fo_lead_hq: "The HQ camera has a manual focus ring. Turn it slowly while watching the sharpness meter; stop at the peak, then tighten the ring's lock screw. At 1-2 m the peak is near the ∞ end of the ring and broad: set the aperture to about f/4-f/5.6 first (a 15 cm plant then stays sharp), then find the middle of the peak.",
     fo_af: "Autofocus & lock", fo_af_done: "Focus locked at {cm} (lens position {lp}).", fo_af_fail: "Autofocus did not report success: check with the meter.",
     fo_meter: "Sharpness meter", fo_meter_start: "Start meter", fo_meter_stop: "Stop meter",
     fo_peak: "peak", fo_measuring: "Measuring…", fo_at_peak: "At the peak: sharpest so far.", fo_below_peak: "Below the peak ({pct}% of the best so far).",
@@ -328,13 +332,19 @@
     var top = len(p[0], p[1]), bottom = len(p[3], p[2]), left = len(p[0], p[3]), right = len(p[1], p[2]);
     var ktb = bottom ? top / bottom : 1, klr = right ? left / right : 1;
     var rot = Math.atan2(p[1][1] - p[0][1], (p[1][0] - p[0][0]) * aspect) * 180 / Math.PI;
-    var hints = [];
+    var hints = [], notes = [], area = 0;
+    for (var i = 0; i < 4; i++) { area += p[i][0] * p[(i + 1) % 4][1] - p[(i + 1) % 4][0] * p[i][1]; }
+    area = Math.abs(area) / 2;
+    if (area < 0.05) { // too small to judge the level from hand-placed corners (camera high up / wide lens)
+      notes.push("The tray fills only " + (area * 100).toFixed(1) + "% of the picture: the outline is too small to judge the level, so check it with a spirit level on the camera. Seedlings get few pixels: see docs/research/MOUNTING_DISTANCE.md.");
+      ktb = 1; klr = 1;
+    }
     if (ktb > 1.08) { hints.push("The top edge of the tray looks longer: the camera leans toward the top of the picture."); }
     else if (ktb < 1 / 1.08) { hints.push("The bottom edge of the tray looks longer: the camera leans toward the bottom of the picture."); }
     if (klr > 1.08) { hints.push("The left edge looks longer: the camera leans toward the left."); }
     else if (klr < 1 / 1.08) { hints.push("The right edge looks longer: the camera leans toward the right."); }
     if (Math.abs(rot) > 3) { hints.push("The tray is rotated " + (rot > 0 ? "+" : "") + rot.toFixed(0) + " degrees in the picture: turn the camera (or the tray)."); }
-    return { hints: hints, ok: !hints.length };
+    return { hints: hints, ok: !hints.length, notes: notes, area: area };
   }
   function convex(p) {
     for (var i = 0; i < 4; i++) {
@@ -359,7 +369,7 @@
       if (f.raw) { cam.push("RAW"); }
       if (f.averaging) { cam.push("noise reduction"); }
       box.innerHTML = "<h2>" + esc(T.w_h) + "</h2><p class='lead'>" + esc(T.w_lead) + "</p>" +
-        (S.rerun ? "<div class='notice ok'>" + esc(t("w_rerun", { when: S.prevWhen || "" })) + "</div>" : "") +
+        (S.rerun ? "<div class='notice ok'>" + esc(t("w_rerun", { when: S.prevWhen ? " (" + S.prevWhen + ")" : "" })) + "</div>" : "") +
         "<h3>" + esc(T.w_clock_h) + "</h3><div id='w-clock' class='small'>" + esc(T.loading) + "</div>" +
         "<dl class='kv' style='margin-top:.5rem'>" +
         "<dt>" + esc(T.w_now) + "</dt><dd id='w-now'>" + esc(st.now_utc ? new Date(st.now_utc).toLocaleString() : T.none) + "</dd>" +
@@ -532,6 +542,9 @@
       if (!S.roi) { S.roi = S.cfg.tray_roi ? JSON.parse(JSON.stringify(S.cfg.tray_roi)) : [[0.15, 0.15], [0.85, 0.15], [0.85, 0.85], [0.15, 0.85]]; }
       var f = S.feat;
       var heightTxt = f.height ? t("f_height", { cam: f.height.label, h: f.height.text }) : T.f_height_all;
+      var expc = S.cfg.experiment || {};
+      var distCm = expc.camera_height_mm ? Math.round(expc.camera_height_mm / 10) : "";
+      var lensMm = expc.lens_focal_mm || "";
       var grid = "";
       [1, 2].forEach(function (k) {
         grid += "<line x1='" + (k * 100 / 3) + "' y1='0' x2='" + (k * 100 / 3) + "' y2='100' stroke='rgba(255,255,255,.45)' stroke-width='.3'/>" +
@@ -547,6 +560,9 @@
         "<div id='flevel' class='small' style='margin-top:.4rem'></div>" +
         "<div class='row' style='margin-top:.5rem'><button class='btn' id='freset'>" + esc(T.f_reset) + "</button></div>" +
         "<p class='small'>" + esc(heightTxt) + "</p>" +
+        "<div class='two'><div class='f'><label for='f-dist'>" + esc(T.f_dist) + "</label><input type='number' id='f-dist' min='20' max='300' step='1' inputmode='numeric' value='" + esc(distCm) + "'><span class='help'>" + esc(T.f_dist_h) + "</span></div>" +
+        (f.variant === "hq" ? "<div class='f'><label for='f-lens'>" + esc(T.f_lens) + "</label><input type='number' id='f-lens' min='2' max='75' step='0.5' inputmode='decimal' value='" + esc(lensMm) + "'><span class='help'>" + esc(T.f_lens_h) + "</span></div>" : "") +
+        "</div><div id='f-optics' class='small'></div>" +
         "<h3>" + esc(T.f_upside) + "</h3><div class='row'><button class='btn' id='frot'>" + esc(T.f_rotate) + "</button><span class='small muted' id='frot-s'></span></div>" +
         help(T.f_help);
       var wrap = $("fw"), drag = -1;
@@ -559,7 +575,8 @@
         });
         var g = trayGeometry(S.roi, S.aspect), ok = convex(S.roi);
         $("flevel").innerHTML = !ok ? "<span style='color:var(--err)'>" + esc("Corners crossed: keep the order top-left, top-right, bottom-right, bottom-left.") + "</span>"
-          : g.ok ? esc(T.ok + " " + T.f_level_ok) : g.hints.map(function (h) { return esc(T.warn + " " + h); }).join("<br>");
+          : (g.ok ? esc(T.ok + " " + (g.notes.length ? "" : T.f_level_ok)) : g.hints.map(function (h) { return esc(T.warn + " " + h); }).join("<br>")) +
+            g.notes.map(function (n) { return (g.ok ? "" : "<br>") + esc(n); }).join("<br>");
         setCheck(ok && g.ok ? "ok" : "warn", !ok ? "Outline corners crossed" : g.ok ? T.f_level_ok : g.hints[0]);
       }
       function clamp(v) { return Math.max(0, Math.min(1, v)); }
@@ -600,17 +617,41 @@
           S.rotated = true; draw(); liveStop(); liveStart($("fimg"), $("fmsg"));
         }).catch(function (e) { notice(e.message, "err"); }).then(function () { b.disabled = false; });
       });
+      function optics() {
+        var d = Number($("f-dist").value), l = $("f-lens") ? Number($("f-lens").value) : 0;
+        if (!(d >= 20 && d <= 300)) { $("f-optics").textContent = ""; return; }
+        var q = "?height_mm=" + Math.round(d * 10) + (l > 0 ? "&lens_mm=" + l : "");
+        api("/api/setup/optics" + q).then(function (r) {
+          var o = r.optics; if (!o) { return; }
+          $("f-optics").innerHTML = esc(t("f_optics", { h: Math.round(o.height_mm / 10), fw: Math.round(o.frame_mm[0] / 10), fh: Math.round(o.frame_mm[1] / 10),
+            mmpx: o.mm_per_px.toFixed(2), px: Math.round(o.px_1cm), fill: Math.round(o.tray_width_pct) })) + " " +
+            esc(t("f_optics_targets", { cb: o.checkerboard.paper + " (" + o.checkerboard.square_mm + " mm squares)", sb: o.scale_bar.paper + " (" + o.scale_bar.bar_mm + " mm)" })) +
+            (o.hints || []).map(function (h) { return "<br>" + esc(T.warn + " " + h); }).join("");
+        }).catch(function () { $("f-optics").textContent = ""; });
+      }
+      ["f-dist", "f-lens"].forEach(function (id) { if ($(id)) { $(id).addEventListener("change", optics); } });
+      optics();
       draw();
       liveStart($("fimg"), $("fmsg"));
     },
     leave: function () { liveStop(); },
     next: function () {
       if (!convex(S.roi)) { return Promise.reject(new Error("Corners crossed: keep the order top-left, top-right, bottom-right, bottom-left.")); }
-      return api("/api/setup/tray_roi", "POST", { roi: S.roi }).then(function (r) {
+      var dist = $("f-dist") && $("f-dist").value !== "" ? Math.round(Number($("f-dist").value) * 10) : null;
+      var lens = $("f-lens") && $("f-lens").value !== "" ? Number($("f-lens").value) : null;
+      var saveHeight = dist == null && lens == null ? Promise.resolve(null)
+        : api("/api/setup/camera_height", "POST", { camera_height_mm: dist, lens_focal_mm: lens }).then(function (h) {
+          S.cfg.experiment = S.cfg.experiment || {};
+          S.cfg.experiment.camera_height_mm = h.camera_height_mm; S.cfg.experiment.lens_focal_mm = h.lens_focal_mm;
+          return h;
+        });
+      return saveHeight.then(function () { return api("/api/setup/tray_roi", "POST", { roi: S.roi }); }).then(function (r) {
         S.cfg.tray_roi = r.tray_roi;
         var g = r.geometry || {};
         var txt = (r.stored === "config" ? T.f_saved : T.f_saved_report) + (g.level_ok === false ? " " + (g.hints || [])[0] : "");
-        return { result: g.level_ok === false ? "warn" : "ok", summary: txt, values: { tray_roi: r.tray_roi, geometry: g, rotate180: S.rotate, stored: r.stored } };
+        var ex = S.cfg.experiment || {};
+        return { result: g.level_ok === false ? "warn" : "ok", summary: txt, values: { tray_roi: r.tray_roi, geometry: g, rotate180: S.rotate, stored: r.stored,
+          camera_height_mm: ex.camera_height_mm || null, lens_focal_mm: ex.lens_focal_mm || null } };
       });
     }
   };

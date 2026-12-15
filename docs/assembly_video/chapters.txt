@@ -4,4 +4,5 @@
 1:02 Pi and RTC battery
 1:20 Camera and first test
 1:41 Fold and close
-2:12 Screws, microSD, mount
+2:12 Screws, microSD, USB stick
+2:34 Label, mount, hang

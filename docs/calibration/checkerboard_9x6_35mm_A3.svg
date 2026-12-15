@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<title>Trellis lens-calibration checkerboard: 10 x 7 squares (9 x 6 inner corners), 35 mm squares, A3 landscape</title>
+<rect width="420" height="297" fill="#fff"/>
+<g fill="#000">
+<rect x="35" y="26" width="35" height="35"/>
+<rect x="105" y="26" width="35" height="35"/>
+<rect x="175" y="26" width="35" height="35"/>
+<rect x="245" y="26" width="35" height="35"/>
+<rect x="315" y="26" width="35" height="35"/>
+<rect x="70" y="61" width="35" height="35"/>
+<rect x="140" y="61" width="35" height="35"/>
+<rect x="210" y="61" width="35" height="35"/>
+<rect x="280" y="61" width="35" height="35"/>
+<rect x="350" y="61" width="35" height="35"/>
+<rect x="35" y="96" width="35" height="35"/>
+<rect x="105" y="96" width="35" height="35"/>
+<rect x="175" y="96" width="35" height="35"/>
+<rect x="245" y="96" width="35" height="35"/>
+<rect x="315" y="96" width="35" height="35"/>
+<rect x="70" y="131" width="35" height="35"/>
+<rect x="140" y="131" width="35" height="35"/>
+<rect x="210" y="131" width="35" height="35"/>
+<rect x="280" y="131" width="35" height="35"/>
+<rect x="350" y="131" width="35" height="35"/>
+<rect x="35" y="166" width="35" height="35"/>
+<rect x="105" y="166" width="35" height="35"/>
+<rect x="175" y="166" width="35" height="35"/>
+<rect x="245" y="166" width="35" height="35"/>
+<rect x="315" y="166" width="35" height="35"/>
+<rect x="70" y="201" width="35" height="35"/>
+<rect x="140" y="201" width="35" height="35"/>
+<rect x="210" y="201" width="35" height="35"/>
+<rect x="280" y="201" width="35" height="35"/>
+<rect x="350" y="201" width="35" height="35"/>
+<rect x="35" y="236" width="35" height="35"/>
+<rect x="105" y="236" width="35" height="35"/>
+<rect x="175" y="236" width="35" height="35"/>
+<rect x="245" y="236" width="35" height="35"/>
+<rect x="315" y="236" width="35" height="35"/>
+</g>
+<text x="35" y="278" font-family="Arial, sans-serif" font-size="4.375">9 x 6 inner corners, nominal 35 mm squares (10 squares = 350 mm). Print at 100 % / actual size; measure and enter the real square size.</text>
+</svg>

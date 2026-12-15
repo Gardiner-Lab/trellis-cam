@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Trellis Cam - diagnostics + support bundle (Raspberry Pi OS Bookworm, Pi Zero 2 W / 4 / 5).
+# Trellis Cam - diagnostics + support bundle (Raspberry Pi OS Bookworm, Pi 5; Pi 4 / Zero 2 W also work).
 #
 # Usage:
 #   sudo bash diagnose.sh [--out DIR] [--no-logs] [--quick]
@@ -371,7 +371,7 @@ check_system() {
     if [ -z "$mem_avail" ]; then
         report INFO "Free RAM" "unknown"
     elif [ "$mem_avail" -lt 50 ]; then
-        report WARN "Free RAM" "${mem_avail:-?} MB available" "very low memory; the Pi Zero 2 W has 512 MB - stop other programs"
+        report WARN "Free RAM" "${mem_avail:-?} MB available" "very low memory (the Pi 5 1 GB has little to spare) - stop other programs"
     else
         report PASS "Free RAM" "${mem_avail} MB available"
     fi
@@ -504,7 +504,7 @@ check_camera() {
             elif [ "$SVC_ACTIVE" = "active" ]; then
                 report INFO "Camera detection" "no camera listed, but trellis-cam is running and holds it (busy is expected; not stopping the service)"
             else
-                report FAIL "Camera detection" "no camera found" "power off, reseat the ribbon cable (contacts facing the board), check camera_auto_detect=1 in config.txt"
+                report FAIL "Camera detection" "no camera found" "power off, reseat the ribbon cable at both ends (Pi 5: contacts away from the latch flap, toward the Ethernet jack; camera: contacts toward the camera PCB), check camera_auto_detect=1 in config.txt"
             fi
         fi
     fi
@@ -513,7 +513,7 @@ check_camera() {
         local cam_err
         cam_err="$(grep -iE 'imx708|unicam|rp1-cfe|rp1_cfe|bcm2835-isp|pisp|camera|csi' <<<"$DMESG" | grep -iE 'error|fail|timeout|timed out|probe' | grep -viE 'probe.*success' | tail -n 5)"
         if [ -n "$cam_err" ]; then
-            report WARN "Camera kernel messages" "$(wc -l <<<"$cam_err") error line(s)" "usually a loose / damaged ribbon cable or wrong cable for the Pi Zero/5 (22-pin)"
+            report WARN "Camera kernel messages" "$(wc -l <<<"$cam_err") error line(s)" "usually a loose / damaged / over-creased ribbon cable, or a cable without the 22-pin Pi 5 end (use the Standard-Mini cable)"
             sed 's/^/           /' <<<"$cam_err" | redact | while IFS= read -r l; do out "$l"; done
         else
             report PASS "Camera kernel messages" "no camera errors"
@@ -876,7 +876,7 @@ check_usb_storage() {
         report PASS "Stick ${m##*/}" "$src on $m - detected: ${why:-USB stick, $fstype}; $role"
         case "$fstype" in
             exfat) report PASS "Filesystem" "exfat ($opts)" ;;
-            vfat) report WARN "Filesystem" "vfat (FAT32: 4 GB file limit - fine for photos/DNGs; exFAT recommended)" "optional: reformat exFAT (copy files off first)" ;;
+            vfat) report WARN "Filesystem" "vfat (FAT32: 4 GB file limit - fine for photos/DNGs; exFAT recommended)" "optional: copy files off, then reformat exFAT on any PC or with: sudo bash /opt/trellis-cam/usb_storage.sh prepare /dev/sdX" ;;
             ntfs3|ntfs|fuseblk) report INFO "Filesystem" "$fstype (works; exFAT recommended)" ;;
             *) report INFO "Filesystem" "$fstype (not readable on Windows/macOS without drivers; exFAT recommended)" ;;
         esac

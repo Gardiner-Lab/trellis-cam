@@ -23,6 +23,12 @@ class Backend:
     def segment(self, image_bgr: np.ndarray) -> List[Detection]:  # pragma: no cover - interface
         raise NotImplementedError
 
+    def set_scale(self, mm_per_px, frame_size=None) -> None:
+        """Called by the pipeline once the full-resolution mm/px of the frames is known (None if
+        unknown) so that sizes can be physical. ``segment`` may then receive a tray crop."""
+        self.mm_per_px = mm_per_px
+        self.frame_size = frame_size
+
     def close(self) -> None:
         pass
 

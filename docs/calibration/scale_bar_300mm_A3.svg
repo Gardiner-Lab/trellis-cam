@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<title>Trellis scale marker: 300 mm scale bar (2.5 x the 120 mm design) with a 50 mm square, A3 landscape</title>
+<rect width="420" height="297" fill="#fff"/>
+<rect x="12.50" y="78.50" width="395.00" height="140.00" fill="none" stroke="#bbb" stroke-width="0.75" stroke-dasharray="5.0,5.0"/>
+<rect x="22.50" y="88.50" width="25.00" height="20.00" fill="#000" stroke="#000" stroke-width="0.375"/>
+<rect x="47.50" y="88.50" width="25.00" height="20.00" fill="#fff" stroke="#000" stroke-width="0.375"/>
+<rect x="72.50" y="88.50" width="25.00" height="20.00" fill="#000" stroke="#000" stroke-width="0.375"/>
+<rect x="97.50" y="88.50" width="25.00" height="20.00" fill="#fff" stroke="#000" stroke-width="0.375"/>
+<rect x="122.50" y="88.50" width="25.00" height="20.00" fill="#000" stroke="#000" stroke-width="0.375"/>
+<rect x="147.50" y="88.50" width="25.00" height="20.00" fill="#fff" stroke="#000" stroke-width="0.375"/>
+<rect x="172.50" y="88.50" width="25.00" height="20.00" fill="#000" stroke="#000" stroke-width="0.375"/>
+<rect x="197.50" y="88.50" width="25.00" height="20.00" fill="#fff" stroke="#000" stroke-width="0.375"/>
+<rect x="222.50" y="88.50" width="25.00" height="20.00" fill="#000" stroke="#000" stroke-width="0.375"/>
+<rect x="247.50" y="88.50" width="25.00" height="20.00" fill="#fff" stroke="#000" stroke-width="0.375"/>
+<rect x="272.50" y="88.50" width="25.00" height="20.00" fill="#000" stroke="#000" stroke-width="0.375"/>
+<rect x="297.50" y="88.50" width="25.00" height="20.00" fill="#fff" stroke="#000" stroke-width="0.375"/>
+<line x1="22.50" y1="108.50" x2="22.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="25.00" y1="108.50" x2="25.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="27.50" y1="108.50" x2="27.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="30.00" y1="108.50" x2="30.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="32.50" y1="108.50" x2="32.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="35.00" y1="108.50" x2="35.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="37.50" y1="108.50" x2="37.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="40.00" y1="108.50" x2="40.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="42.50" y1="108.50" x2="42.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="45.00" y1="108.50" x2="45.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="47.50" y1="108.50" x2="47.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="50.00" y1="108.50" x2="50.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="52.50" y1="108.50" x2="52.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="55.00" y1="108.50" x2="55.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="57.50" y1="108.50" x2="57.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="60.00" y1="108.50" x2="60.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="62.50" y1="108.50" x2="62.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="65.00" y1="108.50" x2="65.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="67.50" y1="108.50" x2="67.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="70.00" y1="108.50" x2="70.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="72.50" y1="108.50" x2="72.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="75.00" y1="108.50" x2="75.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="77.50" y1="108.50" x2="77.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="80.00" y1="108.50" x2="80.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="82.50" y1="108.50" x2="82.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="85.00" y1="108.50" x2="85.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="87.50" y1="108.50" x2="87.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="90.00" y1="108.50" x2="90.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="92.50" y1="108.50" x2="92.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="95.00" y1="108.50" x2="95.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="97.50" y1="108.50" x2="97.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="100.00" y1="108.50" x2="100.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="102.50" y1="108.50" x2="102.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="105.00" y1="108.50" x2="105.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="107.50" y1="108.50" x2="107.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="110.00" y1="108.50" x2="110.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="112.50" y1="108.50" x2="112.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="115.00" y1="108.50" x2="115.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="117.50" y1="108.50" x2="117.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="120.00" y1="108.50" x2="120.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="122.50" y1="108.50" x2="122.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="125.00" y1="108.50" x2="125.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="127.50" y1="108.50" x2="127.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="130.00" y1="108.50" x2="130.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="132.50" y1="108.50" x2="132.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="135.00" y1="108.50" x2="135.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="137.50" y1="108.50" x2="137.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="140.00" y1="108.50" x2="140.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="142.50" y1="108.50" x2="142.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="145.00" y1="108.50" x2="145.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="147.50" y1="108.50" x2="147.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="150.00" y1="108.50" x2="150.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="152.50" y1="108.50" x2="152.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="155.00" y1="108.50" x2="155.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="157.50" y1="108.50" x2="157.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="160.00" y1="108.50" x2="160.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="162.50" y1="108.50" x2="162.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="165.00" y1="108.50" x2="165.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="167.50" y1="108.50" x2="167.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="170.00" y1="108.50" x2="170.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="172.50" y1="108.50" x2="172.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="175.00" y1="108.50" x2="175.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="177.50" y1="108.50" x2="177.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="180.00" y1="108.50" x2="180.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="182.50" y1="108.50" x2="182.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="185.00" y1="108.50" x2="185.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="187.50" y1="108.50" x2="187.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="190.00" y1="108.50" x2="190.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="192.50" y1="108.50" x2="192.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="195.00" y1="108.50" x2="195.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="197.50" y1="108.50" x2="197.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="200.00" y1="108.50" x2="200.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="202.50" y1="108.50" x2="202.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="205.00" y1="108.50" x2="205.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="207.50" y1="108.50" x2="207.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="210.00" y1="108.50" x2="210.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="212.50" y1="108.50" x2="212.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="215.00" y1="108.50" x2="215.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="217.50" y1="108.50" x2="217.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="220.00" y1="108.50" x2="220.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="222.50" y1="108.50" x2="222.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="225.00" y1="108.50" x2="225.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="227.50" y1="108.50" x2="227.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="230.00" y1="108.50" x2="230.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="232.50" y1="108.50" x2="232.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="235.00" y1="108.50" x2="235.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="237.50" y1="108.50" x2="237.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="240.00" y1="108.50" x2="240.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="242.50" y1="108.50" x2="242.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="245.00" y1="108.50" x2="245.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="247.50" y1="108.50" x2="247.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="250.00" y1="108.50" x2="250.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="252.50" y1="108.50" x2="252.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="255.00" y1="108.50" x2="255.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="257.50" y1="108.50" x2="257.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="260.00" y1="108.50" x2="260.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="262.50" y1="108.50" x2="262.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="265.00" y1="108.50" x2="265.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="267.50" y1="108.50" x2="267.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="270.00" y1="108.50" x2="270.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="272.50" y1="108.50" x2="272.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="275.00" y1="108.50" x2="275.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="277.50" y1="108.50" x2="277.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="280.00" y1="108.50" x2="280.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="282.50" y1="108.50" x2="282.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="285.00" y1="108.50" x2="285.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="287.50" y1="108.50" x2="287.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="290.00" y1="108.50" x2="290.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="292.50" y1="108.50" x2="292.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="295.00" y1="108.50" x2="295.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="297.50" y1="108.50" x2="297.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<line x1="300.00" y1="108.50" x2="300.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="302.50" y1="108.50" x2="302.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="305.00" y1="108.50" x2="305.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="307.50" y1="108.50" x2="307.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="310.00" y1="108.50" x2="310.00" y2="114.75" stroke="#000" stroke-width="0.375"/>
+<line x1="312.50" y1="108.50" x2="312.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="315.00" y1="108.50" x2="315.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="317.50" y1="108.50" x2="317.50" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="320.00" y1="108.50" x2="320.00" y2="112.25" stroke="#000" stroke-width="0.375"/>
+<line x1="322.50" y1="108.50" x2="322.50" y2="118.50" stroke="#000" stroke-width="0.375"/>
+<text x="22.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">0</text>
+<text x="47.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">25</text>
+<text x="72.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">50</text>
+<text x="97.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">75</text>
+<text x="122.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">100</text>
+<text x="147.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">125</text>
+<text x="172.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">150</text>
+<text x="197.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">175</text>
+<text x="222.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">200</text>
+<text x="247.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">225</text>
+<text x="272.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">250</text>
+<text x="297.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">275</text>
+<text x="322.50" y="129.75" font-family="Arial, sans-serif" font-size="7.50" text-anchor="middle">300</text>
+<text x="172.50" y="143.50" font-family="Arial, sans-serif" font-size="7.00" text-anchor="middle" fill="#444">mm - nominal 300 mm, check with a steel ruler after printing</text>
+<rect x="342.50" y="88.50" width="50.00" height="50.00" fill="#000"/>
+<text x="367.50" y="148.50" font-family="Arial, sans-serif" font-size="6.50" text-anchor="middle">50 x 50 mm</text>
+<text x="22.50" y="168.50" font-family="Arial, sans-serif" font-size="7.50">Camera ID: ____________  Exp: ________  Measured length: ______ mm</text>
+<text x="22.50" y="188.50" font-family="Arial, sans-serif" font-size="7.50">Height of this marker above pot rim / bench: ______ mm</text>
+</svg>

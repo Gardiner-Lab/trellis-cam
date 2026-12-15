@@ -125,7 +125,7 @@ storage:
     prefer_new_larger: false  # true: switch to a newly plugged-in stick with more free space
 
 # --- Example: 3-week research run, full resolution + RAW on every photo, on a USB stick --------
-# 144 photos/day x (~24 MB DNG + ~3.5-7 MB JPEG) = ~4.5 GB/day, ~85-95 GB per 3 weeks:
+# 144 photos/day x (~24 MB DNG + ~3.5-7 MB JPEG) = ~4.5 GB/day, ~83-94 GB per 3 weeks:
 # use a 256 GB stick (128 GB is the bare minimum: ~70-75 % full after 3 weeks). Merge these keys
 # into the sections above (YAML allows each top-level key only once):
 #

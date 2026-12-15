@@ -1,0 +1,28 @@
+/* Trellis dashboard: side-view plant heights page (/heights/). */
+.hts { max-width: 1280px; margin: 0 auto; padding: 14px 18px 40px; }
+.hts h2 { font-size: 16px; margin: 6px 0 10px; }
+.hts .card { padding: 10px 14px; margin-bottom: 14px; }
+.hts .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+@media (max-width: 980px) { .hts .grid2 { grid-template-columns: 1fr; } }
+.hts .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.hts .photos figure { margin: 0; cursor: pointer; border: 2px solid transparent; border-radius: 8px; padding: 2px; }
+.hts .photos figure.sel { border-color: var(--accent); }
+.hts .photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; border-radius: 6px; background: var(--surface-2); }
+.hts .photos figcaption { font-size: 12px; color: var(--text-2); display: flex; justify-content: space-between; gap: 4px; }
+.hts .badge { display: inline-block; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 600; background: var(--surface-2); color: var(--text-2); }
+.hts .badge.ok { background: #2f6b45; color: #fff; }
+.hts .tool { position: relative; overflow: auto; max-height: 78vh; border-radius: 8px; background: #000; }
+.hts .tool .stage { position: relative; display: inline-block; vertical-align: top; }
+.hts .tool img { display: block; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+.hts .tool svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.hts .modes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.hts .modes button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.hts .side .field { margin-bottom: 8px; }
+.hts .side input[type=number] { width: 7rem; }
+.hts table.notes td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.hts .warnings { margin: 6px 0; padding: 6px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+.hts .warnings:empty { display: none; }
+.hts .warnings li { margin: 2px 0; }
+.hts .help { font-size: 13px; color: var(--text-2); margin: 4px 0 8px; }
+.hts textarea { width: 100%; min-height: 90px; font-family: var(--mono); font-size: 12px; }
+.hts .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 12px; }

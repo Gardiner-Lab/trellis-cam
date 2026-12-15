@@ -13,9 +13,12 @@
 //  z-fights); set body_stl = "" to use the live modules instead.
 //
 //  Variables (pass with -D):
-//    scene  1..18   storyboard scene        t  0..1  progress in the scene
-//    cam_variant="wide" cable="fold" cable_len=200 [style="bio"]   -> the case
-//    body_stl, lid_stl, inlay_stl   cached STL paths (relative to this file)
+//    scene  1..21   storyboard scene        t  0..1  progress in the scene
+//    cam_variant="wide" cable="fold" cable_len=200 usb_a_cutout=true
+//    branding_face="side" style="bio"                       -> the case
+//    body_stl, lid_stl, inlay_stl   STL paths (relative to this file or absolute)
+//    body_po, lid_po   true = that STL is a deliverable in PRINT orientation
+//                      (hardware/case/*.stl); it is turned back here
 //  In the OpenSCAD GUI: run make_video.py once (creates the cache), then
 //  View > Animate with scene set below; t follows $t.
 // =====================================================================
@@ -27,6 +30,8 @@ draft = false;
 body_stl = "";
 lid_stl = "";
 inlay_stl = "";
+body_po = false;
+lid_po = false;
 torque_note = "finger-tight";
 
 $fn = 36;    // (the case model sets $fn = 48; this later assignment wins)
@@ -67,11 +72,17 @@ module arrow(from, dir, len = 14, col = C_HI) {
 }
 
 // ---------------------------------------------------------------- case parts
+// inverse of the OUTPUT block's print orientation: body = translate([0,0,OL]) rotate([0,90,0]),
+// lid = translate([0,OW,H]) rotate([180,0,0])
 module body_part(a = 1) {
-    color(C_BODY, a) if (body_stl != "") import(body_stl, convexity = 6); else body();
+    color(C_BODY, a) if (body_stl == "") body();
+        else if (body_po) rotate([0, -90, 0]) translate([0, 0, -OL]) import(body_stl, convexity = 6);
+        else import(body_stl, convexity = 6);
 }
 module lid_part(a = 1) {
-    color(C_LID, a) if (lid_stl != "") import(lid_stl, convexity = 6); else lid();
+    color(C_LID, a) if (lid_stl == "") lid();
+        else if (lid_po) rotate([180, 0, 0]) translate([0, -OW, -H]) import(lid_stl, convexity = 6);
+        else import(lid_stl, convexity = 6);
     if (inlay_stl != "") color([0.18, 0.56, 0.27], max(a, 0.6)) import(inlay_stl, convexity = 4);
 }
 
@@ -219,7 +230,9 @@ module ribbon_pts(p, th = 0.9, w = fpc_w) {   // drawn 0.9 thick (real ~0.3) so 
 // short loose tail out of the Pi (before the camera is connected)
 module ribbon_tail(E = 0, len_ = 45) ribbon_pts([[mipi_top - 3, z_conn + E], [mipi_top + len_, z_conn + E]]);
 
-// ---------------------------------------------------------------- GoPro mount + M5 thumb screw (bolt axis along Y)
+// ---------------------------------------------------------------- GoPro buckle + M5 thumb screw (bolt axis along Y)
+// Back mount: the case's 2 fingers stick out of the lid's back face (-X); the 3-prong
+// buckle comes in from behind, its base further out on -X.
 module gopro_mount() {
     p = mount_p;
     gap = prong_gap;  tt = prong_t;
@@ -227,10 +240,10 @@ module gopro_mount() {
     color(C_MOUNT) {
         for (y0 = ys) translate([p[0], p[1] + y0 + tt, p[2]]) rotate([90, 0, 0]) linear_extrude(tt)
             difference() {
-                hull() { circle(r = prong_r); translate([-prong_r, -20]) square([2 * prong_r, 1]); }
+                hull() { circle(r = prong_r); translate([-20, -prong_r]) square([1, 2 * prong_r]); }
                 circle(d = mount_hole_d);
             }
-        translate([p[0] - 11, p[1] - 15, p[2] - 26]) cube([22, 30, 6]);         // base (to the clamp / arm)
+        translate([p[0] - 26, p[1] - 15, p[2] - 11]) cube([6, 30, 22]);         // base (to the clamp / arm)
     }
 }
 module thumb_screw(spin = 0) {      // head on the +Y side
@@ -243,6 +256,36 @@ module thumb_screw(spin = 0) {      // head on the +Y side
 module m5_nut() {
     p = mount_p;
     color(C_STEEL) translate([p[0], p[1] - (prong_tot / 2 + 0.1 + prong_t), p[2]]) rotate([90, 0, 0]) cylinder(d = 9.2, h = 4, $fn = 6);
+}
+
+// ---------------------------------------------------------------- USB stick, strip label, hang tag (stand-ins)
+// outer USB 3.0 port mouth (upper port of the blue stack), as bio_usba_2d() centres the lid opening
+usb_m = [pcb_front + usb_up_cz, pmap(stack_bx[1], usb3_by)[0], pmap(stack_bx[1], usb3_by)[1]];
+module usb_stick(lift = 0) translate(usb_m + [0, 0, lift]) {   // SanDisk Ultra Fit-size nub, 14.3 x 4.9 x 15.9 out of the port
+    color(C_STEEL) translate([-2.25, -6, -11.5]) cube([4.5, 12, 11.5]);               // USB-A plug, in the port
+    color([0.13, 0.13, 0.15]) translate([-2.45, -7.15, 0]) cube([4.9, 14.3, 15.9]);
+    color([0.85, 0.12, 0.12]) translate([-2.5, -5, 12]) cube([0.1, 10, 2.5]);        // red band = "it's the stick"
+}
+// 58 x 15 mm strip label on the lid top, centred across the width, between the USB-A opening
+// (incl. its flare) and the front (lens) edge; bottom edge toward the lens.  Blank stand-in:
+// grey bars for the text, a square for the QR.  Nothing secret is drawn.
+strip_x = (usb_m[0] + bio_usba[0] / 2 + bio_usba_f + OL - 1) / 2;
+module strip_label() translate([strip_x, OW / 2, H]) {
+    color("White") translate([-7.5, -29, 0]) cube([15, 58, 0.25]);
+    color([0.15, 0.15, 0.15]) translate([-6.5, 14, 0.2]) cube([13, 13, 0.1]);          // QR stand-in at the right end
+    color([0.35, 0.35, 0.35]) for (i = [0 : 2]) translate([3.5 - i * 4.2, -26, 0.2]) cube([2.2, 34 - i * 8, 0.1]);
+    color(GREEN_T) translate([-7.5, -29, 0.2]) cube([15, 1.6, 0.1]);
+}
+GREEN_T = [0.18, 0.56, 0.27];
+// 50 x 85 mm hang tag in the X-Z plane, hole (d 5) at the top centre; origin = hole centre
+module hang_tag() {
+    color("White") difference() {
+        translate([-25, 0, -80]) cube([50, 0.5, 85]);
+        translate([0, -1, 0]) rotate([-90, 0, 0]) cylinder(d = 5, h = 3);
+    }
+    color(GREEN_T) translate([-25, -0.1, -18]) cube([50, 0.1, 9]);                     // header band
+    color([0.15, 0.15, 0.15]) translate([-12, -0.1, -48]) cube([24, 0.1, 24]);          // QR stand-in
+    color([0.4, 0.4, 0.4]) for (i = [0 : 4]) translate([-20, -0.1, -56 - i * 5.5]) cube([40 - (i % 2) * 12, 0.1, 1.6]);
 }
 
 // ---------------------------------------------------------------- composite states
@@ -281,8 +324,12 @@ if (scene == 1) {                      // parts overview: everything flies in al
     translate([-52, 0, 0] * k(4)) cam_placeholder();
     translate([0, 0, -30] * k(5)) sd_card();
     translate(LZ * k(1) + [0, -28, 0] * k(6)) rtc_cell();
-    translate([0, 0, -34] * k(7)) { gopro_mount(); m5_nut(); }
-    translate([0, 40, 0] * k(8) + [0, 0, -34]) thumb_screw();
+    translate([-34, 0, 0] * k(7)) { gopro_mount(); m5_nut(); }
+    translate([0, 40, 0] * k(8) + [-34, 0, 0]) thumb_screw();
+    // USB stick over its lid-top opening, strip label and hang tag beside the case
+    translate(LZ * k(1) + [0, 0, 30] * k(12)) usb_stick();
+    translate([46, 0, -H + 6] + [30, 0, 0] * k(12)) strip_label();
+    translate([OL + 70, OW + 30, 90] + [0, 40, 0] * k(12)) hang_tag();
     // inserts next to their holes
     for (m = cam_mouths) translate(m - [14, 0, 0] * k(9)) rotate(rz2([1, 0, 0])) insert_part(3.6, 4);
     for (m = pi_mouths) translate(m + LZ * k(1) + [14, 0, 0] * k(9)) rotate(rz2([-1, 0, 0])) insert_part(4.6, 5.7);
@@ -431,30 +478,55 @@ if (scene == 16) {                     // microSD through the floor slot
     if (t < 0.8) arrow([sd_xy[0], sd_xy[1], -48], [0, 0, 1], 14);
 }
 
-if (scene == 17) {                     // GoPro mount + M5 thumb screw
+if (scene == 17) {                     // USB stick through the lid-top opening into the outer USB 3.0 port
+    body_part();
+    lid_part(1);
+    screws_lid(1);
+    usb_stick((1 - es(t, 0.05, 0.75)) * 45);
+    if (t < 0.75) arrow([usb_m[0], usb_m[1] - 16, H + 34], [0, 0, -1], 14);
+}
+
+if (scene == 18) {                     // strip label on the lid top; logo on the GPIO-side wall
+    body_part();
+    lid_part(1);
+    screws_lid(1);
+    usb_stick();
+    translate([0, 0, (1 - es(t, 0.05, 0.6)) * 30]) strip_label();
+    if (t < 0.6) arrow([strip_x, OW / 2 - 40, H + 26], [0, 0, -1], 14);
+    // point at the side badge (GPIO wall, y < 0) late in the scene
+    if (t > 0.65) arrow([OL / 2, -34, (brand_side_z[0] + brand_side_z[1]) / 2], [0, 1, 0], 18, GREEN_T);
+}
+
+if (scene == 19) {                     // GoPro buckle onto the back fingers + M5 thumb screw
     m = es(t, 0.0, 0.4);
     s = es(t, 0.45, 0.95);
     body_part();
     lid_part(1);
     screws_lid(1);
-    translate([0, 0, -(1 - m) * 40]) { gopro_mount(); m5_nut(); }
+    usb_stick();
+    strip_label();
+    translate([-(1 - m) * 45, 0, 0]) { gopro_mount(); m5_nut(); }
     if (t > 0.42) translate([0, (1 - s) * 40, 0]) thumb_screw(spin = -s * 720);
 }
 
-if (scene == 18) {                     // swing lens-down, then pull back to the tray
-    r = 90 * es(t, 0.02, 0.45);
+// arm (post up from the buckle base to a shelf bar), in the hanging pose
+module arm_post() {
     p = mount_p;
-    about(p, [0, r, 0]) {
-        body_part(); lid_part(1); screws_lid(1);
-        translate([0, 0, 0]) { gopro_mount(); m5_nut(); thumb_screw(); }
+    color([0.55, 0.57, 0.6]) {
+        translate([p[0] - 6, p[1] - 6, p[2] + 26]) cube([12, 12, 130]);
+        translate([p[0] - 20, p[1] - 260, p[2] + 156]) cube([40, 520, 20]);
     }
-    // arm + post + shelf bar, attached to the mount base (base ends up on the -X side)
+}
+module hanging(r = 90) about(mount_p, [0, r, 0]) {
+    body_part(); lid_part(1); screws_lid(1); usb_stick(); strip_label();
+    gopro_mount(); m5_nut(); thumb_screw();
+}
+
+if (scene == 20) {                     // swing lens-down (case hangs plumb under the bolt), pull back to the tray
+    hanging(90 * es(t, 0.02, 0.45));
+    p = mount_p;
     a = es(t, 0.4, 0.6);
-    if (a > 0) color([0.55, 0.57, 0.6]) {
-        translate([p[0] - 26 - 60, p[1] - 6, p[2] - 6]) cube([60, 12, 12]);
-        translate([p[0] - 26 - 60, p[1] - 6, p[2] - 6]) cube([12, 12, 150]);
-        translate([p[0] - 26 - 60 - 20, p[1] - 260, p[2] + 144]) cube([40, 520, 20]);
-    }
+    if (a > 0) arm_post();
     // tray ~35 cm below the lens with seedlings
     tz = -(OL - p[0]) + p[2] - 350;
     f = es(t, 0.5, 0.8);
@@ -468,4 +540,17 @@ if (scene == 18) {                     // swing lens-down, then pull back to the
             }
         }
     }
+}
+
+if (scene == 21) {                     // hang tag on the arm (cable tie through its d 5 hole)
+    p = mount_p;
+    hanging(90);
+    arm_post();
+    u = es(t, 0.05, 0.6);
+    hz = p[2] + 105;                   // tie height on the post
+    translate([0, -(1 - u) * 60, 0]) translate([p[0], p[1] - 8.5, hz]) hang_tag();
+    // cable tie: a thin loop round the post, through the hole
+    if (t > 0.6) color([0.1, 0.1, 0.1]) translate([p[0], p[1], hz])
+        difference() { cube([15, 18, 1.6], center = true); cube([13, 13, 3], center = true); }
+    if (t < 0.6) arrow([p[0] + 40, p[1] - 70, hz - 40], [0, 1, 0], 16);
 }

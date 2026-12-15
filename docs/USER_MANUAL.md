@@ -274,8 +274,11 @@ The camera looks straight down at the tray. The right height depends on the came
 | Camera Module 3 **Wide** (prototype) | **30–40 cm** | ~74 × 40 cm at 30 cm; ~99 × 53 cm at 40 cm | ~6.2 / ~4.7 |
 | Camera Module 3 (standard) | **55–60 cm** | ~71–78 × 41–45 cm | ~6 |
 | HQ Camera + 8 mm lens | **about 1 m** (0.9–1.0 m) | ~70–79 × 52–59 cm | ~5.2–5.8 |
+| HQ Camera + 12 mm / 16 mm lens | about 1.5 m / 2 m | ~79 × 59 cm | ~5.2 |
 
-The setup wizard's framing step shows the suggested height for the camera it detects. Mounting details (spirit level, tether, glare, keeping drips off) are in [BUILD.md, "Mounting above a seedling tray"](BUILD.md#11-mounting-above-a-seedling-tray-all-cameras).
+These are **typical** heights. Any height from **0.35 to 2 m** works with the CM3 Wide (prototype) or the HQ (production). Higher up, seedlings get fewer pixels (CM3 Wide: a 1 cm seedling is ~19 px across at 1 m, ~9 px at 2 m), and bigger calibration targets are needed. [MOUNTING_DISTANCE.md](research/MOUNTING_DISTANCE.md) has the tables and the lens for each height.
+
+The setup wizard's framing step shows the suggested height for the camera it detects. Enter the measured camera height there (optional): it is saved as `experiment.camera_height_mm` for the desktop analysis, and the calibration wizard uses it to suggest target sizes. Mounting details (spirit level, tether, glare, keeping drips off) are in [BUILD.md, "Mounting above a seedling tray"](BUILD.md#11-mounting-above-a-seedling-tray-all-cameras).
 
 - **Measure and record** the height from the front of the lens to the soil surface.
 - **Mark the tray corners** on the bench with tape, so the tray goes back in the same place after watering.
@@ -316,15 +319,15 @@ Approximate sizes: **JPEG ≈ 3.5–7 MB** (say 4.5 MB), **RAW (DNG) ≈ 24 MB**
 |---|---|---|---|---|---|---|
 | JPEG only | ~0.65 GB | ~14 GB | ~85 days | ~94 days | ~190 days | ~370 days |
 | JPEG + RAW every 6th photo | ~1.2 GB | ~26 GB | ~45 days | ~50 days | ~100 days | ~200 days |
-| JPEG + RAW every photo | ~4.1 GB | **~85–95 GB** | ~13 days | ~15 days | ~30 days | **~59 days** |
+| JPEG + RAW every photo | ~4.1 GB | **~83–94 GB** (3,024 photos) | ~13 days | ~15 days | ~30 days | **~59 days** |
 
 - **The 3-week run with RAW on every photo needs a 256 GB stick.** A 128 GB stick is the bare minimum (about 70–75 % full after 3 weeks, no margin for a longer run).
 - **Fewer photos, less space.** With active hours or dark-skip, multiply by the fraction of the day that is photographed (16 h of light ≈ ⅔ of the figures above). A 5-minute interval doubles them.
 - **The camera shows its own estimate:** the wizard's storage step, **Status → Disk use (estimate)** ("… /day · about N days left"; under 2 days it counts in hours, "about N h", and below 1 h "less than 1 h"), and the **USB stick** card on the Status tab. After the first day, compare with reality.
 - **When space runs low**, RAW stops first (the JPEGs continue), then photos stop entirely when the reserve is reached (500 MB by default). The camera never deletes photos to make room.
-- **Recommended stick:** a **low-profile** USB 3 stick of **256 GB** (it plugs into the Pi inside a case with a USB opening, so it must be short), ideally **exFAT** (FAT32, NTFS and ext4 work too; no label or formatting needed, [7.5](#75-swapping-the-usb-stick-safely)).
+- **Recommended stick:** the **SanDisk Ultra Fit 256 GB** ([BOM §1c](../hardware/BOM.md)), or another **low-profile** USB 3 stick of **256 GB** (it plugs into the Pi inside a case with a USB opening, so it must be short), ideally **exFAT** (FAT32, NTFS and ext4 work too; no label or formatting needed, [7.5](#75-swapping-the-usb-stick-safely)).
 
-> **USB stick storage is plug-and-play.** `install.sh` sets it up by default (`--no-usb-storage` opts out); print the case with the `usb_a_cutout` option (the logo then moves to the side wall). Plug in any stick and photos go to it from the next shot. If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md).
+> **USB stick storage is plug-and-play.** `install.sh` sets it up by default (`--no-usb-storage` opts out); the bio case `body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl` has the USB-A opening in the lid top (and the logo on the side wall). Plug in any stick and photos go to it from the next shot. If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md).
 
 ### 6.5 Image quality: averaging and RAW
 
@@ -870,6 +873,8 @@ Notes:
 - `--interpolate N` invents in-between frames for smooth slow motion. **Not for measurements.**
 - Video length = frames ÷ fps. 30 days at 10 min = 4320 frames = 144 s at 30 fps. `--dry-run` prints the frame count and length.
 - `& $py -m trellis_render --help` lists every option (also `--min-brightness`, `--deflicker-window`, `--no-stabilize`, `--crf`, `--save-frames`, `--workers`).
+- The renderer skips the `_analysis/` (plant-analysis masks and overlays) and `_calibration/` (calibration-wizard shots) folders, hidden folders and `.dng` files, so they never end up in a timelapse.
+- **Calibration options:** `--calibration auto|PROFILE` (a `calibration_profile.json`, its session folder, or `auto` = the newest profile in `<dataset>\_calibration\`), `--undistort`, `--colour-correct` (alias `--color-correct`) and `--flat-field`; the last three need `--calibration`. There is no `--wb-from-sidecar` option (not implemented); to re-balance RAW files, use a RAW processor with the DNG's `AsShotNeutral` ([CALIBRATION.md §4.6](CALIBRATION.md#46-automatic-adjustment-modes)).
 
 **Measure from the original photos, never from the video:** the video is rescaled, colour-adjusted and compressed. Use `--report` to document the processing for your methods section.
 
@@ -895,6 +900,10 @@ A folder counts as a dataset if it has `captures.csv` or day folders with photos
 | **Render** | A form for the `trellis_render` options; output goes to `renders\<name>.mp4` with a report CSV |
 | **Notes** | Notes and tags on frames, saved in `annotations.json`; **Export CSV** |
 | **Plants** | Results of the plant analysis (11.4): plants per tray cell, area over time, masks over the photos |
+
+**Calibration page:** `http://127.0.0.1:8090/calib/` lists every dataset's calibration sessions with their validity, shots, report and profile, and lets you click scale points or chart corners, exclude shots and recompute ([10.2](#102-computing-the-profile-on-the-desktop)). The **Render** tab does not offer the calibration options yet; run `trellis_render` from the command line for `--undistort`, `--colour-correct` or `--flat-field`.
+
+**Routes** (for scripts; all local): pages `/` and `/calib/`; library and frames `/api/library`, `/api/ds/<id>`, `/api/ds/<id>/frames`, `.../frame/<i>`, `.../thumb/<i>`, `.../image/<i>`, `.../file`; `.../videos`, `.../video/<name>`, `.../events`; `.../scale` (GET/PUT/DELETE); `.../annotations` (+ `.../annotations.csv`); plants `.../plants`, `.../plants/mask/<i>`, POST `.../segment`; jobs POST `.../render`, `/api/job`, POST `/api/job/cancel`; calibration `/api/calib/library`, `.../calibration[/<sid>[/shot/<name>|/report|/profile|/manual|/compute]]`.
 
 The dashboard adds a `.dashboard_cache\` folder (thumbnails) to each dataset; you can delete it at any time. It never changes your photos.
 
@@ -937,16 +946,35 @@ $sam = "..\.venv-sam\Scripts\python.exe"
 
 | Output | What |
 |---|---|
-| `plants.csv` | One row per plant per frame: cell, plant ID, genotype, treatment, area (px and mm²), colour, shape, flags |
+| `plants.csv` | One row per plant per frame: cell, plant ID, genotype, treatment, area (px and mm²), colour, shape, flags, and `resolution_flag` (ok / blocky / count_only / too_small: is the plant big enough in pixels to measure?) |
 | `summary.csv` | One row per plant per day: median area, maximum, relative growth rate, emergence time |
 | `tracks.json`, `masks\`, `frames\` | Plant registry, per-frame masks and results |
 | `overlays\`, `overlays.mp4` | QC images every N frames (`--overlays N`, `--video`) |
 
-Useful options: `--dry-run`, `--limit N` (process N frames now, the rest later), `--start`/`--end`/`--hours`/`--every`, `--layout FILE`, `--tile auto` (small seedlings), `--force` (start over), `--prompts "seedling,plant"`. **Areas are in mm²** only if a scale is known (a calibration profile, or `scale.json` from the dashboard); otherwise they're in pixels. Check the overlays before you trust the numbers. Open the **Plants** tab in the dashboard to browse the results.
+Useful options: `--dry-run`, `--limit N` (process N frames now, the rest later), `--start`/`--end`/`--hours`/`--every`, `--layout FILE`, `--force` (start over), `--prompts "seedling,plant"`. **Areas are in mm²** only if a scale is known (a calibration profile, or `scale.json` from the dashboard); otherwise they're in pixels. If neither exists but you entered the camera height in the setup wizard (and the lens for the HQ), the scale is worked out from that. Check the overlays before you trust the numbers. Open the **Plants** tab in the dashboard to browse the results.
+
+**Camera height and small seedlings.** The tool adapts to how high the camera hangs (0.35–2 m), using the scale:
+
+- It analyses only the tray (the outline you drew in the setup wizard, or the corners in `tray.yaml`, or the tray it finds), not the whole room. `--crop off` turns this off.
+- With SAM, it splits the tray into tiles when a 1 cm seedling would otherwise be too small for the model (`--tile auto`, now the default; `--tile off` for one pass).
+- Specks smaller than `--min-area-mm2` (default 2.5 mm² for the colour backend, 2 mm² for SAM) are ignored. `--gate-mm` sets how far a plant may move between photos and keep its ID (default 40 % of a cell, or 11 mm). `--min-area PX` and `--gate PX` still work in pixels.
+- With a valid calibration profile, the lens distortion is removed first (`--undistort auto`, the default; `on` / `off`).
+- If a 1 cm seedling has fewer than ~20 px, the run, the log and the **Plants** tab warn that seedlings below a certain size can't be measured reliably at this height, and suggest an HQ lens or a lower mount. See [MOUNTING_DISTANCE.md](research/MOUNTING_DISTANCE.md) for what each camera and lens gives at each height.
 
 ### 11.5 The calibration profile on the desktop
 
 See [10.2](#102-computing-the-profile-on-the-desktop) and [10.3](#103-using-the-profile). `& $py -m trellis_calib D:\plantcam\exp-07_trellis-01 --status` shows which profile belongs to the dataset and whether it is still valid for the whole run.
+
+### 11.6 Measuring plant height
+
+Seen from above, a taller plant is closer to the lens and looks bigger. A 5 cm plant reads about **+36 % too large in area at 35 cm** (Camera Module 3 Wide), **+10.8 % at 1 m** and **+5.1 % at 2 m** (HQ camera). Plant height is also worth recording for its own sake. It costs nothing to measure:
+
+1. **Twice a week**, stand a ruler upright at the soil line beside the plants (in the same row). Hold your phone level at mid-plant height, square to the row, and take a photo. Do one photo per row.
+2. Copy the photos into `<dataset>\_sideview\<YYYY-MM-DD>\`. The photos are never changed.
+3. In the dashboard, click **Heights** (top bar). Choose the dataset and a photo, then click two ruler marks a known distance apart, the soil at the ruler, and the top of each plant, choosing each plant's ID or tray cell. Click **Save heights**. If you measured by hand, type the values in, or import a CSV with the columns `date, plant_id (or cell), height_mm[, note]`.
+4. Set **Lens to soil D (mm)** under *Correction settings*, for example 350, 1000 or 2000. You can skip this if your calibration profile was made with the scale bar at two heights ([10](#10-measurement-calibration)). Then click **Apply to plant areas**.
+
+`plants.csv` then gains `height_mm`, `height_source` (measured / interpolated / extrapolated / group_median), `area_mm2_corrected` and `area_correction_factor`. `area_mm2` itself is kept unchanged. Between photos, heights are interpolated and never go down. Plants that were never measured get the median of their cell, then their genotype, then the tray. The Plants tab has a **height-corrected area** switch and a **height** view. Expect about ±2–5 mm of height error with the ruler beside the plants. That is about ±3 % in area at 35 cm and ±1 % at 1 m. Details, command-line use (`python -m trellis_segment heights ...`) and the full error budget are in [desktop/trellis_segment/README.md](../desktop/trellis_segment/README.md#height-correction-side-view-photos).
 
 ---
 
@@ -1041,10 +1069,10 @@ Or **Settings → Export settings**. To restore over SSH: copy the file back to 
 
 ### 13.5 Labels
 
-`hardware/label/make_labels.py` prints a label per camera with the camera ID, the Wi-Fi name, a QR code to `http://10.42.0.1/`, the power rating and the shutdown hint. It **never** prints the password or PIN (it refuses secret-looking columns). From the project folder on the PC:
+`hardware/label/make_labels.py` prints the labels for each camera. For the bio case that is two pieces: a **58 × 15 mm strip** for the lid top (camera ID, Wi-Fi name, "Password: see lab password store" and a QR code to `http://10.42.0.1/`), stuck between the USB-A opening and the lens edge, and a **50 × 85 mm hang tag** (QR code, setup-wizard hint, Bluetooth name, power, safe shutdown, write-in lines). It **never** prints the password or PIN (it refuses secret-looking columns). From the project folder on the PC:
 
 ```powershell
-.venv\Scripts\python hardware\label\make_labels.py my_cams.csv -o labels_out --sizes case
+.venv\Scripts\python hardware\label\make_labels.py my_cams.csv -o labels_out --layout bio
 ```
 
 `my_cams.csv` needs at least a `camera_id` column; see [hardware/label/README.md](../hardware/label/README.md) for the other columns, label sizes, materials for humid rooms and where to stick it.

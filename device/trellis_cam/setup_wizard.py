@@ -61,12 +61,179 @@ SECRET_KEY_RE = re.compile(r"(pass(word|phrase)?|psk|(^|_)pin($|_)|secret|token|
 # One-tap "Set colour & lock" of the auto-adjust feature, if this build has it (first match wins).
 ONE_TAP_METHODS = ("set_colour_and_lock", "set_colour_lock", "one_tap_lock", "one_tap_colour", "colour_lock")
 
-# Camera height above the tray, by sensor (lens front to tray surface).
+# Camera height above the tray, by sensor (lens front to tray surface). range_cm is the *typical*
+# height where a ~53 x 27 cm tray fills the frame; any height of 0.2-3 m is accepted (see
+# docs/research/MOUNTING_DISTANCE.md for pixels per seedling at each height).
 HEIGHTS = {
-    "wide": {"label": "Camera Module 3 Wide", "range_cm": [30, 40], "text": "30-40 cm"},
-    "standard": {"label": "Camera Module 3", "range_cm": [55, 60], "text": "55-60 cm"},
-    "hq": {"label": "HQ Camera", "range_cm": [90, 110], "text": "about 1 m (depends on the lens)"},
+    "wide": {"label": "Camera Module 3 Wide", "range_cm": [30, 40],
+             "text": "30-40 cm typical (works from 0.35 to 2 m; seedlings get fewer pixels above ~50 cm)"},
+    "standard": {"label": "Camera Module 3", "range_cm": [55, 60], "text": "55-60 cm typical"},
+    "hq": {"label": "HQ Camera", "range_cm": [90, 200],
+           "text": "1-2 m, depends on the lens: 8 mm at ~1 m (0.75-1.15), 12 mm at ~1.5 m (1.1-1.7), 16 mm at ~2 m (1.45-2)"},
 }
+
+# --------------------------------------------------------------------------- mounting distance optics
+# Pinhole estimates for the camera-height field of the framing step and for picking calibration
+# target sizes. CM3: the official field of view (includes the Wide's barrel distortion); HQ: the
+# sensor size and the lens focal length. Numbers are for the full-resolution photo.
+CAMERA_HEIGHT_MM = (200, 3000)  # accepted camera-to-soil distance
+LENS_MM = (2.0, 75.0)  # accepted HQ lens focal length
+SENSOR_PX = {"wide": (4608, 2592), "standard": (4608, 2592), "hq": (4056, 3040)}
+CM3_FOV_DEG = {"wide": (102.0, 67.0), "standard": (66.0, 41.0)}
+HQ_SENSOR_MM = (6.287, 4.712)
+# (up to this height mm, suggested HQ lens mm): the shortest lens that keeps a 1 cm seedling at
+# >= 40 px (10 MP lens) while the tray (with a margin) still fits. Below ~0.7 m use the CM3.
+HQ_LENS_BANDS = ((700, 6), (1150, 8), (1700, 12), (3000, 16))
+TRAY_MM = (530, 270)  # a standard seedling tray
+SEEDLING_PX_GOAL = 40  # pixels across a 1 cm seedling for a reliable SAM outline
+MIN_TRAY_AREA = 0.005  # smallest tray outline accepted (fraction of the frame; 2 m Wide = 1.1 %)
+SMALL_TRAY_AREA = 0.05  # below this the hand-placed outline is too small to judge the level
+# Printable calibration targets (docs/calibration/): name, size, print scale, key size in mm.
+CHECKERBOARDS = (("A4", "checkerboard_9x6_25mm_A4.svg", 25.0), ("A3", "checkerboard_9x6_35mm_A3.svg", 35.0),
+                 ("A2", "checkerboard_9x6_50mm_A2.svg", 50.0))
+SCALE_BARS = (("A4", "scale_bars_120mm_A4.svg", 120.0), ("A3", "scale_bar_300mm_A3.svg", 300.0),
+              ("A2", "scale_bar_420mm_A2.svg", 420.0))
+MIN_SQUARE_PX = 30  # checkerboard square in the full-resolution photo
+MIN_BOARD_FRAC = 0.12  # board width as a fraction of the frame width (lens calibration coverage)
+MIN_BAR_BLOCK_PX = 10  # a 10 mm bar block (scaled with the print) in the full-resolution photo
+GREY_INNER_PX = 25  # grey card inner region (window inset 12 %), short side, px in the half-size frame
+#                    refpatch measures (25 x 25 px = 625 px, above refpatch.SMALL_PIXELS)
+MARKER_PX_PER_MODULE = 4.0  # ArUco module size needed in the half-size frame (found down to ~3.5)
+
+
+def suggest_hq_lens(height_mm) -> int:
+    """Focal length (mm) of the HQ lens that makes a ~53 x 27 cm tray fill the frame at this height."""
+    h = float(height_mm)
+    for up_to, lens in HQ_LENS_BANDS:
+        if h <= up_to:
+            return lens
+    return HQ_LENS_BANDS[-1][1]
+
+
+def optics(variant, height_mm, lens_mm=None) -> dict | None:
+    """What the camera sees at ``height_mm`` (lens to soil): frame size on the tray, mm per pixel,
+    pixels across a 1 cm seedling, how much of the frame the tray fills, and which calibration
+    targets / grey card are big enough. None for an unknown sensor or a bad height."""
+    try:
+        h = float(height_mm)
+    except (TypeError, ValueError):
+        return None
+    if variant not in SENSOR_PX or not math.isfinite(h) or h <= 0:
+        return None
+    W, H = SENSOR_PX[variant]
+    lens = None
+    if variant == "hq":
+        try:
+            lens = float(lens_mm) if lens_mm not in (None, "") else float(suggest_hq_lens(h))
+        except (TypeError, ValueError):
+            lens = float(suggest_hq_lens(h))
+        if not math.isfinite(lens) or lens <= 0:
+            lens = float(suggest_hq_lens(h))
+        fw, fh = HQ_SENSOR_MM[0] / lens * h, HQ_SENSOR_MM[1] / lens * h
+    else:
+        ah, av = CM3_FOV_DEG[variant]
+        fw, fh = 2 * h * math.tan(math.radians(ah / 2)), 2 * h * math.tan(math.radians(av / 2))
+    mmpx = fw / W
+    tray_area = TRAY_MM[0] * TRAY_MM[1] / (fw * fh)
+    fits = fw >= TRAY_MM[0] and fh >= TRAY_MM[1]
+    px_1cm = 10.0 / mmpx
+
+    def pick(presets, ok):
+        for p in presets:
+            if ok(p[2]):
+                return p
+        return presets[-1]
+
+    board = pick(CHECKERBOARDS, lambda sq: sq / mmpx >= MIN_SQUARE_PX and 10 * sq >= MIN_BOARD_FRAC * fw)
+    bar = pick(SCALE_BARS, lambda L: (L / 12.0) / mmpx >= MIN_BAR_BLOCK_PX)
+    half = 2 * mmpx  # refpatch measures the half-size frame of each photo
+    cards = (("card85", 53.0), ("mini109", 61.5), ("card4x6", 98.0))
+    card = next((c for c, short in cards if 0.76 * short / half >= GREY_INNER_PX), None)
+    markers_ok = (refpatch_marker_mm() / 6.0) / half >= MARKER_PX_PER_MODULE
+    hints = []
+    if not fits:
+        hints.append("The tray does not fit in the picture at this height: raise the camera"
+                     + (" or use a shorter lens." if variant == "hq" else "."))
+    if px_1cm < SEEDLING_PX_GOAL:
+        hints.append(f"A 1 cm seedling is only ~{px_1cm:.0f} px across (goal {SEEDLING_PX_GOAL} px for SAM): "
+                     f"plants become reliable from ~{SEEDLING_PX_GOAL * mmpx / 10:.1f} cm. "
+                     + ("Lower the camera, or use a longer lens." if variant == "hq" else
+                        "Lower the camera, or use the HQ Camera with a longer lens."))
+    if not markers_ok:
+        hints.append("The 30 mm grey-card holder markers are too small at this height: draw the "
+                     "reference area by hand (Expert mode) instead of relying on the markers.")
+    out = {
+        "variant": variant, "height_mm": round(h), "lens_mm": lens,
+        "frame_mm": [round(fw), round(fh)], "mm_per_px": round(mmpx, 4), "px_per_mm": round(1 / mmpx, 3),
+        "px_1cm": round(px_1cm, 1), "px_2cm": round(2 * px_1cm, 1),
+        "min_plant_mm_for_goal": round(SEEDLING_PX_GOAL * mmpx, 1),
+        "tray_fits": fits, "tray_area_pct": round(100 * tray_area, 1),
+        "tray_width_pct": round(100 * min(1.0, TRAY_MM[0] / fw), 1),
+        "checkerboard": {"paper": board[0], "file": board[1], "square_mm": board[2],
+                         "square_px": round(board[2] / mmpx, 1)},
+        "scale_bar": {"paper": bar[0], "file": bar[1], "bar_mm": bar[2],
+                      "block_px": round(bar[2] / 12.0 / mmpx, 1)},
+        "grey_card": card, "markers_ok": markers_ok,
+        "hints": hints,
+    }
+    if variant == "hq":
+        out["suggested_lens_mm"] = suggest_hq_lens(h)
+    return out
+
+
+def refpatch_marker_mm() -> float:
+    try:
+        from . import refpatch
+        return float(refpatch.MARKER_MM)
+    except Exception:  # pragma: no cover - numpy missing
+        return 30.0
+
+
+def default_height_mm(variant) -> int:
+    """Middle of the typical height range of this sensor (mm)."""
+    r = (HEIGHTS.get(variant) or HEIGHTS["wide"])["range_cm"]
+    return int(round(5 * (r[0] + r[1]))) if variant != "hq" else 1000
+
+
+def _frame_aspect(cfg) -> float:
+    try:
+        w, h = (cfg.get("camera") or {}).get("resolution") or (16, 9)
+        return float(w) / float(h) if w and h else 16 / 9
+    except (TypeError, ValueError):
+        return 16 / 9
+
+
+def validate_camera_height(doc) -> dict:
+    """{"camera_height_mm": int, "lens_focal_mm": float|None} from the framing step. Raises ValueError."""
+    if not isinstance(doc, dict):
+        raise ValueError("camera height must be an object")
+    out = {}
+    v = doc.get("camera_height_mm")
+    if v in (None, ""):
+        out["camera_height_mm"] = None
+    else:
+        if isinstance(v, bool):
+            raise ValueError("Camera height: a number of mm is required")
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise ValueError("Camera height: a number of mm is required") from None
+        lo, hi = CAMERA_HEIGHT_MM
+        if not math.isfinite(v) or not lo <= v <= hi:
+            raise ValueError(f"Camera height must be {lo / 10:.0f}-{hi / 10:.0f} cm (lens to soil)")
+        out["camera_height_mm"] = int(round(v))
+    f = doc.get("lens_focal_mm")
+    if f in (None, ""):
+        out["lens_focal_mm"] = None
+    else:
+        try:
+            f = float(f)
+        except (TypeError, ValueError):
+            raise ValueError("Lens focal length: a number of mm is required") from None
+        if isinstance(doc.get("lens_focal_mm"), bool) or not math.isfinite(f) or not LENS_MM[0] <= f <= LENS_MM[1]:
+            raise ValueError(f"Lens focal length must be {LENS_MM[0]:g}-{LENS_MM[1]:g} mm")
+        out["lens_focal_mm"] = round(f, 1)
+    return out
 
 # JPEG size (bytes per pixel) at a given quality, for a plant scene at 12 MP (rough; the
 # real size of the last photo is used when there is one).
@@ -286,8 +453,8 @@ def validate_tray_roi(roi):
     if not all(s > 0 for s in signs):
         raise ValueError("tray_roi: the corners must form a convex outline in the order top-left, top-right, "
                          "bottom-right, bottom-left")
-    if _area(pts) < 0.02:
-        raise ValueError("tray_roi: the outline is too small (less than 2% of the frame)")
+    if _area(pts) < MIN_TRAY_AREA:
+        raise ValueError(f"tray_roi: the outline is too small (less than {MIN_TRAY_AREA * 100:g}% of the frame)")
     return pts
 
 
@@ -313,20 +480,32 @@ def tray_geometry(pts, aspect: float = 16 / 9) -> dict:
     k_tb = top / bottom if bottom else 1.0
     k_lr = left / right if right else 1.0
     rot = math.degrees(math.atan2(tr[1] - tl[1], (tr[0] - tl[0]) * aspect))
+    area = _area(pts)
     hints = []
-    if k_tb > 1.08:
+    notes = []
+    # A small outline (camera high above the tray, or a wide lens) cannot show a tilt: one
+    # corner placed a few pixels off changes the edge ratio by more than the 8 % threshold.
+    small = area < SMALL_TRAY_AREA
+    if small:
+        notes.append(f"The tray fills only {area * 100:.1f}% of the picture: the outline is too small to judge "
+                     "the level, so check it with a spirit level on the camera. Seedlings get few pixels: see "
+                     "docs/research/MOUNTING_DISTANCE.md.")
+        k_tb_c, k_lr_c = 1.0, 1.0
+    else:
+        k_tb_c, k_lr_c = k_tb, k_lr
+    if k_tb_c > 1.08:
         hints.append("The top edge of the tray looks longer: the camera leans toward the top of the picture.")
-    elif k_tb < 1 / 1.08:
+    elif k_tb_c < 1 / 1.08:
         hints.append("The bottom edge of the tray looks longer: the camera leans toward the bottom of the picture.")
-    if k_lr > 1.08:
+    if k_lr_c > 1.08:
         hints.append("The left edge looks longer: the camera leans toward the left.")
-    elif k_lr < 1 / 1.08:
+    elif k_lr_c < 1 / 1.08:
         hints.append("The right edge looks longer: the camera leans toward the right.")
     if abs(rot) > 3:
         hints.append(f"The tray is rotated {rot:+.0f} degrees in the picture: turn the camera (or the tray).")
     return {"keystone_top_bottom": round(k_tb, 3), "keystone_left_right": round(k_lr, 3),
-            "rotation_deg": round(rot, 1), "area_pct": round(_area(pts) * 100, 1), "level_ok": not hints,
-            "hints": hints}
+            "rotation_deg": round(rot, 1), "area_pct": round(area * 100, 1), "level_ok": not hints,
+            "hints": hints, "small": small, "notes": notes}
 
 
 def rotate_roi_180(pts):
@@ -814,8 +993,8 @@ def make_blueprint(service) -> Blueprint:
             pts = validate_tray_roi(b.get("roi"))
         except ValueError as e:
             return err(e)
-        geo = tray_geometry(pts) if pts else None
         cfg = service.cfg
+        geo = tray_geometry(pts, _frame_aspect(cfg)) if pts else None
         stored = "report_only"
         if has_key(cfg, "tray_roi"):
             try:
@@ -826,6 +1005,50 @@ def make_blueprint(service) -> Blueprint:
         _log(service, {"step": "framing", "action": "tray_roi", "result": "ok" if (geo or {}).get("level_ok", True) else "warn",
                        "values": {"tray_roi": pts, "geometry": geo}})
         return ok({"tray_roi": pts, "geometry": geo, "stored": stored})
+
+    @bp.get("/api/setup/optics")
+    def optics_get():
+        """Frame size, mm/px, pixels per seedling and target sizes at a camera height
+        (?height_mm=&lens_mm=; defaults: the stored height, else the sensor's typical height)."""
+        cfg = service.cfg
+        exp = cfg.get("experiment") or {}
+        variant = features(cfg=cfg).get("variant")
+        if variant not in SENSOR_PX:
+            variant = "wide"  # unknown / mock sensor: the prototype camera
+        h = request.args.get("height_mm") or exp.get("camera_height_mm") or default_height_mm(variant)
+        lens = request.args.get("lens_mm") or exp.get("lens_focal_mm")
+        try:
+            v = validate_camera_height({"camera_height_mm": h, "lens_focal_mm": lens if variant == "hq" else None})
+        except ValueError as e:
+            return err(e)
+        return ok({"optics": optics(variant, v["camera_height_mm"], v["lens_focal_mm"]),
+                   "stored": {"camera_height_mm": exp.get("camera_height_mm"),
+                              "lens_focal_mm": exp.get("lens_focal_mm")}})
+
+    @bp.post("/api/setup/camera_height")
+    def camera_height():
+        """Store the camera-to-soil distance (and the HQ lens focal length) as
+        experiment.camera_height_mm / experiment.lens_focal_mm for the desktop analysis."""
+        try:
+            v = validate_camera_height(body())
+        except ValueError as e:
+            return err(e)
+        cfg = service.cfg
+        variant = features(cfg=cfg).get("variant")
+        if variant != "hq":
+            v["lens_focal_mm"] = None  # the Camera Module 3 lens is fixed
+        stored = "report_only"
+        if has_key(cfg, "experiment"):
+            try:
+                apply({"experiment": v})
+                stored = "config"
+            except ValueError as e:
+                return err(e)
+        opt = optics(variant if variant in SENSOR_PX else "wide", v["camera_height_mm"], v["lens_focal_mm"]) \
+            if v["camera_height_mm"] else None
+        _log(service, {"step": "framing", "action": "camera_height", "result": "ok",
+                       "values": dict(v, mm_per_px=(opt or {}).get("mm_per_px"))})
+        return ok(dict(v, optics=opt, stored=stored))
 
     @bp.post("/api/setup/orientation")
     def orientation():

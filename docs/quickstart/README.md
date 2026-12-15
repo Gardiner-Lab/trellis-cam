@@ -1,6 +1,6 @@
 # Trellis Cam quick start card
 
-A double-sided A5 card to keep with each camera (laminated, or stuck to the bench or growth chamber). It's enough to set up, check and rescue a camera with just a phone, without the full manual.
+A double-sided A5 card to keep with each camera (laminated, or stuck to the bench or growth chamber). It's enough to set up a camera with the **setup wizard**, swap its USB stick, check it and rescue it with just a phone, without the full manual.
 
 | File | What it is |
 |---|---|
@@ -46,7 +46,7 @@ Many office printers can't duplex A5. If yours can't, print page 1, put the shee
 - **Camera ID**: as set in **Settings → Camera ID**. It appears in the page header ("Trellis · <camera_id>") and in every file name.
 - **Wi-Fi name**: the hotspot SSID. The default is `Trellis-<camera_id>`, but the builder may have chosen another name. Check with `sudo /opt/trellis-cam/hotspot.sh status`. Changing the Camera ID later does **not** rename the hotspot.
 - **Experiment** and **Location**.
-- **Wi-Fi password stored in:** and **BT PIN stored in:** where to find them, for example "Lab password manager → Trellis cams". **Don't write the password or PIN itself on the card.** Anyone who reads the card could join the camera's network or switch its hotspot. Note that the user manual (section 1, "What's in the box") still says each camera comes with a label showing the password and PIN. This card deliberately differs; follow your lab's policy.
+- **Wi-Fi password stored in:** and **BT PIN stored in:** where to find them, for example "Lab password manager → Trellis cams". **Don't write the password or PIN itself on the card.** Anyone who reads the card could join the camera's network or switch its hotspot. The same rule holds for the camera's labels (bio strip and hang tag, [`hardware/label/README.md`](../../hardware/label/README.md)): they show the camera ID, the Wi-Fi name and a QR code to the camera page, **never** a password or PIN.
 - **Maintainer / contact** (back).
 
 **In the HTML.** To pre-print a field, open `quickstart-card.html` in a text editor and replace the empty `<span class="line"></span>` after the label with the text, for example:
@@ -66,15 +66,16 @@ Keep the text short, then check the layout in a browser's print preview (it must
 
 Run this from the `docs/quickstart` folder. Chrome takes the same arguments.
 
-**Keep it in sync with the software.** Every button and field name on the card is copied from `device/trellis_cam/templates/index.html`. The Bluetooth steps come from `device/ble/README.md`. If those change, update the card.
+**Keep it in sync with the software.** Every button and field name on the card is copied from `device/trellis_cam/templates/index.html` and the setup wizard (`templates/setup.html`, `static/setup.js`). The Bluetooth steps come from `device/ble/README.md`. If those change, update the card, re-render the PDF and check that both sides still fit (nothing cut off at the bottom of page 2).
 
 ## Notes and limitations
 
-- The repository documentation (user manual, troubleshooting, BOM) currently describes the **Pi Zero 2 W** build with a micro-USB supply. The card also covers the **Pi 5** build (USB-C power). No other Pi 5 differences are on the card. **Unverified for the Pi 5 build:** the power supply rating, whether the Pi 5's power button is reachable through the case, and whether the green LED is visible through the case for the shutdown step.
-- "Power-cycling brings the hotspot back" is only true if the hotspot is set to **start at boot** (`install.sh --hotspot` / `hotspot.sh up`), which the manual describes as the usual field setup. If it was switched off over SSH with `hotspot.sh down`, it stays off after a reboot, and only Bluetooth `PIN:on` (or SSH) turns it on.
+- The card is for the **Pi 5** build (USB-C power, bio case with the USB stick in the lid top). The older Pi Zero 2 W build has no USB stick slot in its case; follow the user manual for it.
+- "Power-cycling brings the hotspot back" is only true if the hotspot is set to **start at boot** (`install.sh --hotspot` / `hotspot.sh up`), the usual field setup. If it was switched off over SSH with `hotspot.sh down`, it stays off after a reboot, and only Bluetooth `PIN:on` (or SSH) turns it on.
 - Bluetooth only works if the toggle was installed (it is by default; `--no-ble` skips it). It can only switch on a hotspot that was set up once over SSH.
-- There's no QR code: a QR code can't be made without a library or an image, so the address is printed large instead.
-- The card shows the nRF Connect route only. The `toggle.html` web page (Chrome on Android, or desktop) is an alternative that needs an HTTPS link from your lab. See `docs/USER_MANUAL.md` section 3.3.
+- The card has no QR code of its own; the **camera labels** carry the QR code to the camera page. The address is printed large on the card instead.
+- The card shows the nRF Connect route only. The `toggle.html` web page (Chrome on Android, or desktop) is an alternative that needs an HTTPS link from your lab. See `docs/USER_MANUAL.md` section 4.4.
+- On the Pi 5 the status LED (through the floor hole) is green while running and **steady red** once shut down.
 
 ## Text version of the card
 
@@ -87,7 +88,7 @@ Fill in: Camera ID ____ · Wi-Fi name ____ · Experiment ____ · Location ____
 **Don't write the Wi-Fi password or Bluetooth PIN on this card.** Keep them in the lab's password store.
 Wi-Fi password stored in: ____ · BT PIN stored in: ____
 
-1. **Power on.** Mount the camera firmly and aim it at the plants. Plug in the power: USB-C (Pi 5) or micro-USB (Pi Zero 2 W). Wait about 1 minute.
+1. **Mount, stick in, power on.** Hang the camera lens-down above the tray; tighten the GoPro thumb screw finger-tight + ¼ turn. Push the USB stick into the opening in the lid top. Plug in USB-C. Wait about 1 minute.
 2. **Hotspot on?** If your phone's Wi-Fi list shows **Trellis-…**, go to step 3. If not, switch the hotspot on over Bluetooth with the **nRF Connect** app:
    1. Go to **Scanner** and **Connect** to **Trellis-…**.
    2. Open the service `a5520001…`, then the characteristic `a5520002…`.
@@ -95,14 +96,11 @@ Wi-Fi password stored in: ____ · BT PIN stored in: ____
    4. Read `a5520004…`. It shows `ok:on` after 5–15 seconds.
 
    Or power-cycle the camera: a hotspot set to start at boot always comes back.
-3. **Join the Wi-Fi and open the page.** Join **Trellis-…**. If the phone says "No internet", choose to **stay connected**. The camera page pops up. If it doesn't, open the browser and type **http://10.42.0.1** (http, not https). Read any notice at the top of the page (clock, disk, error).
-4. **Live tab: aim, focus, exposure.** Tap **Start live view**; **Grid** and **Full screen** help with framing. Leave room for the plants to grow, and have the lights at their normal level.
-   - **Focus check:** put the plant in the centre and check it's sharp. Fine-tune with **−0.1** and **+0.1**.
-   - **Check exposure:** there should be no "Highlights clipped" warning.
-5. **Status tab: Calibrate & lock.** Tap it and confirm. This locks exposure, white balance and focus so every frame matches. **Lock only** re-measures just one of them.
-6. **Settings tab: schedule.** Set **Interval (seconds)**, **Only capture between these local times** (From / Until), **Skip scheduled photos when it's dark** and **Camera ID**. Then tap **Save settings**.
-7. **Capture now, then check the photo.** View it in **Status › Last capture** or in **Gallery**. It should be sharp, not too bright, and the plants should be in frame.
-8. **Leave it running.** Check that the header dot is green and shows "next in …", and that the button reads **Pause schedule**. When you're done, switch the hotspot off by writing `PIN:off` over Bluetooth. A hotspot switched on over Bluetooth also turns itself off after 30 minutes with no phone connected. Photos continue with the hotspot off.
+3. **Join Wi-Fi → the wizard opens.** Join **Trellis-…** with the password from the lab password store. If the phone says "No internet", choose to **stay connected**. The **setup wizard** pops up. If it doesn't, scan the QR code on the label or type **http://10.42.0.1/setup** (http, not https). Already set up? The camera page opens; tap **Status → Setup wizard**.
+4. **10 steps: tap Next through them.** 1 Clock · 2 Camera ID & experiment · 3 Storage (does the run fit?) · 4 Framing: drag the corners onto the tray · 5 Focus: **Autofocus & lock** · 6 Lights on / off · 7 Colour · 8 Image quality (average 4 frames, RAW on) · 9 Schedule · 10 Test photo. ✓ = OK, ⚠ = look again.
+5. **Step 7: Set colour & lock.** Lights at their normal level, nothing between the camera and the plants. Optional: hold a grey or white card under the camera for that one shot. Keep **Locked (recommended)**; choose **Daily** for daylight.
+6. **Start experiment, then leave it running.** The header dot is green and shows "next in …". You can disconnect. When you're done, switch the hotspot off by writing `PIN:off` over Bluetooth (a hotspot switched on over Bluetooth also turns itself off after 30 minutes with no phone connected). Photos continue.
+7. **Swap the USB stick.** **Status → Eject USB stick**, wait for **Safe to remove**, pull it out, insert the new one (any stick, no formatting needed). Photos taken meanwhile move to it by themselves. **Never pull the stick without Eject.**
 
 ### Back
 
@@ -110,7 +108,7 @@ Wi-Fi password stored in: ____ · BT PIN stored in: ____
 - [ ] Dot green, **Schedule** running, **Next capture** in the future
 - [ ] **Last capture** recent, **Captures** count going up
 - [ ] No red **Camera error** notice
-- [ ] **Disk free** enough for the rest of the run
+- [ ] No **USB stick nearly full / full** banner; **Days left** enough for the rest of the run
 - [ ] **Pi clock** matches your phone
 - [ ] **Skipped (dark)** fits the light schedule
 - [ ] Latest photo: lens clean, no fog
@@ -119,19 +117,20 @@ Wi-Fi password stored in: ____ · BT PIN stored in: ____
 Write anything unusual (a bump, a power cut, a lights failure) in the lab log with the date and time.
 
 **Getting photos**
-- **Phone or laptop:** open http://10.42.0.1 in the full browser (Safari or Chrome, not the pop-up sheet). Go to **Gallery**, pick a day and tap **ZIP**. For the logs, go to **Status → Download captures.csv**. The camera keeps running while you download. One day can be more than 1 GB.
-- **SD card: shut down first.** Connect with `ssh <user>@10.42.0.1` and run `sudo shutdown -h now`. Wait until the green LED has been off for 10 seconds, unplug the power, then remove the card. No SSH? Tap **Pause schedule**, wait 30 seconds after the last photo, then unplug. There's still some risk of corrupting the card. **If Windows offers to format the card, click Cancel.**
+- **USB stick (fastest):** Eject it (front, step 7), plug it into the PC and copy `trellis-data\<camera_id>`.
+- **Phone or laptop:** open http://10.42.0.1 in the full browser (not the pop-up sheet). Go to **Gallery**, pick a day and tap **ZIP** (the logs are inside, under `_meta/`; **+RAW** adds the DNGs). The camera keeps running while you download.
+- **SD card: shut down first** (one press on the power button through the pin hole, or `sudo shutdown -h now` over SSH). Wait until the LED is **steady red**, unplug the power, then remove the card. **If Windows offers to format the card, click Cancel.**
 
 **Problems?**
 
 | Symptom | Fix |
 |---|---|
-| No Trellis Wi-Fi | Wait 1–2 minutes after power-on. Send Bluetooth `PIN:on` (front, step 2), or power-cycle: a hotspot set to start at boot comes back. |
-| Page won't open | Type http://10.42.0.1 (not https). Turn mobile data off, and any VPN or Private DNS. Check you're still on the Trellis Wi-Fi. |
+| No Trellis Wi-Fi | Wait 1–2 minutes after power-on. Send Bluetooth `PIN:on` (front, step 2), or power-cycle. |
+| Page won't open | Type http://10.42.0.1 (not https). Turn mobile data off, and any VPN or Private DNS. |
 | Bluetooth error | `err:pin (N left)`: wrong PIN. `err:locked 57s`: wait (the lockout doubles each time, up to 1 hour). `err:format`: use TEXT/UTF8, not Byte Array. `err:hotspot not set up`: ask the maintainer. |
-| Wrong time | Open the page from a phone that shows the correct time. It sets the Pi's clock and shows a notice. Photos taken before that keep the wrong time; note it in the log. |
-| Photos missing | **PAUSED** → tap **Resume schedule**. "outside window" means you're outside the active hours. **Skipped (dark)** rising with the lights on: compare **Light (last frame)** with **Min. brightness** / **Min. light (lux)** in Settings. |
-| Card full | A warning appears below 1 GB free. Captures **stop** below 500 MB (nothing is deleted). Copy the data off, then ask the maintainer to clear the card. |
+| Wrong time | Open the page from a phone that shows the correct time. It sets the Pi's clock. Log the affected period. |
+| Photos missing | **PAUSED** → tap **Resume schedule**. "outside window" means you're outside the active hours. **Skipped (dark)** rising with the lights on: re-run wizard step 6. |
+| Stick (nearly) full | An amber (nearly full) or red (full) banner on every page, also in the Bluetooth status: swap the stick (front, step 7) or add a second one; the camera uses the emptier stick. Nothing is deleted. "Saving to SD": re-seat the stick, or tap **Mount USB stick** after an Eject. |
 
 **Health check** (from a laptop on the hotspot, over SSH): `sudo bash /opt/trellis-cam/diagnose.sh`. It only reads and never changes anything. It prints a PASS / WARN / FAIL summary and saves `trellis-diag-….tar.gz` (with passwords removed) in the home folder; send that file to the maintainer. `--quick` runs a fast check.
 

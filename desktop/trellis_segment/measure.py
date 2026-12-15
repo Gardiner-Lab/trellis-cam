@@ -4,7 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -14,15 +14,25 @@ import cv2
 import numpy as np
 
 from .core import Detection
+from .resolution import plant_flag
 
 PLANT_COLUMNS = ["timestamp_utc", "timestamp_local", "t", "frame", "plant_id", "label", "cell", "genotype",
                  "treatment", "area_px", "area_mm2", "bbox_x", "bbox_y", "bbox_w", "bbox_h", "centroid_x",
                  "centroid_y", "mean_r", "mean_g", "mean_b", "exg_mean", "perimeter_px", "perimeter_mm",
-                 "hull_area_px", "solidity", "score", "flags"]
+                 "hull_area_px", "solidity", "score", "flags",
+                 # height correction (heights.py); empty when there are no side-view heights
+                 "height_mm", "height_source", "area_mm2_corrected", "area_correction_factor",
+                 "perimeter_mm_corrected",
+                 # low-resolution guard (resolution.py): ok / blocky / count_only / too_small
+                 "resolution_flag"]
+HEIGHT_COLUMNS = ["height_mm", "height_source", "area_mm2_corrected", "area_correction_factor",
+                  "perimeter_mm_corrected"]
 SUMMARY_COLUMNS = ["plant_id", "label", "cell", "genotype", "treatment", "date", "n_frames",
                    "area_px_median", "area_mm2_median", "area_mm2_max", "rgr_per_day", "emergence_utc",
                    "emergence_local", "emerged_before_start", "first_seen_utc", "last_seen_utc",
-                   "n_frames_total", "n_flagged_frames", "notes"]
+                   "n_frames_total", "n_flagged_frames", "notes",
+                   "area_mm2_corrected_median", "area_mm2_corrected_max", "height_mm_median", "height_source",
+                   "genotype_mean_height_mm"]
 
 
 def load_scale(data_dir: Path, frame_size=None) -> Optional[dict]:
@@ -63,8 +73,11 @@ def measure(det: Detection, image_bgr: np.ndarray, mm_per_px: Optional[float]) -
     if cnts:
         hull = cv2.convexHull(np.concatenate(cnts))
         hull_area = float(cv2.contourArea(hull))
+        (_c, (rw, rh), _a) = cv2.minAreaRect(hull)
+        span = float(max(rw, rh)) + 1.0  # pixel centres -> pixel edges
     else:
         hull_area = 0.0
+        span = 0.0
     hull_area = max(hull_area, float(area)) if area < 50 else hull_area  # tiny blobs: polygon < pixel count
     ys, xs = np.nonzero(m)
     cx = float(xs.mean()) + det.x0 if len(xs) else float("nan")
@@ -79,7 +92,8 @@ def measure(det: Detection, image_bgr: np.ndarray, mm_per_px: Optional[float]) -
            "perimeter_mm": round(perim * mm_per_px, 3) if mm_per_px else None,
            "hull_area_px": round(hull_area, 1),
            "solidity": round(area / hull_area, 4) if hull_area > 0 else None,
-           "score": round(float(det.score), 4)}
+           "score": round(float(det.score), 4),
+           "span_px": round(span, 1)}
     return out
 
 
@@ -95,7 +109,9 @@ def plant_row(frame: dict, p: dict) -> dict:
             "exg_mean": p["exg_mean"], "perimeter_px": p["perimeter_px"],
             "perimeter_mm": "" if p.get("perimeter_mm") is None else p["perimeter_mm"],
             "hull_area_px": p["hull_area_px"], "solidity": "" if p.get("solidity") is None else p["solidity"],
-            "score": p["score"], "flags": ";".join(p.get("flags") or [])}
+            "score": p["score"], "flags": ";".join(p.get("flags") or []),
+            **{k: ("" if p.get(k) is None else p[k]) for k in HEIGHT_COLUMNS},
+            "resolution_flag": plant_flag(p, frame.get("input_scale"))}
 
 
 def _write_csv(path: Path, columns: List[str], rows: Iterable[dict]) -> int:
@@ -161,6 +177,9 @@ def summarize(frames: List[dict], emerge_frames: int = 3, min_frames: int = 3) -
             a_px = median(p["area_px"] for p in ps)
             mm = [p["area_mm2"] for p in ps if p.get("area_mm2") is not None]
             a_mm = median(mm) if mm else None
+            corr = [p["area_mm2_corrected"] for p in ps if p.get("area_mm2_corrected") is not None]
+            hts = [p["height_mm"] for p in ps if p.get("height_mm") is not None]
+            srcs = Counter(p.get("height_source") for p in ps if p.get("height_source"))
             rgr = ""
             if prev is not None and prev[1] > 0 and a_px > 0:
                 dd = (datetime.fromisoformat(day) - datetime.fromisoformat(prev[0])).days
@@ -175,8 +194,22 @@ def summarize(frames: List[dict], emerge_frames: int = 3, min_frames: int = 3) -
                          "emergence_local": (emergence.get("timestamp_local") or "") if emergence else "",
                          "emerged_before_start": int(before), "first_seen_utc": obs[0][1]["timestamp_utc"],
                          "last_seen_utc": obs[-1][1]["timestamp_utc"], "n_frames_total": len(obs),
-                         "n_flagged_frames": n_flag, "notes": ";".join(notes)})
+                         "n_flagged_frames": n_flag, "notes": ";".join(notes),
+                         "area_mm2_corrected_median": round(median(corr), 3) if corr else "",
+                         "area_mm2_corrected_max": round(max(corr), 3) if corr else "",
+                         "height_mm_median": round(median(hts), 2) if hts else "",
+                         "height_source": srcs.most_common(1)[0][0] if srcs else "",
+                         "genotype_mean_height_mm": ""})
             prev = (day, a_px)
+    # mean canopy height per genotype per day (plants without a genotype form one group)
+    by_g: Dict[tuple, list] = defaultdict(list)
+    for r in rows:
+        if r["height_mm_median"] != "":
+            by_g[(r["genotype"] or "", r["date"])].append(r["height_mm_median"])
+    for r in rows:
+        v = by_g.get((r["genotype"] or "", r["date"]))
+        if v:
+            r["genotype_mean_height_mm"] = round(sum(v) / len(v), 2)
     return rows
 
 

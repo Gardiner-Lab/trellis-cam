@@ -685,18 +685,35 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     });
   }
 
+  /* friendly names for every event the camera writes to events.csv (raw name kept in a tooltip) */
   var EVENT_LABELS = { service_start: "Service started", service_stop: "Service stopped",
     calibrate: "Calibrated & locked", config_change: "Settings changed", config_import: "Settings imported",
-    schedule_paused: "Schedule paused", schedule_resumed: "Schedule resumed", clock_set: "Clock set from phone" };
+    schedule_paused: "Schedule paused", schedule_resumed: "Schedule resumed", clock_set: "Clock set from phone",
+    capture_delayed: "Photo delayed",
+    usb_detected: "USB stick detected", usb_removed: "USB stick removed", usb_selected: "USB stick selected",
+    usb_switched: "Switched to another USB stick", usb_ready: "USB stick ready", usb_lost: "USB stick lost",
+    usb_unavailable: "No usable USB stick", usb_io_error: "USB stick write error",
+    usb_nearly_full: "USB stick nearly full", usb_full: "USB stick full", all_full: "All storage full",
+    usb_full_resolved: "Storage full: resolved", usb_eject: "USB stick ejected", usb_eject_failed: "USB eject failed",
+    usb_migrate_start: "Moving photos SD → USB", usb_migrate_partial: "Moving photos SD → USB (partial)",
+    usb_migrate_done: "Photos moved SD → USB", usb_migrate_failed: "Moving photos SD → USB failed",
+    auto_adjust: "Auto-adjust", auto_adjust_roi: "Auto-adjust reference patch set",
+    auto_adjust_daily: "Daily auto-adjust", auto_adjust_daily_failed: "Daily auto-adjust failed",
+    auto_adjust_failed: "Auto-adjust failed", auto_adjust_recalibrate: "Auto-adjust restarted",
+    focus_drift: "Focus drift detected", set_colour_lock: "Colour set & locked", setup: "Setup wizard",
+    calibration_session_start: "Calibration session started", calibration_session: "Calibration session finished",
+    calibration_focus_lock: "Focus locked for measurement" };
   function eventText(e) {
     var d = e.details || {}, t = EVENT_LABELS[e.event] || e.event, extra = "";
-    if (e.event === "calibrate") {
+    if (e.event === "calibrate" || e.event === "auto_adjust_daily") {
       extra = (d.parts || []).join(", ").replace(/_/g, " ") + (d.settled === false ? " — NOT settled" : "");
     } else if (e.event === "config_change" || e.event === "config_import") {
       extra = Object.keys(d.changes || {}).join(", ");
       if (d.source_camera_id) { extra = "from " + d.source_camera_id + (extra ? ": " + extra : ""); }
     } else if (e.event === "clock_set" && d.drift_seconds != null) {
       extra = "was off by " + Math.round(d.drift_seconds) + " s";
+    } else if (e.event === "setup" && d.step) {
+      extra = String(d.step).replace(/_/g, " ") + (d.result ? " (" + d.result + ")" : "");
     }
     return t + (extra ? " — " + extra : "");
   }
@@ -704,7 +721,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     return api("/api/events?n=8").then(function (r) {
       var ev = (r && r.events) || [];
       $("events").innerHTML = ev.length ? ev.slice().reverse().map(function (e) {
-        return "<li><div class='t'>" + esc(fmtTime(e.timestamp_utc)) + "</div>" + esc(eventText(e)) + "</li>"; }).join("")
+        return "<li title='" + esc(e.event) + "'><div class='t'>" + esc(fmtTime(e.timestamp_utc)) + "</div>" + esc(eventText(e)) + "</li>"; }).join("")
         : "<li class='muted'>No events yet.</li>";
     }).catch(function () {});
   }

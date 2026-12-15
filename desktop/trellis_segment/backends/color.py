@@ -3,6 +3,11 @@
 No torch. Good for test data, uniform soil/tray backgrounds and as a quick fallback; it cannot
 separate touching plants (the tracker splits those using previous-frame masks) and confuses
 algae / green labels / green trays with plants.
+
+Sizes are physical when the pipeline knows the scale (:meth:`ColorBackend.set_scale`): the minimum
+area is ``min_area_mm2`` and the opening / closing radii are ``open_mm`` / ``close_mm``, converted
+at the working image's mm/px. Without a scale the old pixel values are used (``min_area_px``, else
+``max(20, 2e-5 x the full frame's pixels)``; ``open_px`` / ``close_px``).
 """
 from __future__ import annotations
 
@@ -28,12 +33,14 @@ def excess_green(image_bgr: np.ndarray) -> np.ndarray:
 class ColorBackend(Backend):
     name = "color"
     OPTIONS = ("method", "exg_threshold", "hue", "min_saturation", "min_value", "min_area_px",
-               "work_max_side", "open_px", "close_px")
+               "work_max_side", "open_px", "close_px", "min_area_mm2", "open_mm", "close_mm")
 
     def __init__(self, method: str = "exg", exg_threshold: Optional[float] = 0.10,
                  hue=(30, 90), min_saturation: int = 50, min_value: int = 35,
                  min_area_px: Optional[int] = None, work_max_side: int = 2048,
-                 open_px: int = 2, close_px: int = 3):
+                 open_px: int = 2, close_px: int = 3, min_area_mm2: Optional[float] = None,
+                 open_mm: Optional[float] = None, close_mm: Optional[float] = None):
+        from ..resolution import CLOSE_MM, MIN_AREA_MM2_COLOR, OPEN_MM
         if method not in ("exg", "hsv"):
             raise ValueError("color method must be exg or hsv")
         self.method = method
@@ -45,13 +52,41 @@ class ColorBackend(Backend):
         self.work_max_side = int(work_max_side)
         self.open_px = int(open_px)
         self.close_px = int(close_px)
+        self.min_area_mm2 = float(MIN_AREA_MM2_COLOR if min_area_mm2 is None else min_area_mm2)
+        self.open_mm = float(OPEN_MM if open_mm is None else open_mm)
+        self.close_mm = float(CLOSE_MM if close_mm is None else close_mm)
+        self.mm_per_px: Optional[float] = None  # full-resolution scale (set_scale)
+        self.frame_size = None
         self.last_info = {}
 
     def describe(self) -> dict:
         return {"backend": self.name, "method": self.method, "exg_threshold": self.exg_threshold,
                 "hue": list(self.hue), "min_saturation": self.min_saturation, "min_value": self.min_value,
                 "min_area_px": self.min_area_px, "work_max_side": self.work_max_side,
-                "open_px": self.open_px, "close_px": self.close_px}
+                "open_px": self.open_px, "close_px": self.close_px, "min_area_mm2": self.min_area_mm2,
+                "open_mm": self.open_mm, "close_mm": self.close_mm}
+
+    def set_scale(self, mm_per_px: Optional[float], frame_size=None) -> None:
+        """Full-resolution mm/px of the frames (None = unknown: pixel defaults) and the full frame
+        size (the pixel default of the minimum area depends on it, not on a tray crop)."""
+        self.mm_per_px = float(mm_per_px) if mm_per_px else None
+        self.frame_size = tuple(frame_size) if frame_size else None
+
+    def min_area(self, H: int, W: int) -> int:
+        from ..resolution import mm2_to_px
+        if self.min_area_px is not None:
+            return int(self.min_area_px)
+        if self.mm_per_px:
+            return mm2_to_px(self.min_area_mm2, self.mm_per_px)
+        fw, fh = self.frame_size or (W, H)
+        return max(20, int(fh * fw * 2e-5))
+
+    def morph_px(self, work_scale: float):
+        """(open, close) radii in working-image pixels."""
+        if not self.mm_per_px:
+            return self.open_px, self.close_px
+        wmm = self.mm_per_px / work_scale
+        return int(round(self.open_mm / wmm)), int(round(self.close_mm / wmm))
 
     def plant_mask(self, image_bgr: np.ndarray) -> np.ndarray:
         """Binary uint8 (0/255) plant mask at the image's own resolution."""
@@ -80,17 +115,18 @@ class ColorBackend(Backend):
         work = cv2.resize(image_bgr, (max(1, round(W * f)), max(1, round(H * f))),
                           interpolation=cv2.INTER_AREA) if f < 1 else image_bgr
         m = self.plant_mask(work)
-        if self.open_px > 0:
-            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.open_px + 1,) * 2)
+        open_px, close_px = self.morph_px(f)
+        if open_px > 0:
+            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * open_px + 1,) * 2)
             m = cv2.morphologyEx(m, cv2.MORPH_OPEN, k)
-        if self.close_px > 0:
-            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.close_px + 1,) * 2)
+        if close_px > 0:
+            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * close_px + 1,) * 2)
             m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, k)
         if f < 1:  # back to full resolution so areas are in full-res pixels (as scale.json)
             m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR)
             m = np.where(m >= 128, 255, 0).astype(np.uint8)
         n, lab, stats, _c = cv2.connectedComponentsWithStats(m, connectivity=8)
-        min_area = self.min_area_px if self.min_area_px is not None else max(20, int(H * W * 2e-5))
+        min_area = self.min_area(H, W)
         dets = []
         for k in range(1, n):
             x, y, w, h, a = (int(v) for v in stats[k])
@@ -99,5 +135,8 @@ class ColorBackend(Backend):
             crop = lab[y:y + h, x:x + w] == k
             dets.append(Detection(x, y, crop, 1.0, "green"))
         self.last_info = {"device": "cpu", "elapsed_s": round(time.perf_counter() - t0, 4),
-                          "n_components": n - 1, "work_scale": round(f, 4)}
+                          "n_components": n - 1, "work_scale": round(f, 4), "input_scale": round(f, 4),
+                          "min_area_px": min_area, "open_px": open_px, "close_px": close_px}
+        if self.mm_per_px:
+            self.last_info["px_per_cm_effective"] = round(10.0 / self.mm_per_px * f, 2)
         return dets

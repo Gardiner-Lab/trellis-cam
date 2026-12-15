@@ -93,6 +93,12 @@ The exposure logic in `autoadjust.py` sets the scale:
 | CM3 **Wide** at 40 cm | 99 × 53 cm | 0.77 | 0.21 | 31 mm (**39 mm** in a corner) | 80 × 52 px | 39 px (6.5 px/module) |
 | **HQ** + 8 mm lens at 1 m | 79 × 59 cm | 0.62 | 0.19 (4056 px) | 25 mm | 100 × 65 px | 48 px (8 px/module) |
 
+**Higher mounts (1–2 m).** Per photo the Pi measures on the half-size copy (2304 px wide for the CM3), where the 30 mm markers are found down to ~21 px (~3.5 px per module).
+- **CM3 Wide:** markers OK up to ~1.15 m. At 1.5–2 m, draw the reference area by hand.
+- **Card size with the CM3 Wide:** `card85` up to ~1.5 m, `mini109` to ~1.7 m, `card4x6` at 2 m.
+- **HQ with a matched lens** (8 / 12 / 16 mm at ~1 / 1.5 / 2 m): `card85` and the markers are fine.
+- The setup wizard suggests the right card for the height entered. See [MOUNTING_DISTANCE.md](../../research/MOUNTING_DISTANCE.md).
+
 **So:**
 - **Card size.** The visible window should be **≥ 50 mm on its short side**. The `card85` (82 × 53 mm window), `ptfe_tab` and `mini109` (105 × 61 mm) holders pass everywhere. The `tile50` (46 × 48 mm window) is marginal for the Wide at 40 cm in a corner.
 - **Marker size.** **30 mm** markers (6 modules of 5 mm) give ≥ 6.5 px per module in the worst case. That works for both setups, and the detector runs on the live-view frame.

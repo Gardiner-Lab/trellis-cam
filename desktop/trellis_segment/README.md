@@ -94,11 +94,16 @@ SAM 3, or `--checkpoint C:\path\to\sam3.pt` for a local file.
 
 ```
 python -m trellis_segment DATA_DIR [--backend sam3|color] [--prompts seedling,plant] [--score 0.4]
-       [--checkpoint auto|sam3.1|sam3|FILE] [--device auto|cuda|cpu] [--tile off|auto|RxC] [--fp32]
+       [--checkpoint auto|sam3.1|sam3|FILE] [--device auto|cuda|cpu] [--tile auto|off|RxC] [--fp32]
        [--color-method exg|hsv] [--exg-threshold 0.10]
        [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--hours HH:MM-HH:MM] [--every N] [--triggers schedule]
-       [--limit N] [--min-brightness 10] [--layout tray.yaml] [--min-area PX] [--gate 60] [--max-missed 12]
+       [--limit N] [--min-brightness 10] [--layout tray.yaml] [--min-area-mm2 A] [--min-area PX]
+       [--gate-mm G] [--gate PX] [--max-missed 12] [--crop auto|off] [--undistort auto|on|off]
        [--overlays N] [--overlay-width 1600] [--video] [--force] [--dry-run]
+       [--heights auto|PATH|off] [--camera-height-mm D] [--scale-height-mm H] [--focal-mm F]
+       [--sensor-width-mm W] [--height-extrapolate-days N] [--height-interp auto|linear|pchip]
+python -m trellis_segment heights DATA_DIR [--import CSV] [--export [CSV]] [--report] [--apply]
+       [--photos DIR] [--list] [--save-settings] [same correction options]
 ```
 
 * `--every N`, `--start/--end`, `--hours` and `--triggers` select frames the same way as
@@ -110,6 +115,8 @@ python -m trellis_segment DATA_DIR [--backend sam3|color] [--prompts seedling,pl
   tracker settings differ from the existing results, the run refuses to start without `--force`,
   so results from two settings are never mixed.
 * `--dry-run` lists what would be processed.
+* `--crop`, `--tile`, `--min-area-mm2`, `--gate-mm` and `--undistort` adapt the run to the camera
+  distance: see [Distance and resolution](#distance-and-resolution-035-2-m).
 
 The dashboard's **Plants → Run segmentation** button runs the same CLI as a background job (one
 job at a time, shared with renders). The colour backend uses the dashboard's own Python, and
@@ -121,7 +128,8 @@ If `DATA_DIR/tray.yaml` exists, it is used automatically; otherwise pass it with
 
 ```yaml
 corners: [[412, 300], [3610, 296], [3622, 2710], [405, 2718]]  # TL, TR, BR, BL, full-res pixels
-# corners: auto     # detect the tray rectangle on the first frame (best effort, then frozen)
+# corners: auto     # the setup wizard's tray outline (tray_roi) if the dataset has one, else
+#                   # detect the tray rectangle on the first frame (best effort); then frozen
 rows: 4
 cols: 5
 row_labels: ABCD    # optional; columns are 1..cols -> cells A1..D5
@@ -133,10 +141,16 @@ margin: 0.0         # optional: grow the outline by this fraction of a cell
 ```
 
 Read the corner pixels off a full-resolution frame. The dashboard viewer shows pixel coordinates
-while you measure. The perspective between the four corners is handled, so a slightly tilted
-camera is fine. `corners: auto` looks for a large rectangular region that contrasts with the
-bench. Check the grid in the first overlay; the detected corners are frozen in
-`layout_resolved.json`. A pure CSV layout also works: `cell,plant_id,genotype,treatment` rows plus
+while you measure. Cells are mapped with a homography from the four corners, so any quad works: a
+rotated tray, or the keystone of a tilted camera. With `corners: auto` the tray outline the camera's
+setup wizard stored (`tray_roi`, four corners as fractions of the frame, read from
+`_meta/config.yaml` or the setup / config_change rows of `events.csv`; the latest wins) is used.
+Without one, the tray is detected: a rectangular region that contrasts with the bench, at least a
+quarter of the expected size of a 53 × 27 cm tray at the frame's mm/px (between 0.5 % and 15 % of
+the frame). If the scale is unknown, 15 % is tried first, then a 0.5 % floor with a warning (a far
+camera: the tray is ~1 % of the frame with the Wide at 2 m). Check the grid in the first overlay; the
+corners and where they came from (`corners_source`: `tray.yaml`, `tray_roi`, `detected`,
+`detected_floor`) are frozen in `layout_resolved.json`. A pure CSV layout also works: `cell,plant_id,genotype,treatment` rows plus
 `#grid,rows,cols` and `#corners,x1,y1,...,x4,y4` rows.
 
 ## How tracking handles real trays
@@ -167,21 +181,94 @@ plants touch from the first frame.
 
 | file | content |
 |---|---|
-| `run.json` | tool version, backend + model + prompts + parameters, filters, timings, devices, peak VRAM, history of earlier runs |
+| `run.json` | tool version, backend + model + prompts + parameters, filters, timings, devices, peak VRAM, history of earlier runs; `resolution` (mm/px and its source, px per 1 cm seedling at full resolution and at the segmenter's input, SAM tile plan, crop box, effective minimum area and tracking gate, low-resolution `warning`); `undistort` |
 | `frames/<day>/<stem>.json` | per-frame results: every plant with measurements and flags (dark frames: `"skipped": "dark"`) |
 | `masks/<day>/<stem>.png` | full-resolution label image, value = plant `label` (8-bit, or 16-bit if > 255 labels); ~35 KB at 12 MP |
 | `overlays/<day>/<stem>.jpg` | optional QC overlays |
-| `plants.csv` | one row per plant per frame: `timestamp_utc, timestamp_local, t, frame, plant_id, label, cell, genotype, treatment, area_px, area_mm2, bbox_x/y/w/h, centroid_x/y, mean_r/g/b, exg_mean, perimeter_px, perimeter_mm, hull_area_px, solidity, score, flags` |
-| `summary.csv` | one row per plant per local day: median/max area, `rgr_per_day = ln(A_d / A_prev) / days` on daily medians, emergence, first/last seen, flagged-frame count, notes (`short_lived`) |
+| `plants.csv` | one row per plant per frame: `timestamp_utc, timestamp_local, t, frame, plant_id, label, cell, genotype, treatment, area_px, area_mm2, bbox_x/y/w/h, centroid_x/y, mean_r/g/b, exg_mean, perimeter_px, perimeter_mm, hull_area_px, solidity, score, flags`, then the height-correction columns `height_mm, height_source, area_mm2_corrected, area_correction_factor, perimeter_mm_corrected` (empty without side-view heights), then `resolution_flag` (`ok` / `blocky` / `count_only` / `too_small`, see below) |
+| `summary.csv` | one row per plant per local day: median/max area, `rgr_per_day = ln(A_d / A_prev) / days` on daily medians, emergence, first/last seen, flagged-frame count, notes (`short_lived`), corrected area median/max, height median and source, genotype mean height |
 | `tracks.json` | plant registry: label, id, cell, first/last seen, status |
 | `layout_resolved.json` | the tray layout actually used |
 | `overlays.mp4` | optional overlay timelapse |
 
-`area_mm2` uses the dashboard's `scale.json` (Review → *Measure scale*), rescaled if it was
-measured on a frame of another resolution. The scale is valid at the height of the scale bar; put
-the bar at the height of the soil or leaves. With no `scale.json`, mm columns are empty. All
+`area_mm2` uses the base scale (see [Distance and resolution](#distance-and-resolution-035-2-m)):
+the `trellis_calib` profile, else the dashboard's `scale.json` (Review → *Measure scale*,
+rescaled if it was measured on a frame of another resolution), else the camera height and lens.
+The scale is valid at the height of the scale bar; put the bar at the height of the soil or
+leaves. With no scale at all, mm columns are empty. All
 pixel values are in full-resolution frame pixels. `_analysis/` is skipped by the renderer's and
 dashboard's frame discovery, so masks and overlays never show up as frames.
+
+## Distance and resolution (0.35–2 m)
+
+The camera may hang anywhere from 0.35 to 2 m above the tray: the CM3 Wide (4608 × 2592) in the
+prototype, the HQ (4056 × 3040) with an 8, 12 or 16 mm lens in production. What a seedling looks
+like in pixels then varies ~6× ([MOUNTING_DISTANCE.md](../../docs/research/MOUNTING_DISTANCE.md)),
+so sizes are physical and converted with the frame's mm/px.
+
+**Base scale** (`run.json` → `scale`, `resolution.scale_source`), first that exists:
+
+1. the dataset's `trellis_calib` profile (`prof.mm_per_px`, soil level when it has a two-height
+   model), the same profile `heights.py` uses;
+2. `scale.json` from the dashboard;
+3. the optics: camera height (`--camera-height-mm`, heights `settings.json`, or the setup wizard's
+   `experiment.camera_height_mm`) with the focal length (`--focal-mm`, `settings.json`, or
+   `experiment.lens_focal_mm`; sensor width 6.287 mm for 4:3 HQ frames, 6.451 mm for the CM3, or
+   `--sensor-width-mm`). A 16:9 frame without a focal length is taken to be the **CM3 Wide**
+   (102° field of view, as in the setup wizard). For the CM3 standard pass `--focal-mm 4.74`.
+
+Without any scale, the old pixel defaults are used and a warning is written.
+
+**What follows from mm/px** (all recorded in `run.json` → `resolution`):
+
+| | default | at 35 cm (Wide, 0.19 mm/px) | at 2 m (Wide, 1.07 mm/px) | without a scale |
+|---|---|---|---|---|
+| tray crop (`--crop auto`) | tray + 5 % margin | | | detected tray, else whole frame |
+| minimum plant area (`--min-area-mm2`) | 2.5 mm² colour, 2 mm² sam3 (never < 4 px) | 71 px (colour) | 4 px | `max(20, 2e-5 × frame px)` = 238 px at 12 MP |
+| colour opening / closing radius | 0.4 / 0.6 mm | 2 / 3 full-res px | 0 / 1 px | 2 / 3 working px |
+| tracking gate (`--gate-mm`) | 40 % of the `tray.yaml` cell pitch, else 11 mm | 58 px | 10 px | 60 px |
+| SAM tiles (`--tile auto`) | enough for ≥ 40 px per 1 cm seedling at the model input | 2 × 3 tiles on the tray crop | 1 pass (the crop is ~500 px) | ~2048 px tiles |
+
+* **Tray crop.** Both backends see only the tray (from `tray.yaml`, else the setup wizard's
+  `tray_roi`, else the detected tray) plus a 5 % margin; masks are shifted back to full-frame
+  pixels. The crop never adds detail, but SAM's 1008 px input then spends its pixels on the tray
+  instead of the room: at 35 cm a 1 cm seedling goes from ~12 to ~18 px in one pass, and tiling
+  gets it to ≥ 40 px. `--crop off` gives the old whole-frame behaviour.
+* **Minimum area.** A 1 mm² speck (soil grain, algae dot) must be out and a 3 mm seedling (two
+  cotyledons, 2.5–4 mm²) in. SAM masks are tight, so 2 mm² sits between the two. The colour
+  backend's masks carry a ~1 px JPEG chroma halo (a 1 mm² speck measures up to ~2 mm² at
+  0.19 mm/px), hence 2.5 mm²; a 3 mm seedling still measures ≥ 4 mm² there. `--min-area PX`
+  overrides it in pixels. When a 1 mm² speck is smaller than ~2 px (Wide beyond ~1 m), its blurred
+  colour halo may pass the floor; such blobs are flagged `too_small` anyway.
+* **Tracking gate.** The old 60 px is 11 mm at 35 cm but 64 mm at 2 m with the Wide, more than a
+  cell pitch, so a missed plant's ID could jump to its neighbour. 11 mm reproduces the old value at
+  35 cm. With a layout, identity comes from the cells anyway. `--gate PX` forces pixels.
+* **Undistortion.** `--undistort auto` (the default) removes the lens distortion with the profile
+  when the dataset has a `trellis_calib` profile with a lens step that `events.csv` does not
+  invalidate (camera moved or refocused after the calibration); `on` forces it, `off` skips it.
+  Masks, overlays, measurements and the tray corners (`tray.yaml` and `tray_roi` are converted) are
+  then in the undistorted geometry (`run.json` → `undistort.applied`); the dashboard maps the
+  masks back onto the original photo for display. The profile's px/mm is defined in the
+  undistorted image, so this also makes mm² exact away from the centre.
+
+**Low-resolution guard.** The pipeline logs the effective resolution once per run, e.g.
+
+```
+resolution: 1.0720 mm/px (scale.json); a 1 cm seedling is 9.3 px at full resolution and 9.3 px at
+the segmenter's input (crop 520x280 from layout: tray_roi, input scale 1.00); min area 4 px; ...
+```
+
+When a 1 cm seedling has fewer than 20 px at the segmenter's input, `run.json` →
+`resolution.warning`, the CLI (`WARNING: ...`) and the dashboard's Plants tab say *"seedlings below
+X cm can't be measured reliably at this height/lens; consider the HQ camera + N mm lens or a lower
+mount"* (N from the camera height: 8 mm to 1.15 m, 12 mm to 1.7 m, 16 mm beyond). If the photo
+has enough pixels and only the model input is downscaled, it suggests `--tile auto` instead.
+
+Every row of `plants.csv` gets `resolution_flag` from that plant's own size in pixels (the long
+side of its rotated bounding box, times the input scale for a downscaled SAM pass), following the
+SAM rule of thumb: `ok` ≥ 40 px (reliable outline), `blocky` 20–40 px (found; area ±5–10 %),
+`count_only` 10–20 px (count emergence, don't fit growth), `too_small` < 10 px. Filter growth
+curves on `ok` (or `ok` + `blocky`).
 
 ## Speed and memory (this PC: GTX 1650 4 GB, driver 591.59)
 
@@ -226,12 +313,12 @@ Notes:
   of raising out-of-memory. In testing that slowed frames down badly, and only a real OOM triggers
   the retry above. A reduced working size is kept for the rest of the run. A very low `--score` (many masks) is the
   usual way to hit the limit.
-* `--tile auto` (≈2×2 for 12 MP) or `--tile 2x3` runs the model on overlapping crops of the full
-  frame. Masks cut by an inner tile edge are dropped (the overlapping tile has them whole), and
-  the rest go through mask NMS. Use it only when seedlings are too small at 1008 px. At 30–40 cm
-  with the Camera Module 3 Wide, one 1008 px pixel is roughly 0.4–0.5 mm, so cotyledon-stage
-  seedlings are only ~5–10 model pixels across. Try `--tile auto` for the first days, and compare
-  counts on a few frames. Time scales with the number of tiles.
+* Tiling: `--tile auto` (the default) runs the model on overlapping tiles of the tray crop when a
+  1 cm seedling would otherwise have < 40 px at the 1008 px input (planned from mm/px; see below);
+  `--tile 2x3` forces a grid and `--tile off` one pass. Masks cut by an inner tile edge are dropped
+  (the overlapping tile has them whole), and the rest go through mask NMS. Tiles run one after
+  the other, so peak VRAM is that of one pass; time scales with the number of tiles (at most 16).
+  On out-of-memory the smaller working size is re-planned into more tiles.
 * CPU SAM 3 works on this PC but is slow. sam3 itself builds some tensors on `"cuda"`
   unconditionally, so it cannot run on a computer without an NVIDIA GPU at all. The backend moves
   those caches when it falls back to the CPU. Use the colour backend for quick looks, and SAM 3
@@ -242,6 +329,163 @@ and a per-object memory bank on the GPU, which is too much for 4 GB with hundred
 Its SAM 3.1 multiplex version requires CUDA + FlashAttention-3 (Hopper GPUs), and its kernels need
 Triton. Seedlings taken 10 minutes apart barely move, so per-frame detection plus the tracker
 above is cheaper and adequate.
+
+## Height correction (side-view photos)
+
+The camera looks straight down, so a leaf h mm above the soil is closer to the lens than the
+soil and looks bigger. With one soil-level px/mm (`scale.json`), its area is over-stated by
+(D / (D − h))², where D is the lens-to-soil distance:
+
+| plant height h | D = 35 cm (CM3 Wide) | D = 1 m (HQ) | D = 2 m (HQ, long lens) |
+|---|---|---|---|
+| 1 cm | +6.0 % | +2.0 % | +1.0 % |
+| 2 cm | +12.4 % | +4.1 % | +2.0 % |
+| 5 cm | +36 % | +10.8 % | +5.1 % |
+| 10 cm | +96 % | +23 % | +10.8 % |
+
+The correction is smaller at a distance, but still larger than the segmentation error once the
+plants are a few centimetres tall. It needs a height for every plant on every frame. The
+zero-cost way is a few side-view phone photos per week with a ruler in them.
+
+### 1. Take the photos (twice a week, any schedule)
+
+* Stand a ruler **upright at the soil line, beside the plants**, in the same row (the same
+  distance from the phone) as the plants you measure. A steel rule or a ruler taped to a
+  block works best; zero at the soil.
+* Hold the phone **level, at mid-plant height**, 30–50 cm from the row, and square to it. Avoid
+  looking down on the plants: the tops would then sit in front of or behind the ruler's scale.
+* A plain, contrasting backdrop behind the row (a sheet of card) makes the tops easy to see.
+* One photo per row (or per few plants). Phone time and date must be right: the date comes from
+  the photo's EXIF `DateTimeOriginal`, and otherwise from the folder name.
+* Copy the photos into `DATA_DIR\_sideview\YYYY-MM-DD\` (any file names), or let the CLI copy
+  them from any folder: `python -m trellis_segment heights DATA_DIR --photos E:\DCIM\100APPLE`.
+  The photos are only read, never changed. `_sideview\` is never treated as camera frames.
+  HEIC photos: export them as JPEG first.
+
+### 2. Measure
+
+**Dashboard:** open **Heights** (top bar, or `http://127.0.0.1:8090/heights/`, or the *Heights*
+button on the Plants tab), pick the dataset and a photo, and:
+
+1. **Ruler marks:** click two marks a known distance apart (e.g. 10 and 110 mm; type the distance).
+2. **Soil line:** click the soil at the ruler. The dashed line drawn across is the soil level
+   (perpendicular to the ruler, so a slightly rotated photo is fine).
+3. **Plant tops:** choose the plant (plant IDs from `tray.yaml` / `tracks.json`, or tray cells)
+   and click the highest point of its leaves. The list moves on to the next plant.
+4. Optional **plant base:** where the stem meets the soil. It is used instead of the ruler's soil
+   line, and you get a warning if it is more than 5 mm off the ruler's soil line (the plant is
+   not in the ruler's plane).
+5. Optional **ruler 2:** a second ruler at another depth (e.g. behind the back row). Set each
+   plant's depth (0 = ruler 1, 1 = ruler 2) and mm/px is interpolated linearly between them.
+6. **Save heights**, and once all photos are done, **Apply to plant areas** (rebuilds
+   `plants.csv` / `summary.csv`, no re-segmentation).
+
+Warnings appear for a ruler tilted > 5° from vertical, ruler marks < 150 px apart, a plant top
+> 300 mm sideways from the ruler (fine if the phone was square to the row), and a plant base off
+the ruler's soil line (the plant is nearer or farther than the ruler: the real perspective error). You can add initials
+(operator) and notes. Saving a photo again replaces that photo's rows.
+
+**By hand:** measure with a ruler and type the values on the Heights page, or import a CSV:
+
+```
+date,plant_id,height_mm,note
+2026-12-03,WT-1,14.5,
+2026-12-03,B2,9,cell name instead of a plant ID
+2026-12-06 09:30,WT-1,21,optional time
+```
+
+```bat
+python -m trellis_segment heights DATA_DIR --import hand.csv     (bad rows are listed and skipped; exit code 1)
+python -m trellis_segment heights DATA_DIR --export heights_export.csv
+python -m trellis_segment heights DATA_DIR --report              (height_report.html + .png: curves per plant)
+python -m trellis_segment heights DATA_DIR --apply --camera-height-mm 350
+python -m trellis_segment heights DATA_DIR --camera-height-mm 1000 --save-settings
+```
+
+The header is optional. The second column may be a plant ID or a cell name (`plant_id`, `cell`
+or both columns). Unknown IDs, bad dates (not `YYYY-MM-DD`), non-numeric or negative heights and
+spreadsheet formulas are rejected with the line number. Re-importing a value for the same plant
+and date replaces the earlier typed/imported one. (If your dataset folder is itself called
+`heights`, write `.\heights` so it is not read as the sub-command.)
+
+Everything goes to `DATA_DIR\_analysis\heights\heights.csv` (written atomically): `id, date,
+time_local, plant_id, cell, height_mm, source (photo | manual | import), image, ruler_x1/y1/x2/y2,
+ruler_mm, ruler2_*, depth, soil_x/y, top_x/y, base_x/y, px_per_mm, operator, note, warnings,
+saved_utc`. Click coordinates are full-resolution pixels of the photo as displayed (after EXIF
+rotation). Defaults for the correction (`camera_height_mm`, `scale_height_mm`, `focal_mm`,
+`sensor_width_mm`, `extrapolate_days`, `method`) can be saved in `settings.json` next to it
+(Heights page → *Correction settings*, or `--save-settings`).
+
+### 3. Height model (per plant, over time)
+
+* Measurements of a plant on the same day are averaged; a **monotone non-decreasing** fit
+  (pool-adjacent-violators) removes measurement noise that would make a plant shrink.
+* Between measurements: **PCHIP** (shape-preserving, monotone) if scipy is installed, else
+  piecewise linear (`--height-interp`).
+* Before the first measurement: a linear **ramp from 0** at the first segmented frame.
+* After the last measurement: **hold** the last value (default), or follow the recent slope for at
+  most N days (`--height-extrapolate-days N`).
+* Plants without own measurements: the median of the measured plants in the same **cell**, else the
+  same **genotype**, else the whole **tray**.
+* A cell-only measurement belongs to the plant in that cell when there is exactly one.
+
+`height_source` per row: `measured` (within 12 h of a measurement), `interpolated` (between
+measurements, or on the ramp), `extrapolated` (after the last or before the first measurement),
+`group_median`, or `none`.
+
+### 4. Correction
+
+`python -m trellis_segment DATA_DIR` uses `_analysis/heights/heights.csv` automatically
+(`--heights auto`; `--heights PATH` for another file, `--heights off` to disable). A run with
+nothing new to segment still rebuilds the CSVs, so new heights are picked up without
+re-segmenting. For each plant on each frame, the scale is taken at that plant's canopy height:
+
+* with a **trellis_calib profile** that has a two-height scale model (scale bar shot at two
+  heights), `prof.mm_per_px(height_mm, size)`; this also covers the HQ camera with any lens.
+* otherwise the **pinhole model** mm/px(h) = mm/px(h_ref) × (D − h) / (D − h_ref), h_ref =
+  `--scale-height-mm` (height of the `scale.json` bar, default 0 = on the soil). D comes from
+  `--camera-height-mm`, the heights `settings.json`, or the camera's setup record
+  (`events.csv` / `config.yaml`), in that order. Any D works (20 cm to several metres); a plant row
+  is only left uncorrected when D ≤ h + 20 mm.
+* without `scale.json` and without a profile, `--focal-mm` (plus `--sensor-width-mm`: Camera
+  Module 3 / Wide 6.451, HQ 6.287) gives the soil scale: mm/px(0) = D × sensor width /
+  (focal × image width). This assumes the frame shows the full sensor width (no crop or zoom).
+* if D is unknown, a warning is printed: `height_mm` is written, but areas are not corrected.
+
+New columns at the end of `plants.csv` (the existing columns, including `area_mm2`, are unchanged
+for traceability):
+
+| column | meaning |
+|---|---|
+| `height_mm` | modelled canopy height above the soil at this frame |
+| `height_source` | measured / interpolated / extrapolated / group_median / none |
+| `area_mm2_corrected` | area at the plant's own canopy scale |
+| `area_correction_factor` | `area_mm2_corrected / area_mm2` = ((D − h) / (D − h_ref))² (without `scale.json`: relative to the soil scale) |
+| `perimeter_mm_corrected` | perimeter scaled linearly by √factor |
+
+`summary.csv` adds `area_mm2_corrected_median`, `area_mm2_corrected_max`, `height_mm_median`,
+`height_source` (most common that day) and `genotype_mean_height_mm` (mean of that day's plant
+heights in the genotype). `run.json` records the height model and scale source under `heights`.
+The Plants tab gets a *height-corrected area* toggle (corrected solid, raw dashed), a *height*
+view with the measurements as dots, and dashed markers on measurement days.
+
+### Error budget
+
+| source | typical size | effect on corrected area |
+|---|---|---|
+| ruler beside the plant (same row), phone level | ±2–5 mm height | ±1.2–3 % at D = 35 cm; ±0.4–1 % at 1 m; ±0.2–0.5 % at 2 m |
+| ruler one row (≈ 5 cm) in front of/behind the plant, phone 40 cm away | ±12 % of the height (≈ ±3 mm at 25 mm) | as above; use a base click or ruler 2 |
+| click precision (photo at 5–10 px/mm) | ±0.5 mm | negligible |
+| "highest point" judgement, leaves moving | ±2–3 mm | ±1–2 % at 35 cm |
+| interpolation between photos 3–4 days apart | ±2–5 mm in fast growth | ±1–3 % at 35 cm |
+| D off by 1 cm (pinhole, 35 cm) | factor error ≈ 2h·ΔD / (D(D − h)) | ±1 % at h = 5 cm (±0.1 % at 1 m) |
+
+Rule of thumb: the area error is about 2 × Δh / D, so ±5 mm of height is ±3 % at 35 cm,
+±1 % at 1 m and ±0.5 % at 2 m. That is 10× smaller than the uncorrected bias for tall plants.
+The correction uses one height per plant (the canopy top), while leaves sit at many heights:
+for rosettes and flat seedlings this is close; for upright plants with leaves well below the top,
+the corrected area is an under-estimate of up to about the same size as the error of the leaves'
+height spread. Validate with a hand-measured leaf (`docs/prototype/TEST_PLAN.md`).
 
 ## Accuracy caveats
 
@@ -258,7 +502,8 @@ above is cheaper and adequate.
 * **Top-down projected area** is not biomass. Overlapping leaves and leaves growing out of the
   tray cell are under-counted or split. Treat `touching` / `merged` frames as approximate.
 * **mm²** are only as good as `scale.json` and assume a flat scene at the height of the scale bar.
-  At 30–40 cm, a 2 cm height difference changes the scale by about 5–7% (10–14% in area).
+  At 30–40 cm, a 2 cm height difference changes the scale by about 5–7% (10–14% in area). Use
+  `area_mm2_corrected` (see *Height correction*) for tall plants.
 
 ## Validating against hand annotation
 
@@ -285,6 +530,20 @@ above is cheaper and adequate.
   `tests/make_synthetic.py::generate_tray`: detection counts, ID stability, cell assignment,
   mm² via `scale.json`, emergence and RGR, merged/touching flags, resume and idempotency, the
   parameter-change guard, the CSV schema, the CLI, and the dashboard plants API + segment job.
+* `tests/test_heights.py`: ruler/soil/top click maths and perspective warnings, CSV import/export
+  and rejected rows, the monotone height model (ramp, hold/extrapolate, group medians), the
+  correction factor against (D / (D − h))² for D = 350, 1000 and 2000 mm, the profile path versus
+  the pinhole and `--focal-mm` paths for the CM3 Wide (4608×2592) and HQ (4056×3040, 8 and 16 mm),
+  the new `plants.csv` / `summary.csv` columns, and the `/heights/` dashboard routes.
+* `tests/test_segment_distance.py` (main venv, no torch): trays rendered at the pixel sizes of the
+  Wide at 35 cm, 1 m and 2 m and the HQ + 12 mm at 1.5 m. 1 and 2 cm seedlings found, specks below
+  the mm² floor dropped; small trays (0.5–5 % of the frame) detected with and without `tray_roi`;
+  cells inside a rotated / perspective `tray_roi` quad; the mm tracking gate (no jump to the
+  neighbour at 2 m); `--tile auto` planned from mm/px and re-planned after OOM (mocked SAM, stand-in
+  torch); profile scale before `scale.json`; undistortion (masks in sync, mapped back for the
+  dashboard; skipped when `events.csv` invalidates the profile); `resolution_flag` and the
+  warnings (run.json, CLI, dashboard). It also checks that the `test_segment` datasets still give
+  the plants of `tests/data/segment_baseline_35cm.json`, made before these changes.
 * `tests/test_segment_sam3.py` (optional) is skipped unless `.venv-sam` exists and SAM weights are
   in the Hugging Face cache. It runs the SAM backend on rendered synthetic seedling frames via
   `.venv-sam`.

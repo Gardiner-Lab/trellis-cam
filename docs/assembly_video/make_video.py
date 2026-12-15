@@ -70,22 +70,22 @@ COLORSCHEME = "Tomorrow"   # light background; replaced by a gradient in compose
 SCENES = [
     dict(id=0, kind="title", hold=5.0, chapter="Intro",
          title="Trellis Cam: case assembly",
-         caption="Pi 5 + Camera Module 3 Wide, long-cable (200 mm Z-fold) case"),
+         caption="Pi 5 + Camera Module 3 Wide, bio case, 200 mm Z-fold cable, USB-stick opening"),
     dict(id=1, title="Parts", anim=8, hold=3, chapter="Intro",
-         caption="Printed body + lid (wide, fold-200), Pi 5, Camera Module 3 Wide,\n200 mm Standard-Mini cable, 11 inserts, screws, heatsink, RTC cell, mount",
-         camA=[-15, 20, 92, 66, 0, 24, 840], camB=[-15, 20, 92, 64, 0, 50, 810],
+         caption="Printed bio body + lid (wide, fold-200, USB), Pi 5, Camera Module 3 Wide, 200 mm cable,\n11 inserts, screws, heatsink, RTC cell, USB stick, GoPro buckle, strip label + hang tag",
+         camA=[-15, 20, 92, 66, 0, 24, 860], camB=[-15, 20, 92, 64, 0, 50, 830],
          panel=True, check="INC-01"),
     dict(id=2, title="Heat-set inserts: camera bosses", anim=6, hold=3, chapter="Heat-set inserts",
          caption="4 × M2 inserts into the camera bosses (body, front wall).\nIron ~220 °C for these thin bosses; straight, light pressure, stop flush.",
          camA=[16, 46, 46, 44, 0, 18, 300], camB=[16, 46, 46, 42, 0, 44, 280],
          icons=["hot"], hot="220 °C", check="FIT-02"),
     dict(id=3, title="Heat-set inserts: Pi standoffs", anim=6, hold=2, chapter="Heat-set inserts",
-         caption="4 × M2.5 inserts into the Pi standoffs on the lid's back wall.\nIron ~230 °C. Lay the lid on its back so the standoffs point up.",
-         camA=[26, 31, 52, 36, 0, 14, 410], camB=[26, 31, 52, 34, 0, 36, 390],
+         caption="4 × M2.5 inserts into the Pi standoffs on the lid's back wall. Iron ~230 °C.\nLid on its back, propped clear of the mount fingers, standoffs pointing up.",
+         camA=[26, 31, 52, 36, 0, 14, 430], camB=[26, 31, 52, 34, 0, 36, 410],
          icons=["hot"], hot="230 °C", check="FIT-02"),
     dict(id=4, title="Heat-set inserts: lid screw blocks", anim=5, hold=2, chapter="Heat-set inserts",
          caption="3 × M3 inserts into the lid blocks (2 front, 1 back), ~230 °C.\nOnly 3: the 4th corner is next to the Wi-Fi antenna.",
-         camA=[24, 33, 78, 38, 0, 20, 330], camB=[24, 33, 78, 36, 0, 42, 320],
+         camA=[24, 33, 78, 38, 0, 20, 340], camB=[24, 33, 78, 36, 0, 42, 330],
          icons=["hot"], hot="230 °C", check="FIT-02"),
     dict(id=5, title="Window (optional)", anim=4, hold=2, chapter="Window, heatsink, ribbon",
          caption="Optional: glue the Ø15 × 1 mm window into the front pocket\nwith a thin bead of clear silicone. Let it cure before the camera goes in.",
@@ -94,8 +94,8 @@ SCENES = [
          caption="Stick the heatsink (max 10 mm tall) on the SoC, the big metal-lidded chip.\nHold boards by the edges; touch earth first.",
          camA=[28, 31, 50, 68, 0, 62, 320], camB=[28, 31, 50, 66, 0, 82, 300],
          icons=["esd"], check="FIT-13"),
-    dict(id=7, title="Cable into the Pi 5", anim=5, hold=4, chapter="Window, heatsink, ribbon",
-         caption="22-pin end into the CAM/DISP port nearer the Ethernet jack,\ncontacts away from the flap (toward Ethernet). Close the flap, tug gently.",
+    dict(id=7, title="200 mm cable into the Pi 5", anim=5, hold=4, chapter="Window, heatsink, ribbon",
+         caption="22-pin end of the 200 mm cable into the CAM/DISP port nearer the Ethernet jack,\ncontacts away from the flap (toward Ethernet). Close the flap, tug gently.",
          camA=[38, 50, 62, 52, 0, 44, 250], camB=[38, 50, 62, 50, 0, 64, 230],
          icons=["contacts", "power"], check="FIT-05"),
     dict(id=8, title="Pi 5 into the lid", anim=7, hold=3, chapter="Pi and RTC battery",
@@ -114,8 +114,8 @@ SCENES = [
          caption="Power up and run  rpicam-hello --list-cameras  (expect imx708_wide),\nthen  rpicam-still -o test.jpg.  Power down before touching the cable.",
          camA=[18, 40, 72, 76, 0, 26, 440], camB=[20, 40, 74, 76, 0, 20, 430],
          terminal=True, icons=["power"], check="BRG-04"),
-    dict(id=12, title="Fold the ribbon into a Z", anim=10, hold=3, chapter="Fold and close",
-         caption="Work from the camera: up, top fold over a ~6 mm round former,\ndown, bottom fold, back up. Never pinch or crease a fold.",
+    dict(id=12, title="Fold the 200 mm cable into a Z", anim=10, hold=3, chapter="Fold and close",
+         caption="Work from the camera: up, top fold over a ~6 mm round former,\ndown, bottom fold near the floor, back up. Never pinch or crease a fold.",
          camA=[20, 40, 74, 76, 0, 20, 430], camB=[26, 40, 78, 76, 0, 30, 390],
          icons=["crease"], check="FIT-05"),
     dict(id=13, title="Lower the lid", anim=7, hold=3, chapter="Fold and close",
@@ -124,25 +124,34 @@ SCENES = [
          icons=["crease"], check="FIT-06"),
     dict(id=14, title="Re-test, lid resting on", anim=3, hold=5, chapter="Fold and close",
          caption="With the lid resting on, repeat the rpicam test. Shine a torch up through\nthe floor vents: the bottom fold should look round, not flattened.",
-         camA=[24, 33, 16, 138, 0, 30, 400], camB=[24, 33, 16, 138, 0, 42, 390],
+         camA=[24, 33, 30, 136, 0, 30, 470], camB=[24, 33, 30, 136, 0, 42, 460],
          terminal=True, icons=["power"], check="FIT-05"),
-    dict(id=15, title="Lid screws", anim=6, hold=2, chapter="Screws, microSD, mount",
+    dict(id=15, title="Lid screws", anim=6, hold=2, chapter="Screws, microSD, USB stick",
          caption="3 × M3 × 8 button-head screws from underneath the floor.\nSnug, not tight: they go into heat-set inserts in PETG.",
-         camA=[24, 33, 8, 134, 0, 40, 380], camB=[24, 33, 8, 132, 0, 56, 360],
+         camA=[24, 33, 24, 132, 0, 40, 450], camB=[24, 33, 24, 130, 0, 56, 430],
          icons=["torque"], check="FIT-06"),
-    dict(id=16, title="microSD card", anim=4, hold=3, chapter="Screws, microSD, mount",
+    dict(id=16, title="microSD card", anim=4, hold=3, chapter="Screws, microSD, USB stick",
          caption="Push the flashed card in through the floor slot until it seats.\nTo remove it, grip the tail in the scoop with a fingernail.",
-         camA=[16, 30, 6, 128, 0, 22, 330], camB=[16, 30, 6, 128, 0, 36, 310],
+         camA=[16, 30, 22, 128, 0, 22, 400], camB=[16, 30, 22, 128, 0, 36, 380],
          check="FIT-07"),
-    dict(id=17, title="GoPro mount", anim=7, hold=3, chapter="Screws, microSD, mount",
-         caption="Slide the mount onto the 2 fingers, push the M5 thumb screw through\nand tighten {TORQUE}. Wet sites: vents and USB-C sideways or down.",
-         camA=[30, 33, 20, 98, 0, 48, 500], camB=[30, 33, 20, 100, 0, 64, 470],
-         icons=["torque"], check="FIT-12"),
-    dict(id=18, title="Hang it lens-down", anim=8, hold=3, chapter="Screws, microSD, mount",
-         caption="Lens down, centred over the tray, front face level.\nCM3 Wide: ~30-40 cm above the plants. Add a safety tether.",
-         camA=[56, 33, 20, 74, 0, 36, 460], camB=[50, 33, -140, 70, 0, 56, 1150],
-         check="FIT-12"),
-    dict(id=19, kind="end", hold=7, chapter="Screws, microSD, mount",
+    dict(id=17, title="USB stick", anim=4, hold=3, chapter="Screws, microSD, USB stick",
+         caption="Push a low-profile USB stick (e.g. SanDisk Ultra Fit) through the lid-top opening\ninto the outer USB 3.0 port. It stands ~13 mm proud: pinch it to pull it out.",
+         camA=[24, 33, 64, 60, 0, 34, 380], camB=[24, 33, 64, 58, 0, 52, 360]),
+    dict(id=18, title="Strip label; logo on the side", anim=6, hold=4, chapter="Label, mount, hang",
+         caption="58 × 15 mm strip label on the lid top, between the USB opening and the lens edge,\nbottom edge toward the lens. The Trellis logo is debossed in the side wall.",
+         camA=[30, 30, 74, 50, 0, 52, 360], camB=[24, 30, 50, 64, 0, 14, 420]),
+    dict(id=19, title="GoPro buckle on the back", anim=7, hold=3, chapter="Label, mount, hang",
+         caption="Slide the buckle onto the 2 fingers on the back, push the M5 thumb screw through,\ntighten {TORQUE}. Wet sites: vents and USB-C sideways or down.",
+         camA=[0, 33, 50, 70, 0, 222, 420], camB=[0, 33, 50, 72, 0, 244, 400],
+         icons=["torque"], check="FIT-12, MNT-03"),
+    dict(id=20, title="Hang it lens-down", anim=8, hold=3, chapter="Label, mount, hang",
+         caption="Lens down, centred over the tray: the case hangs plumb under the bolt.\nCM3 Wide: ~30-40 cm above the plants. Add a safety tether.",
+         camA=[10, 33, 40, 74, 0, 30, 520], camB=[10, 33, -140, 76, 0, 50, 1800],
+         check="MNT-01"),
+    dict(id=21, title="Hang tag on the arm", anim=5, hold=3, chapter="Label, mount, hang",
+         caption="Tie the 50 × 85 mm hang tag to the arm through its Ø5 hole (cable tie or string).\nIt carries the QR code and setup steps. Keep it off the vents and the lens.",
+         camA=[-16, 33, 108, 80, 0, 14, 500], camB=[-16, 33, 108, 82, 0, 30, 480]),
+    dict(id=22, kind="end", hold=7, chapter="Label, mount, hang",
          title="Done: Trellis Cam assembled",
          caption="Full steps: hardware/case/README.md, docs/BUILD.md; checks: docs/prototype/TEST_PLAN.md"),
 ]
@@ -210,7 +219,8 @@ def absolutise_includes(src: str, base: Path) -> str:
 
 
 def case_defines(args, src: str):
-    d = {"cam_variant": f'"{args.cam_variant}"', "cable": '"fold"', "cable_len": str(args.cable_len)}
+    d = {"cam_variant": f'"{args.cam_variant}"', "cable": '"fold"', "cable_len": str(args.cable_len),
+         "usb_a_cutout": "true" if args.usb_a else "false", "branding_face": f'"{args.branding_face}"'}
     has_style = re.search(r"^\s*style\s*=", src, re.M) is not None
     if args.style:
         if has_style:
@@ -218,6 +228,57 @@ def case_defines(args, src: str):
         else:
             print(f"WARNING: --style {args.style} ignored: trellis_case.scad has no `style` parameter yet")
     return d, has_style
+
+
+def deliverable_suffix(defines):
+    """hardware/case STL name suffix for a config, e.g. wide_fold200_usb_bio (README file table)."""
+    v = {k: str(x).strip('"') for k, x in defines.items()}
+    parts = []
+    if v.get("cam_variant") == "wide":
+        parts.append("wide")
+    if v.get("cable") == "fold":
+        parts.append(f"fold{v.get('cable_len', '200')}")
+    if v.get("usb_a_cutout") == "true":
+        parts.append("usb")
+    if v.get("style") == "bio":
+        parts.append("bio")
+    return "_".join(parts)
+
+
+def stl_arg(p: Path) -> str:
+    try:
+        return p.relative_to(HERE).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def read_stl(path: Path) -> np.ndarray:
+    """Triangles (n, 3, 3) from an ASCII or binary STL."""
+    data = path.read_bytes()
+    if data[:5] == b"solid" and b"facet" in data[:400]:
+        v = np.array(re.findall(rb"vertex\s+(\S+)\s+(\S+)\s+(\S+)", data), dtype=np.float64)
+        return v.reshape(-1, 3, 3)
+    n = int.from_bytes(data[80:84], "little")
+    rec = np.frombuffer(data, dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]),
+                        count=n, offset=84)
+    return rec["v"].astype(np.float64)
+
+
+def write_assembled_stl(src: Path, dst: Path, part: str, dims):
+    """Binary STL of a hardware/case deliverable, turned from print orientation back into the
+    assembled one.  OpenSCAD 2021.01 spends ~20 s parsing the ASCII bio lid in every frame;
+    a binary STL imports in well under a second."""
+    OL, OW, H = dims[0], dims[1], dims[2]
+    tri = read_stl(src)
+    x, y, z = tri[..., 0].copy(), tri[..., 1].copy(), tri[..., 2].copy()
+    if part == "body":         # print = translate([0,0,OL]) rotate([0,90,0])
+        tri[..., 0], tri[..., 1], tri[..., 2] = OL - z, y, x
+    else:                      # lid: print = translate([0,OW,H]) rotate([180,0,0])
+        tri[..., 0], tri[..., 1], tri[..., 2] = x, OW - y, H - z
+    rec = np.zeros(len(tri), dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    rec["v"] = tri.astype("<f4")
+    hdr = f"assembled from {src.name}".encode()[:80].ljust(80, b" ")
+    dst.write_bytes(hdr + len(tri).to_bytes(4, "little") + rec.tobytes())
 
 
 def dflags(d):
@@ -267,22 +328,32 @@ def prepare(args, openscad):
                       'else if (which == "lid") lid();\n'
                       'else if (which == "brand_inlay") brand_inlay();\n')
     stls = {}
+    print_orient = {}          # part -> True if the STL is a hardware/case deliverable (print orientation)
     jobs = []
+    newest_scad = max(p.stat().st_mtime for p in files)
     for p in parts:
         out = CACHE / f"{p}_{key}.stl"
+        deliv = CASE_DIR / f"{p}_{deliverable_suffix(defines)}.stl"
+        if (p != "brand_inlay" and not out.exists() and not getattr(args, "no_deliverables", False)
+                and deliv.exists() and deliv.stat().st_mtime >= newest_scad):
+            # the committed STL for exactly this config, newer than every .scad: reuse it instead of a
+            # 3-20 min CGAL render (the bio lid is the slow one).  assembly_anim.scad turns it back.
+            stls[p] = deliv
+            print_orient[p] = True
+            print(f"prepare: {p}: reusing {deliv.relative_to(REPO).as_posix()} (newer than every .scad)")
+            continue
         stls[p] = out
+        print_orient[p] = False
         if not out.exists():
             jobs.append((p, out))
     t0 = time.time()
-    if jobs:
-        print(f"prepare: rendering {', '.join(p for p, _ in jobs)} to STL (CGAL, once per geometry version) ...")
-        with cf.ThreadPoolExecutor(len(jobs)) as ex:
-            futs = [ex.submit(run, [openscad, "-o", str(o), "--export-format", "binstl",
-                                    "-D", f'which="{p}"'] + dflags(defines) + [str(driver)])
-                    for p, o in jobs]
-            for f in futs:
-                f.result()
-        print(f"prepare: STLs done in {time.time() - t0:.0f} s")
+    # one CGAL job at a time: the bio lid needs several GB of RAM on its own
+    for p, o in jobs:
+        print(f"prepare: rendering {p} to STL (CGAL, once per geometry version) ...", flush=True)
+        t1 = time.time()
+        run([openscad, "-o", str(o), "--export-format", "binstl", "-D", f'which="{p}"']
+            + dflags(defines) + [str(driver)])
+        print(f"prepare: {p} done in {time.time() - t1:.0f} s", flush=True)
     # dimensions for the record
     echo = CACHE / f"dims_{key}.echo"
     if not echo.exists():
@@ -291,7 +362,17 @@ def prepare(args, openscad):
         run([openscad, "-o", str(echo)] + dflags(defines) + [str(CACHE / "dims_driver.scad")])
     dims = re.search(r"DIMS = \[([^\]]*)\]", echo.read_text())
     stl_hashes = {p: sha(s) for p, s in stls.items()}
-    return dict(defines=defines, has_style=has_style, key=key, stls=stls, scad_hashes=hashes,
+    dimv = [float(x) for x in dims.group(1).split(",")]
+    for p in parts:
+        if print_orient.get(p):
+            src = stls[p]
+            asm = CACHE / f"{p}_{key}_from_{deliverable_suffix(defines)}.stl"
+            if not asm.exists() or asm.stat().st_mtime < src.stat().st_mtime:
+                write_assembled_stl(src, asm, p, dimv)
+            stl_hashes[p + "_source"] = sha(src)
+            stls[p], print_orient[p] = asm, False
+            stl_hashes[p] = sha(asm)
+    return dict(defines=defines, has_style=has_style, key=key, stls=stls, po=print_orient, scad_hashes=hashes,
                 stl_hashes=stl_hashes, dims=dims.group(1) if dims else "?", prep_s=time.time() - t0)
 
 
@@ -325,10 +406,12 @@ def render_frame(openscad, out, sc, u, prep, size, draft):
            "--camera=" + ",".join(f"{v:.3f}" for v in cam), "--projection=p",
            f"--colorscheme={COLORSCHEME}",
            "-D", f"scene={sc['id']}", "-D", f"t={u:.5f}", "-D", f"draft={'true' if draft else 'false'}",
-           "-D", f'body_stl="cache/{prep["stls"]["body"].name}"',
-           "-D", f'lid_stl="cache/{prep["stls"]["lid"].name}"']
+           "-D", f'body_stl="{stl_arg(prep["stls"]["body"])}"',
+           "-D", f'lid_stl="{stl_arg(prep["stls"]["lid"])}"',
+           "-D", f'body_po={"true" if prep["po"]["body"] else "false"}',
+           "-D", f'lid_po={"true" if prep["po"]["lid"] else "false"}']
     if "brand_inlay" in prep["stls"]:
-        cmd += ["-D", f'inlay_stl="cache/{prep["stls"]["brand_inlay"].name}"']
+        cmd += ["-D", f'inlay_stl="{stl_arg(prep["stls"]["brand_inlay"])}"']
     cmd += ["-D", f'torque_note="{TORQUE_SHORT}"']
     cmd += dflags(prep["defines"]) + [str(ANIM_SCAD)]
     for attempt in range(3):
@@ -471,6 +554,8 @@ def scene_overlay(sc, step_no, n_steps, size):
     d.rectangle([int(24 * s), y0 + int(10 * s), int(30 * s), h - int(28 * s)], fill=GREEN + (255,))
     for i, ln in enumerate(lines):
         d.text((int(48 * s), y0 + int(13 * s) + i * lh), ln, font=cfnt, fill=(245, 245, 240))
+        if d.textlength(ln, font=cfnt) > w - int(72 * s):
+            print(f"WARNING: scene {sc['id']} caption line too wide: {ln!r}")
     # warning icons, right side above the caption
     icons = sc.get("icons", [])
     isz = int(78 * s)
@@ -487,13 +572,14 @@ def scene_overlay(sc, step_no, n_steps, size):
     if sc.get("panel"):
         pf = font(int(20 * s))
         pb = font(int(21 * s), True)
-        items = ["Body + lid (PETG): *_wide_fold200.stl", "Raspberry Pi 5 + heatsink (<= 10 mm)",
+        items = ["Body + lid (PETG): *_wide_fold200_usb_bio.stl", "Raspberry Pi 5 + heatsink (<= 10 mm)",
                  "Camera Module 3 Wide", "Standard-Mini cable, 200 mm", "4 x M2 insert + M2 x 5",
                  "4 x M2.5 insert + M2.5 x 6", "3 x M3 insert + M3 x 8 button head",
-                 "RTC battery (optional)", "microSD card (flashed)", "GoPro mount + M5 thumb screw",
+                 "RTC battery (optional)", "microSD card (flashed)", "Low-profile USB stick",
+                 "GoPro buckle + M5 thumb screw", "58 x 15 strip label + hang tag",
                  "Tools: insert iron, ~6 mm round former"]
         x0p, y0p = int(24 * s), int(96 * s)
-        pw = int(370 * s)
+        pw = int(400 * s)
         ph = int(36 * s) + len(items) * int(27 * s)
         d.rounded_rectangle([x0p, y0p, x0p + pw, y0p + ph], radius=int(12 * s), fill=(255, 255, 255, 220))
         d.text((x0p + int(14 * s), y0p + int(8 * s)), "You need", font=pb, fill=BROWN)
@@ -613,7 +699,7 @@ def detect_torque():
     global TORQUE_TEXT, TORQUE_SHORT
     txt = (CASE_DIR / "README.md").read_text(encoding="utf-8", errors="ignore").lower()
     if re.search(r"(1/4|\u00bc|quarter)[ -]?turn", txt):
-        TORQUE_TEXT = "finger-tight + 1/4 turn"
+        TORQUE_TEXT = "finger-tight + \u00bc turn, no pliers"
         TORQUE_SHORT = "finger-tight + 1/4 turn"
 
 
@@ -622,10 +708,15 @@ def main():
     ap.add_argument("--draft", action="store_true", help="640x360, ~1/6 of the frames, fast")
     ap.add_argument("--hd", action="store_true", help="1920x1080 instead of 1280x720")
     ap.add_argument("--scene", type=str, default="", help="comma list of scene ids to render (e.g. 12 or 10,11)")
-    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) - 2))
-    ap.add_argument("--style", type=str, default="", help='case style, e.g. "bio" (only if the .scad has style=)')
+    ap.add_argument("--workers", type=int, default=2,
+                    help="parallel OpenSCAD preview processes (default 2: the bio STLs make each one ~1 GB)")
+    ap.add_argument("--style", type=str, default="bio", help='case style: "bio" (default, the printed case) or "classic"')
     ap.add_argument("--cam-variant", default="wide")
     ap.add_argument("--cable-len", type=int, default=200)
+    ap.add_argument("--no-usb-a", dest="usb_a", action="store_false", help="case without the lid-top USB-A opening")
+    ap.add_argument("--branding-face", default="side", choices=["side", "top"])
+    ap.add_argument("--no-deliverables", action="store_true",
+                    help="always CGAL-render body/lid into cache/ instead of reusing hardware/case/*.stl")
     ap.add_argument("--out", type=str, default="")
     ap.add_argument("--keep-frames", action="store_true")
     ap.add_argument("--rerender", action="store_true", help="ignore cached frames")
@@ -705,7 +796,7 @@ def main():
     fade = 0 if args.draft else 8
     tcur = 0.0
     chapters, subs = [], []
-    sheet_want = {2: 0.9, 8: 0.9, 12: 0.75, 13: 1.0, 18: 1.0}
+    sheet_want = {12: 0.75, 17: 1.0, 18: 1.0, 19: 1.0, 20: 1.0}
     sheet = []
     last_hero = None
     t1 = time.time()

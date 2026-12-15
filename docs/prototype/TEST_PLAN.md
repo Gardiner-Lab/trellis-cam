@@ -6,7 +6,7 @@ Conventions:
 - `$` = a command on the Pi (SSH). `PS>` = PowerShell on the Windows laptop. **Bold** = a label in the web UI.
 - `<user>` = the Pi user name. `<pi>` = `trellis-01.local` (lab Wi-Fi) or `10.42.0.1` (hotspot).
 - **Camera lock:** the `trellis-cam` service holds the camera. Before any `rpicam-*` command or Picamera2 snippet, run `$ sudo systemctl stop trellis-cam`, and afterwards run `$ sudo systemctl start trellis-cam`.
-- **Software under test:** frame averaging and RAW/DNG capture were still being written when this plan was drafted. Test CAM-12/CAM-13 against the commit that contains them, and record that commit (or the code hash, see 1.2).
+- **Software under test:** frame averaging, RAW/DNG capture, auto-adjust, USB plug-and-play storage and the setup and calibration wizards were added after the first draft of this plan. Record the commit under test (or the code hash, see 1.2) and test them against it.
 - **API shortcuts** used in some tests (same effect as the UI; the request blocks until the photo is saved):
   - `curl -s -X POST http://localhost/api/capture`: **Capture now**.
   - `curl -s -X POST -H 'Content-Type: application/json' -d '{"camera":{"averaging":{"frames":4}}}' http://localhost/api/config`: change one setting. The patch is merged into the config, and the change is logged to `events.csv`.
@@ -23,15 +23,16 @@ Conventions:
 |---|---|
 | Computer | Raspberry Pi 5, **1 GB** |
 | Camera | Camera Module 3 **Wide** (IMX708, 102° × 67°), mounted rotated 180° (software flips both axes) |
-| Case | `hardware/case/body_wide.stl` + `lid_wide.stl` (PETG), `cooling = passive`, `pwr_button = pin`, `mount_pos = bottom` |
-| Cable | 38 mm 22→15-pin "Zero stub" (official SC0004 / BerryBase RPIZ-FLEX-038), same-side contacts assumed |
+| Case | Bio case `hardware/case/body_wide_fold200_usb_bio.stl` + `lid_wide_fold200_usb_bio.stl` (PETG): folded 200 mm cable, USB-A stick opening, logo on the side, `cooling = passive`, `pwr_button = pin`, back GoPro mount (`mount_pos = back`, `mount_hole_h = 13`; thumb screw finger-tight + ¼ turn) |
+| Cable | Official Standard–Mini **200 mm** 22→15-pin (SC1892), folded in a Z inside the case (`cable = "fold"`, `cable_len = 200`), same-side contacts assumed |
 | Power | Official **15 W** USB-C PSU (5.1 V 3 A) |
-| Storage | 128 GB high-endurance microSD (SanDisk High Endurance SDSQQNR-128G) |
+| Storage | 128 GB high-endurance microSD (SanDisk High Endurance SDSQQNR-128G) for the OS; photos on a **SanDisk Ultra Fit 256 GB** USB stick (plug-and-play, `storage.usb.enabled: true` by default) |
+| Labels | Bio strip label (58 × 15 mm, lid top) + hang tag (`hardware/label`, `--layout bio`); no password or PIN on either |
 | Cooling | Passive stick-on heatsink, ≤ 10 mm tall |
 | Clock | Optional official RTC battery (ML-2020 rechargeable) on J5 |
-| Scene | Tray of ~20 seedlings, top-down. Wide at 30–40 cm (recommended); also 1 m (the user's eventual height) |
+| Scene | Tray of ~20 seedlings, top-down. Wide at 30–40 cm (typical); also 1 m and, if possible, 2 m (supported range 0.35–2 m; expected values in [MOUNTING_DISTANCE.md](../research/MOUNTING_DISTANCE.md)) |
 
-**Software:** `device/trellis_cam` (capture service, web UI, calibration, exposure/focus checks, dark-skip, event log, averaging, RAW), `device/ble`, `device/install.sh`, `hotspot.sh`, `diagnose.sh`, `desktop/trellis_render`, `desktop/trellis_dashboard`.
+**Software:** `device/trellis_cam` (capture service, web UI, calibration, exposure/focus checks, dark-skip, event log, averaging, RAW, auto-adjust, USB stick storage, setup wizard `/setup`, calibration wizard `/calibrate`), `device/ble`, `device/install.sh`, `hotspot.sh`, `diagnose.sh`, `usb_storage.sh`, `desktop/trellis_render`, `desktop/trellis_dashboard`, `desktop/trellis_calib`, `desktop/trellis_segment` (colour backend in `.venv`, SAM 3.1 in `.venv-sam`).
 
 **Out of scope (later plans):** HQ Camera + 2.8–12 mm lens and the HQ case (`hardware/case/hq/`), the Pi Zero 2 W build, the Active Cooler variant (unless Phase 6 calls for it), AI HAT and the other items in `docs/ideas/PI5_FEATURES.md`. Tests that only make sense with the HQ are kept as `N/A` placeholders so they aren't forgotten.
 
@@ -56,6 +57,7 @@ Fill this in once at the start, and again whenever something changes (OS update,
 | Cable | Brand, length, contact sides (INC-04) | |
 | PSU | Model, rating on the label | |
 | microSD | Brand, model, capacity, H2testw/f3 result (INC-02) | |
+| USB stick(s) | Brand, model, capacity, file system, volume label (or none) for each stick used in Phase 11 | |
 | Heatsink | Brand, height | |
 | RTC battery | Fitted yes/no | |
 | Phones | iPhone model + iOS version; Android model + Android version + vendor skin; nRF Connect version | |
@@ -90,27 +92,33 @@ One person can hold several roles. The field user should be someone who hasn't r
 | 2–3 different GoPro-style mounts (official clamp, a generic 3-prong arm, a suction or tripod adapter) + M5 thumb screws | 1, 7 |
 | Rigid stand/boom for 30 cm, 40 cm and 1 m above the tray; phone spirit-level app | 7 |
 | Grow lights on a timer; humidity dome; spray bottle | 7, 8 |
-| Spare microSD (for Phase 10 on a fresh card) and a spare 38 mm cable | 1, 10 |
+| Spare microSD (for Phase 10 on a fresh card) and a spare 200 mm cable; a ~6 mm round former (drill shank or pencil) and a torch for the cable fold | 1, 10 |
 | Optional: a heated room, or a box with a lamp, to reach ~30 °C ambient | 6 |
+| USB sticks: the SanDisk Ultra Fit 256 GB, plus a second stick of a different size (e.g. 32–128 GB), both **unlabelled** (no volume name); a small nearly-full stick (or one filled with dummy files) for the full alert | 11 |
+| Phone with **nRF Connect** for reading the BLE Status characteristic | 11 |
+| Desktop: `.venv-sam` with SAM 3.1/SAM 3 weights (Hugging Face access granted and `hf auth login` done by the user), an NVIDIA GPU if available; an annotation tool (CVAT, Labelme or GIMP) | 9 |
+| Printed bio labels (strip + hang tag) on the label printer or A4 sheet | 1 |
 
 ### 1.5 Effort estimate
 
 | Phase | Tests | Hands-on | Elapsed (incl. unattended) |
 |---|---|---|---|
 | 0 Incoming inspection | 5 | 2 h | 4 h (H2testw on 128 GB runs 2–3 h) |
-| 1 Print & fit | 18 | 7–9 h | 2 days (≈ 10–14 h print time, plus a reprint if a fit fails) |
+| 1 Print & fit | 22 | 8–10 h | 2 days (≈ 10–14 h print time, plus a reprint if a fit fails) |
 | 2 Bring-up | 9 | 3 h | ½ day |
-| 3 Camera & image pipeline | 16 | 8–10 h | 1½ days |
-| 4 Networking & access | 13 | 5 h | 1 day |
+| 3 Camera & image pipeline | 18 | 9–11 h | 1½ days |
+| 4 Networking & access | 15 | 6 h | 1 day |
 | 5 Time & power | 8 | 5 h | 1 day + 1 night |
-| 6 Thermal | 4 | 2 h | ½ day (logging runs unattended) |
+| 6 Thermal | 5 | 3 h | ½ day (logging runs unattended) |
 | 7 Imaging the seedling tray | 10 | 6 h | 2 days (incl. one night and a 24 h dry run) |
 | 8 Soak test | 8 | 3–4 h (≈ 20 min/day) | 7 days |
-| 9 Desktop pipeline | 9 | 5 h | 1 day |
+| 9 Desktop pipeline | 11 | 8 h (incl. ~2 h hand annotation) | 1½ days |
 | 10 Documentation check | 5 | 4 h | ½ day |
-| **Total** | **105** | **≈ 50–56 h (≈ 7 person-days)** | **≈ 3 weeks** calendar, with the soak test the long pole |
+| 11 USB stick storage | 5 | 4 h | 1 day |
+| 12 Measurement calibration wizard | 4 | 3 h | ½ day |
+| **Total** | **125** | **≈ 62–68 h (≈ 8–9 person-days)** | **≈ 3 weeks** calendar, with the soak test the long pole |
 
-Phases 0–2 are sequential. Phase 3, 4 and 5 can be interleaved. Start Phase 8 as soon as Phase 7 has fixed the height, interval and thresholds; do Phase 9 and 10 during the soak, on the data collected so far.
+Phases 0–2 are sequential. Phase 3, 4, 5, 11 and 12 can be interleaved (Phase 12 needs the final height from Phase 7). Start Phase 8 as soon as Phase 7 has fixed the height, interval and thresholds; do Phase 9 and 10 during the soak, on the data collected so far.
 
 ---
 
@@ -125,7 +133,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **Pre:** all parts from `hardware/ORDERING.md` delivered.
 - **Steps:**
   1. Tick off every line of `hardware/BOM.md` (minimal build + optional parts ordered).
-  2. Check specifically: Pi 5 **1 GB** (label on the box/board); camera label **"Camera Module 3 Wide"** (not NoIR: NoIR boards are marked, and the lens has no IR filter); cable has **one narrow (22-pin, 0.5 mm) and one wide (15-pin, 1 mm) end**, ~38 mm; RTC battery is the official **rechargeable ML-2020** with a JST plug (never a CR2032); screws M2 × 5, M2.5 × 6, **3 ×** M3 × 8 ISO 7380, M5 thumb screw (try a M5 nut; it must **not** be 1/4"-20); heat-set inserts M2/M2.5/M3 sized for the case (`m*_insert_d`).
+  2. Check specifically: Pi 5 **1 GB** (label on the box/board); camera label **"Camera Module 3 Wide"** (not NoIR: NoIR boards are marked, and the lens has no IR filter); cable has **one narrow (22-pin, 0.5 mm) and one wide (15-pin, 1 mm) end**, ~200 mm (official Standard–Mini SC1892); RTC battery is the official **rechargeable ML-2020** with a JST plug (never a CR2032); screws M2 × 5, M2.5 × 6, **3 ×** M3 × 8 ISO 7380, M5 thumb screw (try a M5 nut; it must **not** be 1/4"-20); heat-set inserts M2/M2.5/M3 sized for the case (`m*_insert_d`).
 - **PASS:** every BOM item present and the variant matches. Spares noted.
 - **Record:** part numbers, shop, lot/date codes; photo of all parts.
 - **If it fails →** `hardware/BOM.md` §9 "Things I couldn't verify"; reorder.
@@ -140,19 +148,19 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** return the card; TROUBLESHOOTING.md §8.3.
 
 #### INC-03 Power supply rating and plug
-- **Purpose:** the BOM uses the 15 W PSU, but the case README dimensions are for the 27 W PSU plug (overmold 12 × 7 mm). The quick-start notes list "power supply rating" as unverified for the Pi 5 build.
+- **Purpose:** the BOM uses the 15 W PSU. Its overmould (12 × 8.25 mm, from the Raspberry Pi product brief) leaves only 0.25 mm in the case's 13.5 × 8.5 mm USB-C cutout (BOM §1a), so measure the real plug.
 - **Steps:**
   1. Read the label: 5.1 V, 3.0 A (15.3 W), USB-C, official Raspberry Pi.
   2. Measure the plug overmold with calipers (width × thickness × length).
   3. With the USB-C power meter: no-load output voltage.
-- **PASS:** label ≥ 5.1 V 3 A; overmold ≤ 13 × 8 mm (the case cutout is 13.5 × 8.5 mm); no-load voltage 5.0–5.25 V.
+- **PASS:** label ≥ 5.1 V 3 A; overmold ≤ 13 × 8.3 mm (the case cutout is 13.5 × 8.5 mm); no-load voltage 5.0–5.25 V.
 - **Record:** label values, overmold dimensions, voltage.
 - **If it fails →** FIT-08; `hardware/case/README.md` "Bill of materials" (power line).
 
 #### INC-04 Camera cable contact sides
 - **Purpose:** open issue 1. The case assumes a **same-side** cable (contacts on the same face at both ends).
-- **Steps:** look at both ends of the 38 mm cable (and the spare). Note on which face the exposed contacts are at each end. Photograph both ends against a ruler.
-- **PASS:** information recorded (the functional verdict is FIT-05 + BRG-04).
+- **Steps:** lay the 200 mm cable (and the spare) flat and look at both ends. Note on which face the exposed contacts are at each end. Photograph both ends against a ruler.
+- **PASS:** information recorded (the functional verdict is FIT-16 + BRG-04).
 - **Record:** "same-side" or "opposite-side", measured length.
 - **If it fails →** n/a (information only).
 
@@ -181,7 +189,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 ### Phase 1: Print & fit
 
 #### FIT-01 Print both parts
-- **Pre:** `body_wide.stl`, `lid_wide.stl`; PETG, 0.2 mm layers, 3–4 perimeters, 25–30 % infill, no supports, 3–5 mm brim on the body (case README "Printing"). Body front face down; lid top down.
+- **Pre:** `body_wide_fold200_usb_bio.stl`, `lid_wide_fold200_usb_bio.stl`; PETG, 0.2 mm layers, 3–4 perimeters, 25–30 % infill, no supports, 3–5 mm brim on the body (case README "Printing"). Body front face down; lid top down.
 - **Steps:** print; remove the brim; inspect bridges (microSD slot 13 mm bridge, floor slots), the 45° lens cone, the teardrop standoffs, the GoPro fingers; measure the overall size and check flatness of the floor and front face on glass.
 - **PASS:** no failed bridges or layer splits; warp ≤ 0.3 mm over the front face; lid and body nest by hand.
 - **Record:** print time, mass, slicer settings, photos of defects.
@@ -200,13 +208,14 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** case README assumed `pi_standoff_h`, standoff positions.
 
 #### FIT-04 Camera on the bosses
-- **Steps:** peel the lens film (BUILD.md §3.3). Fit the 15-pin end of the cable first. Place the camera connector edge **up**, lens through the bore; 4 × M2 × 5, snug only.
+- **Steps:** peel the lens film (BUILD.md §3.3). Fit the 15-pin end of the cable first (contacts toward the camera PCB). Slide the camera in from behind between the cage fences, connector edge **up**, lens through the bore; 4 × M2 × 5, snug only.
 - **PASS:** lens centred in the bore with visible clearance all round (no rubbing); PCB flat (no visible bow); the Wide's lens tip doesn't protrude past the front face or the window pocket.
 - **Record:** clearance estimate; photo from the front.
 - **If it fails →** `nose_d`, `cam_variant = "wide"` in the .scad.
 
-#### FIT-05 Ribbon: contact orientation on the Pi 5 and the 38 mm cable ★
-- **Purpose:** open issues 1 and 2 (`hardware/case/README.md`; BUILD.md §3.2). The contact side at the Pi 5 connector, and whether the Zero stub cable works on a Pi 5, have never been checked.
+#### FIT-05 Ribbon: contact orientation on the Pi 5 and the 38 mm cable (stub alternative)
+- **Result:** `N/A` for the prototype build, which uses the folded 200 mm cable (FIT-15–FIT-17). Run it only if a unit is built with the 38 mm stub and `body_wide.stl` / `lid_wide.stl`.
+- **Purpose:** open issues 1 and 2 (`hardware/case/README.md`). The contact side at the Pi 5 connector, and whether the Zero stub cable works on a Pi 5, have never been checked.
 - **Steps:**
   1. Lid upside down, Pi fastened, case **open**. Lift the flap of the CAM/DISP connector nearer the Ethernet jack.
   2. Insert the 22-pin end with the contacts **facing away from the flap** (expected: toward the Ethernet jack). Close the flap.
@@ -215,7 +224,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
   5. Close the case (FIT-06) and repeat BRG-04 and one capture.
 - **PASS:** cable fits without a twist; camera detected before **and** after closing; no visible crease; slack loop stays clear of the heatsink.
 - **Record:** which face the contacts face at each connector; whether same-side or opposite-side was needed; photo of the bend.
-- **If it fails →** reverse/reseat (BUILD.md §9 table, "no cameras"); try an opposite-side cable of the same length; TROUBLESHOOTING.md §2.1, §11.5.
+- **If it fails →** reverse/reseat (BUILD.md §9 table, "no cameras"); if the camera end arrives contacts-away, add one half twist along run 2 (BUILD.md §3.2); TROUBLESHOOTING.md §2.1, §11.5.
 
 #### FIT-06 Close the lid: screws, front wall, 4th corner ★
 - **Purpose:** open issues 5 (three lid screws) and 6 (front wall bowing).
@@ -226,20 +235,20 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
   4. Repeat after 24 h (PETG creep) and after Phase 6 (heat).
 - **PASS:** front-wall gap ≤ 0.5 mm along the whole edge, no outward bow visible; no rattle; the free corner moves ≤ 0.5 mm under finger pressure.
 - **Record:** gaps (mm) at 3 points, at 0 h / 24 h / after Phase 6.
-- **If it fails →** case README open issues 5–6 (foam pad, hot glue, lower `tol`).
+- **If it fails →** case README open issues 5–6 (foam pad, hot glue, lower `tol`); folded cable bunching up: TROUBLESHOOTING.md §11.6.
 
 #### FIT-07 microSD reach through the floor slot ★
 - **Purpose:** open issue 3. The socket position and card overhang are assumed; the Pi 5 socket is assumed **not** to be push-push.
 - **Steps:** with the case closed, insert the card through the floor slot until it seats; boot (LED activity); shut down; remove it with a fingernail in the scoop. Repeat 5 times. Try once with a short fingernail (second person).
 - **PASS:** 5/5 insertions seat and boot; 5/5 removals without tools (tweezers allowed as a documented fallback, but note it); card not damaged.
 - **Record:** successes, whether tools were needed, whether the socket is push-push (record it: the docs assume not).
-- **If it fails →** reduce `sd_gap` (min ~0.8) or deepen the scoop (case README open issue 3).
+- **If it fails →** reduce `sd_gap` (min ~0.8) or deepen the scoop (case README open issue 3); TROUBLESHOOTING.md §8.1 (removing the card).
 
 #### FIT-08 USB-C plug fit ★
 - **Steps:** plug the 15 W PSU into the side-wall cutout with the case closed; wiggle gently; route the cable downward in a drip loop.
 - **PASS:** plug seats fully (Pi boots, PSU not intermittent while wiggling); the back screw block doesn't stop the plug; no strain on the socket with the cable hanging.
 - **Record:** fit (tight/ok/loose), any rubbing.
-- **If it fails →** case README "USB-C cutout"; INC-03.
+- **If it fails →** case README "USB-C cutout"; INC-03; TROUBLESHOOTING.md §11.7.
 
 #### FIT-09 Power-button pin hole (mechanical)
 - **Steps:** case closed, Pi off (no power). Insert a straightened paper clip through the Ø2.2 hole next to the microSD slot; feel for the plunger click.
@@ -278,6 +287,42 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **PASS:** real antenna area inside the assumed zone; no added metal within 3 mm.
 - **Record:** photo with the zone marked.
 - **If it fails →** `ant_b` in the .scad.
+
+#### FIT-15 Fold200 cable: ribbon width vs the cage (`fpc_w`) ★
+- **Purpose:** case README open issue 12. The cage fences and wedge lips are placed for a 16 mm ribbon (`fpc_w = 16`); they only hold a ribbon ≥ ~14 mm wide.
+- **Steps:** with calipers, measure the 200 mm cable's width along its long middle section (at 3 points), at the 15-pin end and at the 22-pin end, and its thickness with the shield. Lay the cable in the printed body's cage between the side fences, without folding, and check that both edges sit under the lips.
+- **PASS:** middle-section width ≥ 14 mm and within ± 0.5 mm of `fpc_w` (16); the ribbon slides between the fences without binding; the lips overlap both edges.
+- **Record:** widths (3 points + both ends), thickness, fit in the cage.
+- **If it fails →** re-export with `-D fpc_w=<measured>` (case README *Parameters*, open issue 12); TROUBLESHOOTING.md §11.6.
+
+#### FIT-16 Fold200 cable: contact side and detection before and after folding ★
+- **Purpose:** case README open issue 1 and *Contacts and cable orientation*. Replaces FIT-05 for the fold200 build. The official Standard–Mini cable is assumed same-side; the folds are all in one plane, so no twist should be needed.
+- **Steps:** follow `hardware/case/README.md`, fold variant, *Assembly* steps 2–8:
+  1. Lay the cable flat: both ends' gold contacts face the same way (INC-04)?
+  2. Pi end: contacts **away from the flap** (toward the Ethernet jack). Camera end: contacts **toward the camera PCB**.
+  3. Before folding: `$ rpicam-hello --list-cameras` (BRG-04).
+  4. Form the Z over the ~6 mm former (runs 3, 2, 1), close the lid slowly, and repeat BRG-04 + `rpicam-still -o test.jpg` with the lid resting on; then again with the 3 × M3 fastened.
+- **PASS:** `imx708_wide` detected before folding, after closing and after screwing; no half-twist needed (or, if one was needed, it is spread along run 2 and recorded); the lid closes without force; no crease.
+- **Record:** contact face at each end; same-side or opposite-side; twist yes/no; number of re-dresses needed; photos of the folds before closing.
+- **If it fails →** TROUBLESHOOTING.md §11.6, §2.1; re-seat checks in case README step 9.
+
+#### FIT-17 Fold200 cable: torch check through the floor vents
+- **Purpose:** the bottom fold must stay round and clear of the heatsink after closing (case README open issue 12, "Thickness and spring-back").
+- **Steps:** case closed and screwed. Shine a torch up through the floor vents under the cable pack. Repeat after 24 h, after THM-05 and at the end of Phase 8.
+- **PASS:** bottom fold visible, round (not flattened or creased) and not touching the heatsink at every check; camera still detected (Status → Camera "Camera Module").
+- **Record:** photo through the vents at each check; any movement of the pack.
+- **If it fails →** re-dress the folds, a drop of tape on the middle run (TROUBLESHOOTING.md §11.6).
+
+#### FIT-18 Bio labels: QR scan from the printed strip and hang tag ★
+- **Purpose:** the strip's QR uses 0.45 mm modules and was only verified in software (`hardware/label/README.md`, *QR check on the strip*; `tests/test_labels.py`). Check the real print.
+- **Pre:** `python make_labels.py my_cams.csv -o labels_out --layout bio` printed at **100 %** on the lab printer (check the 100 mm ruler); strip stuck on the lid top in front of the USB-A opening; hang tag on the mount arm.
+- **Steps:**
+  1. Phone joined to the camera's hotspot (NET-01). Scan the strip's QR with the iPhone camera app and the Android camera/Lens, from ~15–30 cm, in room light and under the grow lights, with the case hanging lens-down.
+  2. Same for the hang tag's QR.
+  3. Read both labels: camera ID, Wi-Fi name, "Password: see lab password store", `10.42.0.1/setup` hint on the tag.
+- **PASS:** both QRs open `http://10.42.0.1/` on both phones within 3 s of aiming; the strip fits the flat lid-top area without overhanging the USB-A opening; **no Wi-Fi password and no BLE PIN** printed anywhere; text readable at arm's length.
+- **Record:** printer + dpi, scan success per phone/label/light, distance, photo of both labels on the case.
+- **If it fails →** `--strip-size`, `--layout bio-strip-back,hang-tag` (label README); TROUBLESHOOTING.md §11.10.
 
 #### MNT-01 Hang test, 5× weight (M1)
 - **Purpose:** the strengthened back GoPro mount (case README *GoPro mount*; FEA in `hardware/case/fea/RECOMMENDATIONS.md`) holds 5× its weight for a day without creep or cracking.
@@ -331,11 +376,11 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** TROUBLESHOOTING.md §1.1.
 
 #### BRG-04 Camera detected (`imx708_wide`) ★
-- **Pre:** case open first time (FIT-05), then closed. Service not installed yet, or stopped.
+- **Pre:** case open first time (FIT-16), then closed. Service not installed yet, or stopped.
 - **Steps:** `$ rpicam-hello --list-cameras`
 - **PASS:** lists `imx708_wide` with a 4608x2592 mode (also 2304x1296 and 1536x864 modes expected); no errors in `dmesg | grep -iE 'imx708|csi|rp1-cfe'`.
 - **Record:** full output; which connector (`/base/axi/pcie@.../rp1/...`).
-- **If it fails →** FIT-05; BUILD.md §9; TROUBLESHOOTING.md §2.1.
+- **If it fails →** FIT-16; BUILD.md §9; TROUBLESHOOTING.md §2.1, §11.6.
 
 #### BRG-05 `rpicam-still` test photo
 - **Steps:** `$ rpicam-hello -t 5000` (no errors), then `$ rpicam-still -o test.jpg` and `$ rpicam-still --rotation 180 -o test_rot.jpg`. `PS> scp <user>@<pi>:test*.jpg .`
@@ -437,7 +482,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
   5. Get the measured settle time: `$ curl -s -X POST -H 'Content-Type: application/json' -d '{}' http://localhost/api/calibrate | python3 -c "import json,sys; print(json.load(sys.stdin)['calibration'])"` (returns `settled`, `settle_s`).
 - **PASS:** calibration finishes ≤ 8 s; `settled: true` in steady light; values copied into Settings; one event logged per calibration; live view freezes for no more than the calibration time and resumes by itself; each "Lock only" changes only its part.
 - **Record:** wall time, `settle_s` (5 runs: min/median/max), live-view stall duration, flicker behaviour.
-- **If it fails →** CALIBRATION.md §4.1, §11; TROUBLESHOOTING.md §5.2.
+- **If it fails →** CALIBRATION.md §4.1, §11; TROUBLESHOOTING.md §5.6 (and §5.2 for a live-view stall).
 
 #### CAM-08 Autofocus and lens position ★
 - **Steps:**
@@ -481,7 +526,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
   6. Once at N=8 with live view streaming: watch for live-view stutter.
 - **PASS:** capture time t(N) − t(1) ≤ (N − 1) × 0.1 s + 0.5 s; VmHWM rise ≤ 1.5 × the code estimate, `MemAvailable` never < 150 MB, no OOM (`journalctl -k | grep -i -E 'oom|killed process'`); noise ratio σ(1)/σ(N) ≥ 0.7 × √N (≥ 1.4 for N=4, ≥ 2.0 for N=8); metadata fields present and plausible; no ghosting of a still subject.
 - **Record:** table N × (time, VmHWM, min MemAvailable, σ, ratio).
-- **If it fails →** `device/config.example.yaml` comment on `averaging`; camera.py design notes; issue S2.
+- **If it fails →** TROUBLESHOOTING.md §15.2–15.3; `device/config.example.yaml` comment on `averaging`; camera.py design notes; issue S2.
 
 #### CAM-13 RAW (DNG) capture ★
 - **Steps:**
@@ -492,7 +537,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
   5. **Gallery → ZIP + RAW** (or `+RAW`): DNGs are included; plain **ZIP** excludes them.
 - **PASS:** DNG 20–26 MB; opens in both programs with plausible colours after their default processing; resolution 4608×2592; sidecar `raw_file` = the DNG name and `RawSaved: true`; **Status → RAW (DNG)** counts up "saved since start"; capture time with RAW ≤ the time without + 2 s; peak RAM within the CAM-12 limit plus 30 MB; every_n pattern correct.
 - **Record:** DNG size, time with/without RAW, VmHWM, orientation of the DNG (raw isn't flipped by the ISP: record whether the DNG is upside down and whether the orientation tag fixes it), colour verdict.
-- **If it fails →** camera.py `_raw_candidates`, `_write_dng`; `docs/ideas/PI5_FEATURES.md` RAW notes.
+- **If it fails →** TROUBLESHOOTING.md §15.1; camera.py `_raw_candidates`, `_write_dng`; `docs/ideas/PI5_FEATURES.md` RAW notes.
 
 #### CAM-14 Sidecar, captures.csv, thumbnails
 - **Steps:** after the Phase 3 captures, inspect one sidecar and `captures.csv`.
@@ -509,7 +554,30 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 
 #### CAM-16 Sensor-resolution fallback (HQ Camera)
 - **Purpose:** the code reads `PixelArraySize` and falls back to 4608×2592 if absent; config resolution larger than the sensor is clamped. Irrelevant for the CM3; matters for the HQ (4056×3040).
-- **Result:** `N/A` for this prototype. Re-run in the HQ test plan: config `resolution` left at `[4608, 2592]` with an HQ → photos must come out 4056×3040 with a warning, not an error.
+- **Result:** `N/A` for this prototype. Re-run in the HQ test plan: config `resolution` left at `[4608, 2592]` with an HQ → photos must come out 4056×3040 with a warning, not an error (TROUBLESHOOTING.md §2.2).
+
+#### CAM-17 Auto-adjust: a setting change applies from the next photo (gain apply latency)
+- **Purpose:** auto-adjust decides between captures and applies its patch through the normal config path; it "takes effect from the NEXT capture" (`device/trellis_cam/autoadjust.py`). On the real libcamera pipeline new `ColourGains` / `ExposureTime` / `AnalogueGain` take a few frames to reach the sensor and ISP. The unit tests use a fake camera, so this was never measured.
+- **Pre:** exposure and WB locked (CAM-07 or setup wizard **Set colour & lock**); steady light; averaging N=4 (so a late change would show up inside a burst).
+- **Steps:**
+  1. Manual change: `curl -s -X POST -H 'Content-Type: application/json' -d '{"camera":{"white_balance":{"mode":"manual","colour_gains":[2.4,1.4]},"exposure":{"mode":"manual","exposure_time_us":15000,"analogue_gain":2.0}}}' http://localhost/api/config`, then **immediately** `curl -s -X POST http://localhost/api/capture`. Repeat 5 times with alternating values.
+  2. Automatic change: **Settings → Automatic adjustment → Exposure: bounded**; halve the light; take captures at a 60 s interval until `events.csv` shows an `auto_adjust` row; look at the sidecar of the photo **after** it.
+  3. Compare each sidecar's `metadata.ColourGains`, `ExposureTime`, `AnalogueGain` with the requested values; the photo's `auto_adjust.changes_after_this_frame` names the change that the next photo must show.
+- **PASS:** the first photo after each change already carries the new values (ColourGains ± 0.01, ExposureTime ± 1 %, AnalogueGain ± 0.05); no photo shows a mix (brightness of the averaged JPEG consistent with the new values, no banding between burst frames); capture time not longer than CAM-11 + 1 s.
+- **Record:** per change: requested vs sidecar values for the next 2 photos; how many frames the camera needed (if the code had to wait).
+- **If it fails →** S2 issue against `camera.py` `_apply_controls` (wait for the controls to land before capturing); TROUBLESHOOTING.md §16.1.
+
+#### CAM-18 DNG AsShotNeutral vs the sidecar ★
+- **Purpose:** RAW is saved so white balance can be redone later; the desktop re-white-balance relies on the DNG's `AsShotNeutral` agreeing with the sidecar (`metadata.ColourGains`, and `auto_adjust.wb_lock.as_shot_neutral` / `auto_adjust.reference_patch.as_shot_neutral` = [1/R gain, 1, 1/B gain]).
+- **Pre:** RAW on every photo (CAM-13); WB locked with a grey card via **Set colour & lock**; then one run with WB `reference` and a reference patch drawn.
+- **Steps:**
+  1. **Capture now** × 3 in each WB mode; copy the `.dng` + `.json` files.
+  2. `PS> exiftool -AsShotNeutral -ColorMatrix1 -Orientation <file>.dng` (or `python -c "import rawpy; ..."`).
+  3. Compute `[1/ColourGains[0], 1, 1/ColourGains[1]]` from the sidecar `metadata`, and read `auto_adjust.wb_lock.as_shot_neutral` and (reference mode) `auto_adjust.reference_patch.as_shot_neutral`; in `captures.csv` the columns `asshot_neutral_r` / `asshot_neutral_b`.
+  4. Open the DNG in darktable/RawTherapee with "camera white balance": the grey card must look neutral.
+- **PASS:** DNG `AsShotNeutral` equals 1/ColourGains from the same photo's sidecar within 1 %; in locked mode it equals `wb_lock.as_shot_neutral` within 1 %; in reference mode the sidecar's `reference_patch.as_shot_neutral` makes the card neutral (R/G and B/G 0.97–1.03) when applied in the raw editor; the grey card looks neutral with camera WB.
+- **Record:** the three neutrals per photo; the card's R/G, B/G after raw processing.
+- **If it fails →** S2 issue (Picamera2 `save_dng` writes a different neutral, or the sidecar records the wrong gains); TROUBLESHOOTING.md §15.1, §16.3; CALIBRATION.md (RAW re-white-balance).
 
 ### Phase 4: Networking & access
 
@@ -589,7 +657,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **Steps:** BLE `off`; then pull and reconnect power (or press the power button twice: PWR-04).
 - **PASS:** hotspot visible again ≤ 90 s after power-on; web UI reachable; schedule continues.
 - **Record:** time to SSID.
-- **If it fails →** `device/ble/README.md` (autoconnect must never be disabled).
+- **If it fails →** TROUBLESHOOTING.md §3.1, §4.3; `device/ble/README.md` (autoconnect must never be disabled).
 
 #### NET-12 Bluetooth and Wi-Fi coexistence
 - **Steps:** phone A streams live view over the hotspot; phone B connects over BLE (nRF Connect), enables notifications on **Status** (`a5520003-…`) and reads it every few seconds for 5 min, without switching the hotspot. Compare live-view fps (CAM-04 method) with and without the BLE connection.
@@ -601,7 +669,25 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **Steps:** laptop joins the hotspot; `PS> ssh <user>@10.42.0.1`; `PS> scp -r <user>@10.42.0.1:trellis-data/<YYYY-MM-DD> .` (≥ 100 photos).
 - **PASS:** works; throughput ≥ 2 MB/s.
 - **Record:** MB/s.
-- **If it fails →** USER_MANUAL.md §7.2.
+- **If it fails →** TROUBLESHOOTING.md §0.2 (SSH), §3.7 (slow downloads); USER_MANUAL.md §7.2.
+
+#### NET-14 Setup wizard end-to-end on an iPhone ★
+- **Purpose:** first-boot flow on a fresh install: join Wi-Fi → captive portal → the wizard at `/setup` → 10 steps → schedule started. `/` redirects to `/setup` while `setup_completed` is false and no photo exists yet (`setup_wizard.should_redirect`).
+- **Pre:** fresh install (BRG-06 on a spare card, or `setup_completed: false` and an empty `trellis-data`); hotspot on; USB stick plugged in; tray, grey card and lights as in Phase 7; iPhone has never joined this SSID.
+- **Steps:**
+  1. Join `Trellis-<camera_id>`. Note whether the captive sheet opens and on which page it lands.
+  2. Walk through all 10 steps in the sheet or in Safari (Welcome & clock, Experiment, Storage, Framing, Focus, Lights & dark-skip, Colour & exposure (**Set colour & lock**), Image quality, Schedule, Test & start), using the real tray.
+  3. On the last step take the test photo and start the schedule. Then open `http://10.42.0.1/` again: no redirect; **Status** shows the schedule running.
+  4. Check `setup_report.json` and the `setup` row in `events.csv`; **Re-run setup** later shows the earlier setup time (not empty brackets).
+- **PASS:** captive sheet (or the first page in Safari) lands on `/setup`; all 10 steps complete without help or errors; clock set from the phone; the schedule runs afterwards (next slot on time); the storage step shows the USB stick and a plausible "fits" estimate; nothing in the flow asks for or displays the hotspot password.
+- **Record:** iOS version; captive-sheet behaviour (which page, whether the sheet stayed usable for all steps); time for the whole wizard; any step that confused the user.
+- **If it fails →** TROUBLESHOOTING.md §17.1, §3.2, §3.4.
+
+#### NET-15 Setup wizard end-to-end on an Android phone ★
+- **Steps:** as NET-14 on Android (mobile data on, then repeated with it off): tap the "Sign in to network" notification; complete the 10 steps in the captive browser or in Chrome at `http://10.42.0.1/` (it must redirect to `/setup`).
+- **PASS:** as NET-14; the phone stays on the hotspot for the whole wizard (no switch to mobile data mid-way).
+- **Record:** Android version/vendor; captive behaviour; total time; stuck points.
+- **If it fails →** TROUBLESHOOTING.md §17.1, §3.2, §3.3.
 
 ### Phase 5: Time & power
 
@@ -632,13 +718,13 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **Purpose:** never checked on this exact image (BUILD.md §3.7, quick-start notes, PI5_FEATURES §4).
 - **Steps:**
   1. Service running; note the time. One short press with the paper clip (FIT-09).
-  2. Time until the green LED stops; measure power draw with the USB meter (should drop to the halt level).
+  2. Time until the status LED turns **red** (halted; TROUBLESHOOTING.md §1.3.1); measure power draw with the USB meter (should drop to the halt level).
   3. Re-apply nothing; press once more → it must boot.
   4. Check: `$ journalctl -b -1 | tail -20` (orderly shutdown), `$ grep -E 'service_stop|service_start' ~/trellis-data/events.csv | tail -2`.
   5. Accidental double press: press twice within 1 s while running, note behaviour.
 - **PASS:** one press → halt within 30 s; previous boot's journal ends with a normal shutdown; `service_stop` logged before the next `service_start`; second press boots; no fsck repairs at next boot (`$ journalctl -b | grep -i fsck`).
 - **Record:** time to halt, halted power (W), LED behaviour (for the docs and FIT-10).
-- **If it fails →** PI5_FEATURES §4; docs.
+- **If it fails →** TROUBLESHOOTING.md §1.3.2; PI5_FEATURES §4; docs.
 
 #### PWR-05 Power cut during capture: no corrupt JPEG/JSON (≥ 10 pulls) ★
 - **Purpose:** the service writes to temp files, fsyncs, then renames (capture.py). This must hold on the real SD card.
@@ -703,6 +789,14 @@ Case **closed**, mounted as in use (face down), out of direct sun unless that is
 - **Steps:** THM-03 + continuous live view, at the warmest ambient you expect (greenhouse summer: ~30–35 °C; use a heated room or a box). Extrapolate: SoC °C + (35 − ambient).
 - **PASS:** measured or extrapolated max < 80 °C, no throttling.
 - **Record:** ambient, max °C, extrapolation. Decision input for passive vs active cooling.
+
+#### THM-05 Thermal re-run with the folded cable in the bio case ★
+- **Purpose:** the fold200 cable pack sits along the USB-C side next to the heatsink, and the bio case and the USB stick change the airflow. THM-01–03 must be repeated on the final build (case README open issues 4 and 12).
+- **Pre:** final build: bio case, folded 200 mm cable, USB stick in the outer USB 3.0 port, closed and hanging lens-down.
+- **Steps:** repeat THM-01 (30 min idle) and THM-03 (averaging N=8 every minute for 1 h, RAW on every photo to the stick, 5 min live view at the end). Afterwards FIT-17 (torch check).
+- **PASS:** as the phase rule (< 80 °C, `get_throttled` = `0x0`); max SoC temperature within + 3 °C of the earlier THM-03 (if that was run on another case/cable); no missed slots; the cable pack still clear of the heatsink.
+- **Record:** ambient, max °C, steady idle °C, stick temperature by touch (warm/hot), missed slots.
+- **If it fails →** TROUBLESHOOTING.md §11.1; decision "Cooling".
 
 ### Phase 7: Imaging the seedling tray
 
@@ -861,6 +955,24 @@ Run from the `desktop` folder with `$py = "..\.venv\Scripts\python.exe"`. Use th
 - **Steps:** `--rife <path to rife-ncnn-vulkan>` on a short range (README Status: untested).
 - **PASS:** video produced; record speed. `N/A` if RIFE isn't installed.
 
+#### DSK-10 SAM 3.1 run with real weights on a real tray
+- **Purpose:** the SAM backend has only run with random weights and synthetic frames (`desktop/trellis_segment/README.md`, *Speed and memory*; `tests/test_segment_sam3.py`).
+- **Pre:** `.venv-sam` (Python 3.12) installed; the user accepted the licences for `facebook/sam3.1` and `facebook/sam3` and ran `.venv-sam\Scripts\hf auth login` **themselves** (the tools never do this); a Phase 7/8 dataset with a `tray.yaml` and a `scale.json`.
+- **Steps:** `PS> ..\.venv-sam\Scripts\python -m trellis_segment D:\plantcam\proto-01 --backend sam3 --limit 20 --overlays 1 --layout tray.yaml`. Look at `_analysis/segment/run.json` (`model.model`, `model.load_notes`, timings, peak VRAM) and the overlays. Also run it once from the dashboard (**Plants → Run segmentation**).
+- **PASS:** runs without error; `run.json` → `model.model` is `sam3.1` (or `sam3` with a load note explaining the fallback); every seedling in the tray found in ≥ 18 of 20 frames; IDs stable from frame to frame; no false plants on bare soil in more than 1 frame; model time per frame recorded (README estimate ~25–30 s on a GTX 1650 with real weights).
+- **Record:** model used, s/frame, peak VRAM, missed / extra plants per frame, prompts and `--score`.
+- **If it fails →** TROUBLESHOOTING.md §18.1–18.4.
+
+#### DSK-11 Segmentation accuracy vs hand-annotated masks (5 frames)
+- **Purpose:** check the masks against a human before trusting `plants.csv` (`desktop/trellis_segment/README.md`, *Validating against hand annotation*; the README asks for 10–20 frames before accepting a method for an experiment, this prototype check uses 5).
+- **Steps:**
+  1. Pick 5 frames: early (cotyledons), middle, late, one with touching plants, one under different light.
+  2. Annotate plant outlines by hand (CVAT, Labelme or GIMP) as full-resolution binary PNGs.
+  3. Compare with `_analysis/segment/masks/<day>/<stem>.png` for **both** backends (`color` and `sam3`): per plant IoU and area ratio, and the plant count per frame (README snippet).
+- **PASS:** for the better backend: median IoU ≥ 0.8 and area error within ± 10 % on the frames not flagged `touching` / `merged`; plant count correct on ≥ 4 of 5 frames.
+- **Record:** table frame × backend × (median IoU, area error, count error); annotation time.
+- **If it fails →** tune prompts / `--score` / `--tile` or the colour thresholds (README *Accuracy caveats*); TROUBLESHOOTING.md §18.4; decision "Segmentation backend".
+
 ### Phase 10: Documentation check
 
 Run on the docs at the commit under test. Log every wrong or unclear step as an S4 issue (S2 if following it breaks something).
@@ -871,12 +983,12 @@ Run on the docs at the commit under test. Log every wrong or unclear step as an 
 - **Record:** time per section, list of problems.
 
 #### DOC-02 Quick start card
-- **Steps:** print `docs/quickstart/quickstart-card.pdf` (check it prints at A-size without clipping). A person who hasn't seen the camera follows it: power on, join, open the page, aim, calibrate, start, shut down (with the power button), Bluetooth on.
+- **Steps:** print `docs/quickstart/quickstart-card.pdf` (check it prints at A-size without clipping). A person who hasn't seen the camera follows it: power on, join the Wi-Fi (the setup wizard opens), work through the wizard's 10 steps including **Set colour & lock**, swap the USB stick with **Eject USB stick**, react to a storage alert, shut down (with the power button), Bluetooth on.
 - **PASS:** first live view ≤ 10 min after power-on; every label on the card exists in the UI; the Pi 5 steps (USB-C, power button, LED) match reality (quick-start notes list these as unverified).
 - **Record:** time, stuck points.
 
 #### DOC-03 Pi 5 accuracy of USER_MANUAL.md and TROUBLESHOOTING.md
-- **Steps:** check the Pi 5-specific statements against the results: LED meanings (TROUBLESHOOTING.md §1.3 describes only the Zero 2 W LED), "What's in the box" (USER_MANUAL.md, maintainer note 2), boot times, photo size (note 4), iOS sheet behaviour (note 5), power button.
+- **Steps:** check the Pi 5-specific statements against the results: LED meanings and the power button (TROUBLESHOOTING.md §1.3.1–1.3.2; the halted LED colour is marked unverified there), "What's in the box" (USER_MANUAL.md, maintainer note 2), boot times, photo size (note 4), iOS sheet behaviour (note 5), power button.
 - **PASS:** list of corrections filed.
 
 #### DOC-04 CALIBRATION.md sign-off checklist
@@ -886,6 +998,76 @@ Run on the docs at the commit under test. Log every wrong or unclear step as an 
 #### DOC-05 Cross-references and open TODOs
 - **Steps:** check `BUILD.md` §10 "TODO-verify" (HQ README), `hardware/BOM.md` §9, `hardware/ORDERING.md` "Unverified items": update each item this plan has now verified.
 - **PASS:** each item closed or carried into the next plan.
+
+### Phase 11: USB stick storage (plug-and-play)
+
+**Setup:** default install (USB storage on, no `--no-usb-storage`); sticks as in 1.4, **without** a volume label. Watch `$ tail -f ~/trellis-data/events.csv` (or the stick's `events.csv` under `/media/trellis-usb/…`) and the **Status** tab. Interval 60 s for these tests. Background: USER_MANUAL.md §7.5, TROUBLESHOOTING.md §14.
+
+#### USB-01 Any stick, no name, no formatting ★
+- **Steps:** plug in the new Ultra Fit 256 GB exactly as it came (exFAT from the factory, any or no label). Wait 30 s. Repeat with the second stick formatted FAT32 and with no volume label.
+- **PASS:** each stick is mounted under `/media/trellis-usb/<UUID>` and used without any label or setup; `usb_detected` and `usb_selected` in `events.csv`; **Status → USB** shows the stick, its free space and days left; the next photo lands on the stick (sidecar `storage: "usb"`, `volume.uuid` = the stick); diagnose.sh USB checks PASS.
+- **Record:** file system, label (none), time from plug-in to "in use", days-left estimate.
+- **If it fails →** TROUBLESHOOTING.md §14.1, §14.3.
+
+#### USB-02 Two sticks: the one with the most free space is chosen
+- **Steps:** with the camera running and no stick in, plug in the smaller stick and the 256 GB stick at the same time (or within 10 s). Then, while one is active, plug a third (or re-plug the larger one) to check it does **not** take over.
+- **PASS:** the stick with the most free space becomes active (`usb_selected` lists both with free space and the reason); a stick plugged in later does not take over (default `prefer_new_larger: false`); each stick has its own **Eject** button on the Status card.
+- **Record:** the `usb_selected` row; which stick got the photos.
+- **If it fails →** TROUBLESHOOTING.md §14.9.
+
+#### USB-03 Failover when the active stick is removed ★
+- **Steps:** two sticks in, captures every 60 s. (a) **Eject USB stick** on the active stick, then pull it. (b) Later, pull the new active stick **without** ejecting, between two captures. (c) Pull the last stick so none is left.
+- **PASS:** (a) and (b): the next photo goes to the remaining stick (`usb_switched` with from/to/reason, `usb_removed` or `usb_lost`); no slot missed; no corrupt file on the pulled stick (check it on the laptop with `check_data.py`, at most the photo being written lost in (b)); (c) photos go to the SD card (`fallback: sd`), banner "USB stick missing, saving to SD", RAW still saved while the SD reserve allows.
+- **Record:** events rows; slots around each pull; files on each stick vs `captures.csv`.
+- **If it fails →** TROUBLESHOOTING.md §14.2, §14.6.
+
+#### USB-04 SD photos move to a stick automatically ★
+- **Steps:** after USB-03 (c), let ≥ 10 photos (with DNGs) collect on the SD card. Plug a stick back in. Watch **Status** and `events.csv`; keep the 60 s schedule running during the move.
+- **PASS:** `usb_migrate_start` then `usb_migrate_done` (or `usb_migrate_partial` with a reason if the stick is too small); every SD photo, DNG and sidecar is now on the stick (sidecar has a `migrated` block with verified hashes) and gone from the SD card; their `captures.csv` rows are merged into the stick's `captures.csv`; no scheduled capture delayed by more than a few seconds (`capture_delayed` rows, if any, noted); diagnose.sh "Pending migration" no longer WARNs.
+- **Record:** number moved, duration, any `capture_delayed`.
+- **If it fails →** TROUBLESHOOTING.md §14.7.
+
+#### USB-05 Full / nearly-full alerts in the web UI and over Bluetooth ★
+- **Steps:**
+  1. Use the small stick, filled with dummy files until less than 1 day of capture (at the current settings, RAW included) or less than 5 % is free. Make it the only stick.
+  2. Check the web UI on a phone: every page (camera tabs, `/setup`, `/calibrate`) shows the amber **USB stick nearly full** banner; the page title gets "⚠".
+  3. Read the BLE **Status** characteristic (`a5520003-…`) in nRF Connect: it carries the alert (`w:` prefix for a warning).
+  4. Fill the stick until it reaches `min_free_mb`: red **USB stick full** banner with what the camera did (SD fallback, RAW paused); BLE status with the `!:` prefix. With a second stick in: "switched to stick …".
+  5. Free space (or plug in an empty stick): the alert clears and a green **Resolved** notice shows once.
+- **PASS:** banners and texts as in TROUBLESHOOTING.md §14.10; BLE status shows the alert while it is active and drops it when resolved; `events.csv` has one `usb_nearly_full` / `usb_full` row per episode (not one per poll) and `usb_full_resolved`; `/api/status` → `storage.alerts` matches; no photo lost (they went to the other stick or the SD card).
+- **Record:** banner texts, BLE status strings, events rows, time from threshold to banner.
+- **If it fails →** TROUBLESHOOTING.md §14.4, §14.10.
+
+### Phase 12: Measurement calibration wizard
+
+**Setup:** camera at the final height from Phase 7, focus locked, RAW on. Printed checkerboard (9 × 6 inner corners, square measured), the 120 mm scale bar, the ColorChecker and a flat-field sheet (`docs/calibration/TARGETS.md`). Run the wizard at `http://10.42.0.1/calibrate` (**Status → Measurement calibration**), copy `_calibration/<session>/` into the dataset folder and compute on the laptop: `PS> ..\.venv\Scripts\python.exe -m trellis_calib "D:\plantcam\proto-01\_calibration\<session>" --square-mm <measured> --bar-mm <measured>`. Open the `report.html` it writes. Background: CALIBRATION.md, TROUBLESHOOTING.md §17.2–17.4.
+
+#### CAL-01 Lens distortion: checkerboard reprojection RMS < 0.5 px ★
+- **Steps:** in step 2 of the wizard take 10–20 checkerboard shots covering every zone of the frame (corners included, some tilted). Compute the profile.
+- **PASS:** `report.html` / `calibration_profile.json`: reprojection RMS **< 0.5 px** (`RMS_PASS`), ≥ 10 views used, board coverage including the corners; no "above the 0.5 px target" warning; a straight edge (tray rim) is straight in an undistorted frame.
+- **Record:** RMS, number of views used, coverage %, the model (`--model`).
+- **If it fails →** TROUBLESHOOTING.md §17.3 ("High reprojection error"); retake blurred shots.
+
+#### CAL-02 Scale: px/mm against a steel ruler
+- **Steps:** wizard step 1 with the scale bar at plant height. Then lay a steel ruler on the tray at plant height, at the centre and at a corner; **Capture now**; measure 100 mm of the ruler in pixels on the undistorted frame (dashboard **Measure distance** with the profile applied, or any viewer).
+- **PASS:** profile px/mm within ± 1 % of the ruler at the centre, ± 2 % at the corner (after distortion correction); the scale-shot heights agree (no "px/mm did not grow with height" warning).
+- **Record:** profile px/mm, ruler px/mm (centre, corner), height.
+- **If it fails →** TROUBLESHOOTING.md §17.3 (scale messages); give the measured `--bar-mm`.
+
+#### CAL-03 Colour: ΔE00 after correction
+- **Steps:** wizard step 3 with the ColorChecker filling a good part of the frame, no glare, under the experiment light. Compute.
+- **PASS:** mean CIEDE2000 after correction **≤ 3.0** (`DE_PASS`; 3–6 = warn), leave-one-out ΔE reported; ≥ 10 unclipped patches measured.
+- **Record:** mean / max ΔE before and after, leave-one-out mean, model chosen (3×3 or root-polynomial), JPEG or DNG source.
+- **If it fails →** TROUBLESHOOTING.md §17.3 (colour messages); lower the exposure, remove glare.
+
+#### CAL-04 Focus-lock warning and validity ★
+- **Steps:**
+  1. With auto-adjust focus on `daily` (the default), open `/calibrate`: the warning about the daily refocus and the **Lock focus for measurement** button must show. Press it.
+  2. Check `events.csv` (`calibration_focus_lock`), **Settings → Automatic adjustment → Focus** = `locked`.
+  3. After computing the profile, run **Recalibrate now** (or change the lens position) and then `PS> ..\.venv\Scripts\python.exe -m trellis_calib --status D:\plantcam\proto-01`.
+- **PASS:** warning shown while focus is `daily` and gone after the button; the event is logged; after the refocus `--status` reports `validity: invalid` with "camera moved or refocused at …"; frames before the event still use the profile.
+- **Record:** warning text, event row, `--status` output before and after.
+- **If it fails →** TROUBLESHOOTING.md §17.2, §17.4.
 
 ---
 
@@ -898,15 +1080,17 @@ All of these must be **PASS** (or `N/A` where stated) at the same configuration 
 | Area | Tests |
 |---|---|
 | Parts | INC-02 |
-| Mechanics | FIT-05, FIT-06, FIT-07, FIT-08, FIT-12 (at least one mount type) |
+| Mechanics | FIT-06, FIT-07, FIT-08, FIT-12 (at least one mount type), FIT-15, FIT-16, FIT-18; FIT-05 only for a 38 mm stub build |
 | Bring-up | BRG-04, BRG-07 |
-| Camera | CAM-02, CAM-03, CAM-05, CAM-07, CAM-08; CAM-12 and CAM-13 if averaging/RAW ship in this release |
-| Network | NET-01, NET-02, NET-03, NET-04, NET-07, NET-11 |
+| Camera | CAM-02, CAM-03, CAM-05, CAM-07, CAM-08, CAM-12, CAM-13, CAM-18 |
+| Network | NET-01, NET-02, NET-03, NET-04, NET-07, NET-11, NET-14, NET-15 |
 | Power/time | PWR-04, PWR-05, PWR-06, PWR-07; PWR-01 + PWR-02 if the RTC battery is fitted |
-| Thermal | THM-03 (closed case, passive) |
+| Thermal | THM-03 (closed case, passive), THM-05 |
 | Imaging | IMG-06 |
 | Soak | SOAK-01, SOAK-04 |
 | Desktop | DSK-01, DSK-03, DSK-08 |
+| USB storage | USB-01, USB-03, USB-04, USB-05 |
+| Calibration | CAL-01, CAL-04 |
 
 Also required: no open **S1** issue; every **S2** issue has a fix or a documented workaround; `results_template.csv` complete (no empty `result` cells).
 
@@ -914,10 +1098,10 @@ Also required: no open **S1** issue; every **S2** issue has a fix or a documente
 
 | Decision | Options | Evidence |
 |---|---|---|
-| Cooling | Passive heatsink (default) vs official Active Cooler (`cooling = "active"`, reprint) | THM-01–04, SOAK-03, ambient of the real site |
+| Cooling | Passive heatsink (default) vs official Active Cooler (`cooling = "active"`, reprint) | THM-01–05, SOAK-03, ambient of the real site |
 | PSU | Keep 15 W vs 27 W | PWR-07, BRG-03 |
-| Camera cable | 38 mm same-side (current) vs opposite-side vs another length | FIT-05, BRG-04, INC-04 |
-| Case changes | `sd_gap`/scoop, `prong_t`/`prong_gap`, `tol`, standoffs, LED hole, any measured dimension | INC-05, FIT-01–14, MNT-01–04 |
+| Camera cable | 200 mm folded, same-side (current) vs opposite-side with a half-twist vs 38 mm stub | FIT-15, FIT-16, FIT-17, BRG-04, INC-04 |
+| Case changes | `sd_gap`/scoop, `prong_t`/`prong_gap`, `tol`, standoffs, LED hole, `fpc_w`, label faces, any measured dimension | INC-05, FIT-01–18, MNT-01–04 |
 | Camera for 1 m | Wide at 30–40 cm (recommended) vs standard CM3 at 55–60 cm vs HQ + 2.8–12 mm at 1 m | IMG-01–05 (px/mm, distortion, coverage), user's required resolution per seedling |
 | Default averaging N | 1 / 4 / 8 | CAM-12 (noise ratio, time, RAM), THM-03 |
 | RAW `every_n` | off / 1 / 6 / other | CAM-13, SOAK-02 (disk/day), research need |
@@ -927,6 +1111,9 @@ Also required: no open **S1** issue; every **S2** issue has a fix or a documente
 | Warm-up time before calibration | 30 min (current text) vs measured | CAM-15 |
 | Live-view settings | 1280×720 vs smaller lores | CAM-04, THM-02, NET-06 |
 | OS release | Bookworm only vs newer allowed | BRG-09 |
+| USB stick | Ultra Fit 256 GB (current) vs FIT Plus vs 128 GB; RAW every photo vs every 6th | USB-01–05, CAM-13, SOAK-02 |
+| Auto-adjust defaults | WB/exposure `locked` + focus `daily` (current) vs focus `locked` for measurement runs | CAM-17, CAM-18, CAL-04, IMG-09 |
+| Segmentation backend | colour (`.venv`) vs SAM 3.1 (`.venv-sam`) | DSK-10, DSK-11 |
 
 ---
 
@@ -1056,3 +1243,11 @@ print(f"max deviation of a corner row from a straight line: {max(rows):.2f} px")
 ```
 
 Run it on a photo with the board at the centre and one with the board in a corner; compare px/mm and the row bow.
+
+### Addendum: height-corrected area (side-view heights)
+
+#### HGT-01 Corrected area of a raised leaf against a hand measurement
+- **Steps:** cut a flat leaf (or a green paper shape) and measure its area by hand: lay it on mm graph paper or next to a ruler, or scan it at a known dpi. Put it on the tray **on the soil** and then **raised on a block at 2 heights** (for example 30 mm and 60 mm, measured with a ruler from the soil to the leaf). Take a frame at each height (**Capture now**) and one side-view phone photo with a ruler at each height. Run `python -m trellis_segment <dataset> --camera-height-mm <D>` (or use a two-height calibration profile), mark the side-view photos on the dashboard **Heights** page, then click **Apply to plant areas**.
+- **PASS:** `area_mm2_corrected` is within **± 5 %** of the hand area at both heights. The uncorrected `area_mm2` grows with height by about (D / (D − h))², which is +20 % / +46 % at D = 35 cm for 30 / 60 mm (+6 % / +13 % at 1 m). Side-view `height_mm` is within ± 3 mm of the ruler.
+- **Record:** D, the hand area, the raw and corrected areas and the measured and side-view heights at each height, and which scale model was used (`run.json` → `heights.scale`).
+- **If it fails →** check D (lens to soil, not to the case front), the side-view ruler at the leaf's depth (the base warning) and `scale.json` measured on the soil (`--scale-height-mm` otherwise). See `desktop/trellis_segment/README.md` → *Height correction*.

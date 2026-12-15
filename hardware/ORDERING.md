@@ -15,7 +15,7 @@ This is the shop-by-shop version of [`BOM.md`](BOM.md), which is the source of t
 | Raspberry Pi 5 1 GB (SC2162) | Kiwi €51.41 (qty not shown), **limit 10 per customer** | 2 GB: ⚠ no in-stock source found. |
 | **Camera Module 3 Wide** (SC1224), prototype camera | **Kiwi €38.71, 65 in stock** | |
 | *(cheaper alt.)* Camera Module 3 standard (SC1223) | DigiKey NL €27.79, 280 in stock | Kiwi €27.82 out of stock (restock expected 29-12-2026) |
-| **Camera cable: official Standard-Mini 200 mm** (SC1892, KW-3231) + **`fold200` case** (in design, see `case/README.md`) | **Kiwi €1.15, 126 in stock** | |
+| **Camera cable: official Standard-Mini 200 mm** (SC1892, KW-3231) + **fold200 bio case** (see `case/README.md`) | **Kiwi €1.15, 126 in stock** | |
 | *(alt.)* 38 mm 22→15-pin stub, for the original `body_wide`/`lid_wide` case | Arducam CB008 3.8 cm: Welectron €1.90, limited stock (+ ≥ €9.90 shipping) | Official SC0004: **⚠ no NL-deliverable in-stock source found (checked 14-12-2026)** (DigiKey NL not stocked, 30 weeks; Kiwi/TinyTronics: nothing under 150 mm; UK shops only). |
 | 15 W USB-C PSU (SC1412) | Kiwi €9.06, 250+ | |
 | SanDisk High Endurance 128 GB (SDSQQNR-128G-GN6IA) | **bol.com €37.90** (seller dataio.nl, "Op voorraad", shipping included) | Reichelt NL €40.62 sold out; Kiwi has no high-endurance card; MediaMarkt NL €49.40 (marketplace) not used. |
@@ -53,7 +53,7 @@ Everything here is needed for the camera to work, and everything linked is in st
 | ✓ | Shop | Part | Part no. | Qty | € | Link |
 |---|---|---|---|---|---|---|
 | [ ] | Kiwi | Raspberry Pi 5, 1 GB | SC2162 / KW-3597 | 1 | 51.41 | [Kiwi](https://www.kiwi-electronics.com/en/raspberry-pi-5-1gb-20580) |
-| [ ] | Kiwi | **Camera Module 3 Wide** (102° × 67°). Print `case/body_wide_fold200.stl` + `case/lid_wide_fold200.stl` (in design, see `case/README.md`) | SC1224 / KW-3092 | 1 | 38.71 | [Kiwi](https://www.kiwi-electronics.com/en/raspberry-pi-camera-3-wide-11241) (65 in stock) |
+| [ ] | Kiwi | **Camera Module 3 Wide** (102° × 67°). Print `case/body_wide_fold200_usb_bio.stl` + `case/lid_wide_fold200_usb_bio.stl` | SC1224 / KW-3092 | 1 | 38.71 | [Kiwi](https://www.kiwi-electronics.com/en/raspberry-pi-camera-3-wide-11241) (65 in stock) |
 | [ ] | Kiwi | Official 15 W USB-C PSU, 5.1 V 3 A, EU, black | SC1412 / KW-2505 | 1 | 9.06 | [Kiwi](https://www.kiwi-electronics.com/en/raspberry-pi-4-usb-c-power-supply-black-eu-4270) |
 | [ ] | Kiwi | Passive heatsink 17 × 12 × 5 mm with pad | KW-3315 | 1 | 1.80 | [Kiwi](https://www.kiwi-electronics.com/en/heat-sink-for-raspberry-pi-5-cpu-17x12x5mm-19995) |
 | [ ] | Kiwi | Camera cable official Standard-Mini **200 mm** (22→15-pin), folded in the `fold200` case | SC1892 / KW-3231 | 1 | 1.15 | [Kiwi](https://www.kiwi-electronics.com/en/raspberry-pi-camera-cable-standard-mini-200mm-11588) (126 in stock) |
@@ -78,7 +78,7 @@ Everything here is needed for the camera to work, and everything linked is in st
 - **Spare cable (suggested, not essential):** add one 200 mm cable (€1.15) to the Kiwi order. No extra shipping; folded FFCs are fragile.
 - **No insert iron?** Re-export the case with `*_fix = "selftap"` and skip the three insert packs (−€27.27; 3DJake order then = PETG + €6.90). Use M2 × 6, M2.5 × 6 and M3 × 8 self-tapping screws.
 
-> **Cable decision.** No official 38 mm stub (SC0004) was in stock at any shop that delivers to NL, so the prototype default is the **official 200 mm Standard-Mini cable** (Kiwi KW-3231) folded inside the **`fold200`** Wide case (`cable = "fold200"`; `case/body_wide_fold200.stl` + `case/lid_wide_fold200.stl`, **in design, see `case/README.md`**). The original `body_wide`/`lid_wide` case still takes a **38 mm same-side** stub (~25–60 mm fits); the Arducam CB008 (Welectron) is the only NL-deliverable in-stock one found, with unstated contact orientation. Either way: check the contact side on your real Pi 5 and test with `rpicam-hello` before closing the case.
+> **Cable decision.** No official 38 mm stub (SC0004) was in stock at any shop that delivers to NL, so the prototype default is the **official 200 mm Standard-Mini cable** (Kiwi KW-3231) folded inside the **fold200 bio** Wide case (`cable = "fold"`, `cable_len = 200`; `case/body_wide_fold200_usb_bio.stl` + `case/lid_wide_fold200_usb_bio.stl`, see `case/README.md`). The original `body_wide`/`lid_wide` case still takes a **38 mm same-side** stub (~25–60 mm fits); the Arducam CB008 (Welectron) is the only NL-deliverable in-stock one found, with unstated contact orientation. Either way: check the contact side on your real Pi 5 and test with `rpicam-hello` before closing the case.
 
 ### A2. Five units: landed cost
 
@@ -90,7 +90,7 @@ Everything here is needed for the camera to work, and everything linked is in st
 | Hardware store (local) | 1 screw assortment, 2 thumb-screw 3-packs | ~35 | 0 | ~35 |
 | **Total, 5 units** | | **≈ 782.91** | **≈ 6.90** | **≈ €790 (≈ €158 / unit)** |
 
-- With the CM3 standard instead (from DigiKey: €138.95, free shipping ≥ €50), the 5-unit total drops by ≈ €55 to ≈ €735 landed (Kiwi order stays above €149.99). There's no standard-camera fold200 case listed; check `case/README.md`. At 5 units DigiKey's shipping no longer dominates, so standard cameras are the cheaper choice for a 5-unit run if you want them.
+- With the CM3 standard instead (from DigiKey: €138.95, free shipping ≥ €50), the 5-unit total drops by ≈ €55 to ≈ €735 landed (Kiwi order stays above €149.99). The standard camera uses the classic `body_fold200` / `lid_fold200` case (no USB-A opening). At 5 units DigiKey's shipping no longer dominates, so standard cameras are the cheaper choice for a 5-unit run if you want them.
 - With 64 GB cards (bol.com €27.70, dataio.nl, shipping included): −€51 for 5.
 - Whether dataio.nl supplies 5 cards in one bol.com order is unverified (no quantity shown); check the cart.
 - The Pi 5 1 GB has **no second in-stock source**: order soon or set a stock alert. Pilot first: build one, run it a week (temperature, cable), then order the rest.
@@ -166,7 +166,7 @@ For a seedling tray (~50–60 × 30–40 cm) imaged top-down from ~1 m (BOM sect
 - [ ] **Pi 5 1 GB**: `cat /proc/device-tree/model` shows *Raspberry Pi 5*; `free -h` shows ~1 GB.
 - [ ] **PSU**: label 5.1 V ⎓ 3 A, USB-C, EU. The plug enters the case's USB-C cutout fully (overmould 12 × 8.25 mm vs cutout 13.5 × 8.5 mm). `vcgencmd get_throttled` reads `0x0`.
 - [ ] **Camera**: `rpicam-hello --list-cameras` shows **`imx708_wide`** for the prototype's CM3 Wide (`imx708` = standard, `imx708_noir` = NoIR = wrong variant). HQ shows `imx477`. The Wide box includes 15 cm cables: don't use them in the case.
-- [ ] **Camera cable** (200 mm default, or 38 mm stub): 22-pin narrow end + 15-pin wide end. **Check the contact side** at the Pi 5 and at the camera against `case/README.md` (fold200 instructions in design). Test with `rpicam-hello` before closing the case.
+- [ ] **Camera cable** (200 mm default, or 38 mm stub): 22-pin narrow end + 15-pin wide end. **Check the contact side** at the Pi 5 and at the camera against `case/README.md` (fold200 instructions). Test with `rpicam-hello` before closing the case.
 - [ ] **microSD**: full capacity test (H2testw / f3) before flashing; label it with the unit ID.
 - [ ] **Case**: inserts flush; lid fits; GoPro fingers fit your clamp; filament is opaque.
 - [ ] *(RTC battery)* ML-2020 rechargeable (not a CR2032). After `install.sh --rtc` and a reboot: `cat /sys/devices/platform/soc/soc:rpi_rtc/rtc/rtc0/charging_voltage` shows `3000000`. Power-cut test: unplug 5 min, boot offline, time still right.
@@ -175,7 +175,7 @@ For a seedling tray (~50–60 × 30–40 cm) imaged top-down from ~1 m (BOM sect
 
 ### Unverified items (summary)
 
-- Camera cable: the `fold200` case is still in design (`case/README.md`); the 38 mm stub alternative (Arducam CB008) has unstated contact orientation and no published Pi 5 test.
+- Camera cable: the fold200 bio case's fold and contact side are untested on a real Pi 5 (`case/README.md`); the 38 mm stub alternative (Arducam CB008) has unstated contact orientation and no published Pi 5 test.
 - bol.com marketplace offers (dataio.nl) change often; quantity for 5 cards not shown. Welectron shipping to NL not checked in a cart.
 - HQ Camera stock (none in stock in the EU), HQ case details (`case/hq/README.md` not written yet; draft `.scad` values quoted), real lens sharpness (zoom rated 3 MP; LN049 unrated), and whether the Edatec barrel fits the HQ case.
 - RAW/averaging config key names and DNG size: from the software changes being added at the time of writing.

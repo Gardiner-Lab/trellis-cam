@@ -421,7 +421,7 @@ Everything else (case size, camera position, bend radius, boss lengths, aperture
 | 1 | *(optional)* **Raspberry Pi RTC Battery** (official, ML-2020 rechargeable Li-Mn cell, JST-SH plug, adhesive pad) | J5 "BAT" → ring on the USB-C side wall | ring ID Ø20.8 |
 | 1 | *(optional)* Ø15 × 1 mm clear acrylic or cover-glass disc + clear neutral-cure silicone or UV glue | front window pocket | Ø15.4 × 1.2 deep |
 | – | *(optional)* small silica-gel sachet | behind the Pi (8 mm gap) | |
-| 1 | Power: **Raspberry Pi 27 W USB-C PSU** (plug overmold 12 × 7 mm); any USB-C plug with an overmold ≤ 13 × 8 mm fits | USB-C cutout | 13.5 × 8.5 |
+| 1 | Power: **Raspberry Pi 15 W USB-C PSU** (the BOM's supply; plug overmold 12 × 8.25 mm, 0.25 mm thickness margin, clear any stringing), or the 27 W PSU (12 × 7 mm); any USB-C plug with an overmold up to ~13 × 8.25 mm fits | USB-C cutout | 13.5 × 8.5 |
 
 Use stainless (A2) screws in a greenhouse.
 

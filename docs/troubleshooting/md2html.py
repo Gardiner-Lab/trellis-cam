@@ -155,7 +155,10 @@ h2 { page-break-before: auto; }
 a { color: #1f5f3a; }
 img[src$=".svg"] { max-height: 200mm; }
 """
-doc = "<!DOCTYPE html><html><head><meta charset='utf-8'><base href='file:///%s/'><title>%s</title><style>%s</style></head><body>%s</body></html>" % (
-    base.replace(" ", "%20"), html.escape(title), css, "\n".join(out))
+# Relative <base> (source folder as seen from the output folder): no absolute personal path in the
+# kept HTML, and images still resolve when Edge prints it.
+rel = os.path.relpath(base, os.path.dirname(os.path.abspath(dst)).replace("\\", "/")).replace("\\", "/")
+doc = "<!DOCTYPE html><html><head><meta charset='utf-8'><base href='%s/'><title>%s</title><style>%s</style></head><body>%s</body></html>" % (
+    rel.replace(" ", "%20"), html.escape(title), css, "\n".join(out))
 open(dst, "w", encoding="utf-8").write(doc)
 print("wrote", dst)
