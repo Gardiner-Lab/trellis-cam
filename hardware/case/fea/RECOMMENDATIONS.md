@@ -140,3 +140,20 @@ Root = nodes within 2 mm of the pad face in the finger band, from the saved gove
 * **Classic passes everything.** The prototype-config results equal r3 within 1 % (the mount region is identical; only the mass differs).
 * **Bio is worse than classic in the clamp cases (LC5, LC6, worn).** The peak is 0.2–0.7 % under target at the contact-disc edge (r ≈ 6.9 mm from the bolt, interlayer, gap face; the non-converging location of section 5). The converged finger-root SF is 2.35 / 2.30, about 8 % below classic but above 2. The clamp is displacement-driven, and the bio root is stiffer (pad on a 3 mm wall plus root ribs), so it takes more stress; this is the same effect as the rejected `prong_fillet_out`. Bio is better in LC1–LC4: thicker back wall, and the ribs carry the bolt moment.
 * If the bio clamp margin matters, the lever is the same as for the HQ: `mount_hole_h` 14–15 on the bio lid (HQ trial: 13 → 15 raised clamp root 2.48 → 3.26). This was not run, because the final geometry was not to be changed here.
+
+
+## 9. Addendum (2026-12-15): bio lid at `mount_hole_h` 14 and 15; 13 kept
+
+**Run** as §8's `user_bio_final` (same scad, user config, `style = "bio"`, mass model `main_bio` 181.4 g, margin 12, `--mesher fixed`, h_root 0.4) with `-D mount_hole_h=14` and `15`: `results/trials/user_bio_t_hh14.json`, `user_bio_t_hh15.json`. The OpenSCAD cache was seeded first with the full lid and the mount-region STL, rendered by the same `ScadModel` calls without the 900 s timeout (about 14 min each). Root split as in §5/§8, from `<tag>_fields.npz`.
+
+| `mount_hole_h` (bio) | LC1 | LC2 | LC3 | LC4 | LC5 (root) | LC6 (root) | tets |
+|---|---|---|---|---|---|---|---|
+| 13 (`user_bio_final`) | 245.7 | 49.1 | 10.17 | 3.36 | **1.996** (2.35) | **1.986** (2.30) | 134 840 |
+| 14 | 227.8 | 45.6 | 9.14 | 3.38 | **1.957** (2.60) | **1.946** (2.56) | 137 080 |
+| 15 | 251.7 | 50.3 | **6.81** (−33 %) | **2.76** | 2.509 (3.03) | 2.502 (2.96) | 142 259 |
+
+* **14:** the converged root improves (+11 %), the contact-edge peak does not (it is the non-converging location of §5; its value moves with how the mesh falls on the r = 6 mm circle). Clamp peaks stay under 2.
+* **15:** the clamp passes on the peak with margin, but LC4 fails (2.76 < 3). Its hot spot, shared with LC3, is the **finger-tip lug** ([−25.95, 29.84, 46.26], 7.46 mm from the bolt; twist about Z and the +Y side knock; interlayer). This is the HQ side-knock mechanism of §4: the longer finger puts a longer lever on the lug, whose hoop stress runs across the layers. It lies on a smooth surface (not refined separately).
+* **Neither value passes all six on the peak. Decision: the bio lid keeps `mount_hole_h = 13`** (no bio-specific default; the scad is unchanged). Reason: at 15 the shortfall moves from a modelling singularity (contact-disc edge, 0.2–0.7 % under target, with the converged root passing at 2.35 / 2.30) to a physically real weak spot (LC4 at the lug, 8 % under target). 14 gains nothing on the peak.
+* **Usage for bio:** the classic rule, finger-tight + ¼ turn, never crank, no worn or thin arms (2.8 mm prong: bio clamp 1.20). The **physical clamp test MNT-03 and the monthly inspection MNT-04** (`docs/prototype/TEST_PLAN.md`) decide whether the bio clamp margin is enough. If MNT-03 shows whitening at the roots or on the gap face, revisit with 14.5 or a lower-stiffness bio root (smaller root ribs near the pad), and rerun LC3/LC4 with it.
+* The deliverables were renamed `body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl`; they are re-exports of the same geometry as `user_bio_final` (vertex-identical to the old `*_bio.stl`).

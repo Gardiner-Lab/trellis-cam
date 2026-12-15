@@ -9,8 +9,11 @@
 #   sudo bash device/install.sh --rtc                 # RTC: Pi 5 = charge the official rechargeable RTC
 #                                                  # battery; other Pis = enable a DS3231 add-on (reboot after)
 #   sudo bash device/install.sh --no-ble              # skip the Bluetooth hotspot toggle (device/ble)
-#   sudo bash device/install.sh --usb-storage [--usb-label TRELLIS]
-#                                                  # save photos to a removable USB stick (exFAT, label TRELLIS)
+#   sudo bash device/install.sh --no-usb-storage       # SD card only: no USB-stick storage
+#   sudo bash device/install.sh --usb-label LABEL      # (lab option) only use sticks with this volume label
+#                                                  # USB-stick storage is ON by default: plug in any
+#                                                  # stick (exFAT recommended, formatting optional).
+#                                                  # --usb-storage is still accepted (no-op).
 #
 # What it does (safe to run again - every step is idempotent; re-run it after `git pull`):
 #   1. apt installs python3-picamera2 python3-flask python3-yaml python3-pil (system Python,
@@ -32,14 +35,18 @@
 #      instead of a `date -s @*` sudoers wildcard because sudoers `*` also matches extra
 #      arguments (e.g. `date -s @1 -f /etc/shadow` would leak file contents).
 #   6. Optionally (--hotspot) runs hotspot.sh up.
-#   7. Optionally (--usb-storage): apt installs exfatprogs; installs device/usb_storage.sh as the
-#      root-owned mount helper /usr/local/sbin/trellis-usb, /etc/trellis/usb.conf (label, mount point
-#      /media/trellis-usb, service user), trellis-usb-mount.service + the udev rule
-#      /etc/udev/rules.d/99-trellis-usb.rules (mount by label when the stick is plugged in; boot never
-#      waits for it), /etc/sudoers.d/trellis-usb allowing <user> to run EXACTLY
-#      "trellis-usb mount" and "trellis-usb umount" (web UI "Eject USB stick"), and sets
-#      storage.usb.enabled: true (+ label) in config.yaml. Prepare a stick with:
-#      sudo bash device/usb_storage.sh prepare /dev/sdX   (or format it exFAT "TRELLIS" on Windows).
+#   7. USB-stick storage (default; skipped with --no-usb-storage): apt installs exfatprogs,
+#      dosfstools, e2fsprogs and ntfs-3g (fsck tools; ntfsfix); installs device/usb_storage.sh as the
+#      root-owned mount helper /usr/local/sbin/trellis-usb, /etc/trellis/usb.conf (label "any", mount
+#      point /media/trellis-usb, service user), trellis-usb-mount.service + the udev rule
+#      /etc/udev/rules.d/99-trellis-usb.rules (mounts ANY USB stick with exFAT/FAT32/NTFS/ext4 when it
+#      is plugged in; boot never waits for it), /etc/sudoers.d/trellis-usb allowing <user> to run
+#      EXACTLY "trellis-usb mount" and "trellis-usb umount" (web UI "Eject USB stick").
+#      config.yaml: storage.usb is on by default. An older config.yaml (before plug-and-play) is
+#      upgraded once: label TRELLIS (the old default) -> any; enabled: false -> true ONLY if USB
+#      storage had never been installed (then "false" was just the old default, saved by the web
+#      UI); if it had been installed, an explicit enabled: false is kept. Formatting a stick is
+#      optional: sudo bash device/usb_storage.sh prepare /dev/sdX
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,8 +65,8 @@ TARGET_USER="${SUDO_USER:-}"
 HOTSPOT=0
 RTC=0
 BLE=1
-USB_STORAGE=0
-USB_LABEL="TRELLIS"
+USB_STORAGE=1
+USB_LABEL=""   # empty: keep storage.usb.label from config.yaml (default "any")
 SSID=""
 PASSWORD=""
 
@@ -68,18 +75,20 @@ while [ $# -gt 0 ]; do
         --hotspot) HOTSPOT=1 ;;
         --rtc) RTC=1 ;;
         --no-ble) BLE=0 ;;
-        --usb-storage) USB_STORAGE=1 ;;
+        --usb-storage) USB_STORAGE=1 ;;   # default since plug-and-play USB storage; kept for old docs
+        --no-usb-storage) USB_STORAGE=0 ;;
         --usb-label) USB_LABEL="${2:?--usb-label needs a value}"; shift ;;
         --ssid) SSID="${2:?--ssid needs a value}"; shift ;;
         --password) PASSWORD="${2:?--password needs a value}"; shift ;;
         --user) TARGET_USER="${2:?--user needs a value}"; shift ;;
-        -h|--help) sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
     shift
 done
 
-[[ "$USB_LABEL" =~ ^[A-Za-z0-9_-]{1,11}$ ]] || { echo "error: --usb-label must be 1-11 letters, digits, '_' or '-'" >&2; exit 1; }
+[ -z "$USB_LABEL" ] || [ "$USB_LABEL" = any ] || [[ "$USB_LABEL" =~ ^[A-Za-z0-9_-]{1,11}$ ]] \
+    || { echo "error: --usb-label must be 'any' or 1-11 letters, digits, '_' or '-'" >&2; exit 1; }
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "Re-running with sudo..."
@@ -178,16 +187,65 @@ else
 fi
 rm -f "$SUDOERS_TMP"
 
+# storage.usb in config.yaml: one-time upgrade of a pre-plug-and-play file, --usb-label,
+# --no-usb-storage. Prints the effective label. Other keys are untouched.
+USB_CONF_EXISTED=0
+[ -e "$USB_CONF" ] && USB_CONF_EXISTED=1
+if USB_EFFECTIVE_LABEL="$(python3 - "$CONFIG" "$USB_STORAGE" "$USB_LABEL" "$USB_CONF_EXISTED" <<'USBPY'
+import sys, yaml
+path, want, label, conf_existed = sys.argv[1], sys.argv[2] == "1", sys.argv[3], sys.argv[4] == "1"
+with open(path, encoding="utf-8") as f:
+    cfg = yaml.safe_load(f) or {}
+st = cfg.get("storage") if isinstance(cfg.get("storage"), dict) else None
+usb = st.get("usb") if st is not None and isinstance(st.get("usb"), dict) else None
+changed = False
+if usb is not None and "auto_migrate" not in usb:  # written before plug-and-play USB storage
+    if str(usb.get("label", "")).strip().upper() == "TRELLIS":
+        usb["label"] = "any"  # the old default, never a deliberate restriction
+    if usb.get("enabled") is False and not conf_existed:
+        usb["enabled"] = True  # USB was never installed: "false" was only the old default
+    usb["auto_migrate"] = True
+    changed = True
+if label or not want:
+    usb = cfg.setdefault("storage", {}).setdefault("usb", {})
+    if label and usb.get("label") != label:
+        usb["label"], changed = label, True
+    if not want and usb.get("enabled") is not False:
+        usb["enabled"], changed = False, True
+if changed:
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False)
+print(((usb or {}).get("label") or "any") if changed or usb else "any")
+print("changed" if changed else "unchanged")
+USBPY
+)"; then
+    if [ "$(sed -n 2p <<<"$USB_EFFECTIVE_LABEL")" = changed ]; then
+        mv "$CONFIG.tmp" "$CONFIG"
+        chown "$TARGET_USER:$USER_GROUP" "$CONFIG"
+        echo "    storage.usb updated in $CONFIG"
+    fi
+    USB_EFFECTIVE_LABEL="$(sed -n 1p <<<"$USB_EFFECTIVE_LABEL")"
+else
+    rm -f "$CONFIG.tmp"
+    USB_EFFECTIVE_LABEL="${USB_LABEL:-any}"
+    echo "warning: could not read/update storage.usb in $CONFIG" >&2
+fi
+[ "$USB_EFFECTIVE_LABEL" = any ] || [[ "$USB_EFFECTIVE_LABEL" =~ ^[A-Za-z0-9_-]{1,11}$ ]] || USB_EFFECTIVE_LABEL=any
+
 if [ "$USB_STORAGE" = 1 ]; then
-    echo "==> USB-stick photo storage (label $USB_LABEL at $USB_MOUNT_POINT)"
-    apt-get install -y -q --no-install-recommends exfatprogs
+    echo "==> USB-stick photo storage (any stick${USB_EFFECTIVE_LABEL:+, label $USB_EFFECTIVE_LABEL}; mounted under $USB_MOUNT_POINT/<UUID>)"
+    apt-get install -y -q --no-install-recommends exfatprogs dosfstools e2fsprogs \
+        || echo "warning: could not install the exFAT/FAT tools" >&2
+    apt-get install -y -q --no-install-recommends ntfs-3g \
+        || echo "warning: ntfs-3g (ntfsfix) not installed: NTFS sticks are mounted without a check" >&2
     install -m 0755 -o root -g root "$SCRIPT_DIR/usb_storage.sh" "$USB_HELPER.tmp"
     mv "$USB_HELPER.tmp" "$USB_HELPER"
     install -d -m 0755 /etc/trellis
     cat >"$USB_CONF.tmp" <<USBCONF
-# Installed by trellis-cam install.sh --usb-storage; read by $USB_HELPER (root).
-# Keep LABEL / MOUNT_POINT equal to storage.usb.label / storage.usb.mount_point in $CONFIG.
-LABEL=$USB_LABEL
+# Installed by trellis-cam install.sh; read by $USB_HELPER (root).
+# LABEL=any: every USB stick is used. Keep LABEL / MOUNT_POINT equal to storage.usb.label /
+# storage.usb.mount_point in $CONFIG (re-run install.sh after changing them).
+LABEL=$USB_EFFECTIVE_LABEL
 MOUNT_POINT=$USB_MOUNT_POINT
 SVC_USER=$TARGET_USER
 SVC_GROUP=$USER_GROUP
@@ -195,17 +253,15 @@ CONFIG=$CONFIG
 USBCONF
     chmod 0644 "$USB_CONF.tmp"
     mv "$USB_CONF.tmp" "$USB_CONF"
-    # Root-owned and empty while nothing is mounted: the service cannot write photos onto the SD
-    # card under the mount point by mistake.
+    # Root-owned: the service cannot write photos onto the SD card under the mount point by mistake.
     install -d -m 0755 -o root -g root "$USB_MOUNT_POINT"
     install -m 0644 "$SCRIPT_DIR/systemd/trellis-usb-mount.service" "$USB_UNIT_DST"
-    sed -e "s|@LABEL@|$USB_LABEL|g" "$SCRIPT_DIR/systemd/99-trellis-usb.rules" >"$USB_RULE_DST.tmp"
-    chmod 0644 "$USB_RULE_DST.tmp"
+    install -m 0644 "$SCRIPT_DIR/systemd/99-trellis-usb.rules" "$USB_RULE_DST.tmp"
     mv "$USB_RULE_DST.tmp" "$USB_RULE_DST"
     USB_SUDOERS_TMP="$(mktemp)"
     cat >"$USB_SUDOERS_TMP" <<USBSUDO
-# Installed by trellis-cam install.sh --usb-storage: the web UI mounts / safely ejects the USB
-# photo stick. Exact argument lists only (no wildcards).
+# Installed by trellis-cam install.sh: the web UI mounts / safely ejects the USB photo
+# sticks. Exact argument lists only (no wildcards).
 $TARGET_USER ALL=(root) NOPASSWD: $USB_HELPER mount, $USB_HELPER umount
 USBSUDO
     if visudo -cqf "$USB_SUDOERS_TMP"; then
@@ -214,29 +270,15 @@ USBSUDO
         echo "warning: USB sudoers rule failed validation; Eject/Mount from the UI will not work" >&2
     fi
     rm -f "$USB_SUDOERS_TMP"
-    # storage.usb.enabled: true in config.yaml (other keys untouched)
-    if python3 - "$CONFIG" "$USB_LABEL" "$USB_MOUNT_POINT" <<'USBPY'
-import sys, yaml
-path, label, mp = sys.argv[1:4]
-with open(path, encoding="utf-8") as f:
-    cfg = yaml.safe_load(f) or {}
-usb = cfg.setdefault("storage", {}).setdefault("usb", {})
-usb.update(enabled=True, label=label, mount_point=mp)
-with open(path + ".tmp", "w", encoding="utf-8") as f:
-    yaml.safe_dump(cfg, f, sort_keys=False)
-USBPY
-    then
-        mv "$CONFIG.tmp" "$CONFIG"
-        chown "$TARGET_USER:$USER_GROUP" "$CONFIG"
-        echo "    storage.usb.enabled: true in $CONFIG"
-    else
-        rm -f "$CONFIG.tmp"
-        echo "warning: could not update $CONFIG; set storage.usb.enabled: true by hand" >&2
-    fi
     udevadm control --reload-rules 2>/dev/null || true
     systemctl daemon-reload
     systemctl enable trellis-usb-mount.service >/dev/null
-    "$USB_HELPER" mount || true   # mounts a stick that is already plugged in (exit 3 = none)
+    "$USB_HELPER" mount || true   # mounts sticks that are already plugged in (exit 3 = none)
+else
+    echo "==> USB-stick storage disabled (--no-usb-storage): storage.usb.enabled: false"
+    rm -f "$USB_RULE_DST"
+    systemctl disable trellis-usb-mount.service >/dev/null 2>&1 || true
+    udevadm control --reload-rules 2>/dev/null || true
 fi
 
 if [ "$RTC" = 1 ]; then
@@ -303,6 +345,6 @@ if [ "${REBOOT_NEEDED:-0}" = 1 ]; then
 fi
 echo "  Photos:    $DATA_DIR"
 if [ "$USB_STORAGE" = 1 ]; then
-    echo "  USB stick: $USB_MOUNT_POINT/trellis-data/<camera_id>/  (exFAT, label $USB_LABEL; falls back to $DATA_DIR)"
-    echo "             prepare a stick: sudo bash $APP_DIR/usb_storage.sh prepare /dev/sdX ; status: trellis-usb status"
+    echo "  USB stick: plug in any stick (exFAT recommended; formatting optional) - photos go to"
+    echo "             <stick>/trellis-data/<camera_id>/ (falls back to $DATA_DIR); status: trellis-usb status"
 fi

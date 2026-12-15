@@ -488,6 +488,361 @@ class ControllerTests(unittest.TestCase):
         ctl.poll()
         self.assertTrue(hs.on)
 
+# --------------------------------------------------------------------------- storage alerts
+
+
+def _alert(level, code, message="", **details):
+    return dict(level=level, code=code, message=message, since="2026-12-15T10:00:00Z", **details)
+
+
+def _status(*alerts, **storage):
+    return {"capture_count": 7, "storage": dict(storage, alerts=list(alerts))}
+
+
+class AlertFormatTests(unittest.TestCase):
+    def check(self, data, text):
+        a = L.extract_alert(data)
+        self.assertIsNotNone(a)
+        self.assertEqual(a.text, text)
+        self.assertLessEqual(len(a.text.encode("ascii")), L.ALERT_MAX_BYTES)
+        return a
+
+    def test_usb_nearly_full(self):
+        self.check(_status(_alert("warning", "usb_nearly_full", "USB stick nearly full", hours_left=9)),
+                   "w:USB ~9h left")
+        self.check(_status(_alert("warning", "usb_nearly_full", "USB stick nearly full: about 2 days left")),
+                   "w:USB ~2d left")
+        self.check(_status(_alert("warning", "usb_nearly_full", "USB stick nearly full")), "w:USB nearly full")
+        self.check(_status(_alert("warning", "usb_nearly_full", details={"days_remaining": 0.4})),
+                   "w:USB ~10h left")
+
+    def test_usb_full_variants(self):
+        self.check(_status(_alert("critical", "usb_full", "USB stick full - saving to the SD card",
+                                  days_left=3.2, raw_paused=True)), "!:USB full>SD 3d RAW off")
+        # details only from the storage block (active medium, SD estimate, RAW pause)
+        self.check(_status(_alert("critical", "usb_full", "USB stick full"), active="sd", raw_paused=True,
+                           sd={"days_remaining": 5}), "!:USB full>SD 5d RAW off")
+        self.check(_status(_alert("critical", "usb_full", "USB stick full", action="sd", days_left=1)),
+                   "!:USB full>SD 24h")
+        self.check(_status(_alert("critical", "usb_full", "USB stick full, switched to the other stick")),
+                   "!:USB full>next stick")
+        self.check(_status(_alert("critical", "usb_full", "USB stick full: skipping photos")),
+                   "!:USB full, skipping")
+        self.check(_status(_alert("critical", "usb_full", "USB stick full"), active="none"), "!:USB full, skipping")
+        self.check(_status(_alert("critical", "usb_full", "")), "!:USB full")
+
+    def test_all_full_and_sd(self):
+        self.check(_status(_alert("critical", "all_full", "All storage full, skipping photos")),
+                   "!:all full, skipping")
+        self.check(_status(_alert("critical", "sd_reserve", "SD card reserve reached, skipping photos")),
+                   "!:SD reserve, skipping")
+        self.check(_status(_alert("warning", "sd_reserve", "SD card close to its reserve")), "w:SD at reserve")
+        self.check(_status(_alert("warning", "sd_nearly_full", "", days_left=4)), "w:SD ~4d left")
+        self.check(_status(_alert("warning", "raw_paused", "RAW paused")), "w:RAW paused, low space")
+
+    def test_unknown_code_uses_ascii_message(self):
+        a = self.check(_status(_alert("critical", "brand_new_code",
+                                      "Stick “DATA” — café \\ → something rather long here")),
+                       "!:Stick 'DATA' - cafe / > something rath")
+        self.assertTrue(a.critical)
+        self.check(_status(_alert("weird-level", "x_y", "")), "w:x y")
+        self.check(_status(_alert("critical", "", "")), "!:storage problem")
+
+    def test_level_letter_never_lost(self):
+        a = L.extract_alert(_status(_alert("critical", "zzz", "x" * 500)))
+        self.assertTrue(a.text.startswith("!:"))
+        self.assertEqual(len(a.text), L.ALERT_MAX_BYTES)
+
+    def test_most_severe_wins(self):
+        data = _status(_alert("warning", "usb_nearly_full", hours_left=5),
+                       _alert("critical", "usb_full", "USB stick full", action="sd"),
+                       _alert("warning", "raw_paused", "RAW paused"),
+                       _alert("critical", "all_full", "All full"))
+        a = L.extract_alert(data)
+        self.assertEqual(a.text, "!:all full, skipping")
+        self.assertEqual(a.count, 4)
+        a = L.extract_alert(_status(_alert("warning", "raw_paused"), _alert("warning", "usb_nearly_full"),
+                                    _alert("info", "usb_ok"), _alert("critical", "x", "old", active=False)))
+        self.assertEqual(a.text, "w:USB nearly full")
+        self.assertEqual(a.count, 2)
+        # critical beats warning regardless of order / code
+        a = L.extract_alert(_status(_alert("warning", "all_full"), _alert("critical", "usb_nearly_full")))
+        self.assertTrue(a.text.startswith("!:USB"))
+
+    def test_empty_alerts_list_means_no_alert(self):
+        self.assertIsNone(L.extract_alert(_status()))
+        # an explicit (empty) list wins over the legacy fields
+        self.assertIsNone(L.extract_alert({"storage": {"alerts": [], "warning": "USB stick missing, saving to SD"},
+                                           "storage_warning": "USB stick missing, saving to SD"}))
+
+    def test_legacy_status_format(self):
+        st = {"storage": {"active": "sd", "warning": "USB stick missing, saving to SD", "error": None,
+                          "raw_warning": None}, "storage_warning": "USB stick missing, saving to SD"}
+        self.assertEqual(L.extract_alert(st).text, "w:USB missing>SD")
+        st = {"storage": {"active": "none", "error": None, "raw_warning": None,
+                          "warning": "USB stick removed: photos are NOT being saved (fallback: skip)"}}
+        self.assertEqual(L.extract_alert(st).text, "!:USB removed, skipping")
+        st = {"storage": {"active": "sd", "warning": "USB stick missing, saving to SD",
+                          "error": "USB stick required but missing",
+                          "raw_warning": "RAW (DNG) paused: 300 MB free on the SD card (DNGs need more than 500 MB)"}}
+        a = L.extract_alert(st)
+        self.assertEqual(a.text, "!:USB missing (required)")
+        self.assertEqual(a.count, 3)
+        self.assertEqual(L.extract_alert({"storage_warning": "RAW (DNG) paused: 3 MB free"}).text,
+                         "w:RAW paused, low space")
+        self.assertIsNone(L.extract_alert({"capture_count": 3, "storage": {"warning": None, "error": None}}))
+        self.assertIsNone(L.extract_alert({"capture_count": 3}))  # pre-USB web UI
+
+    def test_bad_input_never_raises(self):
+        for bad in (None, [], "x", 5, {"storage": "x"}, {"storage": {"alerts": "nope"}},
+                    {"storage": {"alerts": [None, 3, "x", {"level": 5, "code": 7, "message": 9}]}},
+                    {"storage": {"alerts": [{"level": "critical", "code": "usb_full", "days_left": "3",
+                                             "details": "x", "raw_paused": "yes"}], "sd": 4, "active": 1}}):
+            with self.subTest(bad=bad):
+                a = L.extract_alert(bad)
+                if a is not None:
+                    self.assertRegex(a.text, r"^[!w]:[ -~]+$")
+
+    def test_alert_survives_budget_with_long_ssid(self):
+        alert = L.extract_alert(_status(_alert("warning", "usb_nearly_full", hours_left=9),
+                                        _alert("critical", "usb_full", "USB stick full", days_left=3,
+                                               raw_paused=True, action="sd")))
+        for ssid in ("x" * 32, "\U0001F331" * 8, 'q"\\' * 10, "é" * 16):
+            with self.subTest(ssid=ssid):
+                out = L.format_status("stopping", L.HotspotInfo(True, ssid, "255.255.255.255", 99999),
+                                      captures=10 ** 12, off_in=10 ** 9, alert=alert)
+                self.assertLessEqual(len(out), L.STATUS_MAX_BYTES)
+                d = json.loads(out.decode("utf-8"))
+                self.assertEqual(d["alert"], "!:USB full>SD 3d RAW off")
+                self.assertEqual(d["hotspot"], "stopping")
+                self.assertTrue(out.startswith(b'{"hotspot":"stopping","alert":"!:'))  # early in notifications
+        # Tight budget: ip/clients/captures/off_in/alerts go and the SSID is cut before the alert.
+        out = L.format_status("on", L.HotspotInfo(True, "S" * 32, "10.42.0.1", 3), captures=5, off_in=100,
+                              alert=alert, max_bytes=80)
+        d = json.loads(out)
+        self.assertEqual(d["alert"], "!:USB full>SD 3d RAW off")
+        for k in ("alerts", "off_in", "captures", "clients", "ip"):
+            self.assertNotIn(k, d)
+        self.assertLess(len(d["ssid"]), 32)
+        # Absurd budget: alert shortened, but the level letter stays.
+        out = L.format_status("on", L.HotspotInfo(True, "S" * 32), alert=alert, max_bytes=40)
+        self.assertLessEqual(len(out), 40)
+        self.assertTrue(json.loads(out)["alert"].startswith("!:"))
+
+    def test_alerts_count_only_when_it_fits(self):
+        alert = L.StorageAlert("w:USB ~9h left", count=3)
+        d = json.loads(L.format_status("on", L.HotspotInfo(True, "Trellis-01", "10.42.0.1", 1), alert=alert))
+        self.assertEqual(d["alerts"], 3)
+        d = json.loads(L.format_status("on", None, alert=L.StorageAlert("w:USB ~9h left", count=1)))
+        self.assertNotIn("alerts", d)
+        self.assertNotIn("alert", json.loads(L.format_status("on", None, alert=None)))
+
+    def test_fetch_status_tolerates_failures(self):
+        import http.server
+        import threading
+
+        bodies = {"/ok": b'{"capture_count": 4, "storage": {"alerts": [{"level": "critical", "code": "all_full"}]}}',
+                  "/bad": b"{not json", "/list": b"[1, 2]"}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/slow":
+                    import time as _t
+                    _t.sleep(1.0)
+                body = bodies.get(self.path, b"{}")
+                try:
+                    self.send_response(200 if self.path in bodies or self.path == "/slow" else 500)
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:  # /slow: the client already gave up
+                    pass
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            data = L.fetch_status(base + "/ok")
+            self.assertEqual(L.extract_capture_count(data), 4)
+            self.assertEqual(L.extract_alert(data).text, "!:all full, skipping")
+            self.assertIsNone(L.fetch_status(base + "/bad"))
+            self.assertIsNone(L.fetch_status(base + "/list"))
+            self.assertIsNone(L.fetch_status(base + "/missing"))  # HTTP 500
+            self.assertIsNone(L.fetch_status(base + "/slow", timeout=0.2))
+            self.assertIsNone(L.fetch_status(""))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertIsNone(L.fetch_status(base + "/ok", timeout=0.5))  # connection refused
+
+
+def make_alert_controller(responses):
+    """Controller whose /api/status replies come from ``responses`` (one per poll)."""
+    clock = FakeClock()
+    hs = FakeHotspot(on=True, clients=1)
+    events = []
+    calls = []
+
+    def status_fn():
+        calls.append(1)
+        r = responses.pop(0) if responses else None
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    ctl = L.Controller(hs, L.PinGuard("123456", clock=clock), L.AutoOffTimer(1800, clock=clock),
+                       on_change=events.append, status_fn=status_fn)
+    return ctl, events, calls
+
+
+class AlertNotifyTests(unittest.TestCase):
+    def test_notify_on_appear_change_and_clear(self):
+        warn = _status(_alert("warning", "usb_nearly_full", hours_left=9))
+        crit = _status(_alert("critical", "usb_full", "USB stick full", action="sd", days_left=3))
+        ctl, events, calls = make_alert_controller([_status(), warn, warn, crit, crit, _status()])
+
+        def poll():
+            events.clear()
+            ctl.poll()
+            return json.loads(ctl.status_bytes())
+
+        d = poll()
+        self.assertNotIn("alert", d)
+        self.assertEqual(d["captures"], 7)
+        self.assertNotIn("alert", events)
+        self.assertEqual(poll()["alert"], "w:USB ~9h left")  # appears
+        self.assertIn("alert", events)
+        poll()  # unchanged -> no alert event
+        self.assertNotIn("alert", events)
+        self.assertEqual(poll()["alert"], "!:USB full>SD 3d")  # level changed
+        self.assertIn("alert", events)
+        poll()
+        self.assertNotIn("alert", events)
+        self.assertNotIn("alert", poll())  # cleared
+        self.assertIn("alert", events)
+        self.assertEqual(len(calls), 6)  # exactly one /api/status request per poll
+
+    def test_fetch_failures_keep_ble_working(self):
+        crit = _status(_alert("critical", "all_full"))
+        ctl, events, calls = make_alert_controller([crit, None, crit, ValueError("boom"), {"storage": 5}])
+        ctl.poll()
+        self.assertEqual(json.loads(ctl.status_bytes())["alert"], "!:all full, skipping")
+        ctl.poll()  # web UI down -> no alert key, no captures, state still known
+        d = json.loads(ctl.status_bytes())
+        self.assertEqual(d["hotspot"], "on")
+        self.assertNotIn("alert", d)
+        self.assertNotIn("captures", d)
+        ctl.poll()
+        ctl.poll()  # status_fn raising
+        self.assertEqual(ctl.state, L.STATE_ON)
+        self.assertNotIn("alert", json.loads(ctl.status_bytes()))
+        ctl.poll()  # garbage JSON object
+        self.assertEqual(json.loads(ctl.status_bytes())["hotspot"], "on")
+
+    def test_old_captures_fn_still_works(self):
+        ctl, hs, clock, events = make_controller(on=True, clients=1)
+        ctl.poll()
+        d = json.loads(ctl.status_bytes())
+        self.assertEqual(d["captures"], 42)
+        self.assertNotIn("alert", d)
+
+    def test_status_cli_prints_alert(self):
+        import contextlib
+        import io
+        import trellis_ble
+
+        class Ctl:
+            alert = L.StorageAlert("!:all full, skipping", count=2, message="All storage full", level="critical")
+
+            def poll(self):
+                pass
+
+            def status_bytes(self):
+                return L.format_status("off", None, alert=self.alert)
+
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "ble.conf")
+            with open(p, "w") as f:
+                f.write("[ble]\npin=123456\n")
+            orig = L.build_controller
+            L.build_controller = lambda cfg, **kw: Ctl()
+            try:
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(trellis_ble.main(["--config", p, "--status"]), 0)
+            finally:
+                L.build_controller = orig
+        self.assertEqual(json.loads(out.getvalue())["alert"], "!:all full, skipping")
+        self.assertIn("storage alert [critical]: !:all full, skipping (+1 more) - All storage full", err.getvalue())
+
+
+class ToggleHtmlTests(unittest.TestCase):
+    PATH = os.path.join(BLE_DIR, "toggle.html")
+
+    def _script(self):
+        import re
+        with open(self.PATH, encoding="utf-8") as f:
+            html = f.read()
+        m = re.search(r"<script>(.*?)</script>", html, re.S)
+        self.assertIsNotNone(m)
+        return m.group(1)
+
+    def _node(self):
+        import shutil
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        return node
+
+    def test_script_syntax(self):
+        node = self._node()
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "toggle.js")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(self._script())
+            r = subprocess.run([node, "--check", p], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               universal_newlines=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_describe_alert_wording(self):
+        node = self._node()
+        src = self._script()
+        start, end = src.index("// --- alert-text begin"), src.index("// --- alert-text end")
+        cases = {
+            "w:USB ~9h left": "USB stick nearly full: about 9 hours left",
+            "w:USB ~3d left": "USB stick nearly full: about 3 days left",
+            "w:USB nearly full": "USB stick nearly full",
+            "!:USB full>SD 3d RAW off": "USB stick full: saving to the SD card (about 3 days left), RAW (DNG) paused",
+            "!:USB full>SD": "USB stick full: saving to the SD card",
+            "!:USB full>next stick": "USB stick full: switched to the next stick",
+            "!:USB full, skipping": "USB stick full: photos are NOT being saved",
+            "!:all full, skipping": "All storage is full: photos are NOT being saved",
+            "!:SD reserve, skipping": "SD card is down to its reserve: photos are NOT being saved",
+            "w:USB missing>SD": "USB stick missing, saving to SD",
+            "w:RAW paused, low space": "RAW (DNG) paused: low free space; JPEGs continue",
+            "!:something new": "something new",
+        }
+        js = src[start:end] + "\nconst cases = " + json.dumps(cases) + ";\n" + (
+            "const out = {}; for (const k of Object.keys(cases)) { const a = describeAlert(k); "
+            "out[k] = [a.critical, a.text]; }\n"
+            "out.bad = [describeAlert(undefined), describeAlert(''), describeAlert('xx')];\n"
+            "console.log(JSON.stringify(out));\n")
+        r = subprocess.run([node, "-e", js], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        for k, want in cases.items():
+            self.assertEqual(out[k], [k.startswith("!"), want], k)
+        self.assertEqual(out["bad"], [None, None, None])
+
+    def test_banner_cleared_when_key_missing(self):
+        src = self._script()
+        self.assertIn('if (!a) { box.hidden = true; return; }', src)
+        self.assertIn("showAlert(obj);", src)
+
+
 class WorkerTests(unittest.TestCase):
     def test_worker_runs_commands(self):
         import threading

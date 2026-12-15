@@ -61,7 +61,7 @@ From the hardware list in [`case/README.md`](case/README.md). Use stainless A2 s
 
 ### 1c. USB-stick photo storage (essential for the USB storage mode)
 
-**Needed only if you store photos on a removable USB stick** (`sudo bash device/install.sh --usb-storage`, `storage.usb.enabled: true`). That is the chosen mode for the **3-week full-resolution runs with RAW (DNG) on every photo** (`camera.raw.enabled: true`, `every_n: 1`): ~3,024 photos and **~85–95 GB per run** (section 6). The stick takes the whole run and can be carried to a computer (exFAT, label `TRELLIS`; Windows and macOS read it without drivers). Without a stick the camera writes to the SD card as before (or skips, `fallback: skip`). Not in the section 2 base totals; see "With USB storage" there.
+**Needed only if you store photos on a removable USB stick** (plug-and-play: `install.sh` sets it up by default, `storage.usb.enabled: true`; `--no-usb-storage` opts out). That is the chosen mode for the **3-week full-resolution runs with RAW (DNG) on every photo** (`camera.raw.enabled: true`, `every_n: 1`): ~3,024 photos and **~85–95 GB per run** (section 6). The stick takes the whole run and can be carried to a computer (any stick; exFAT recommended, as Windows and macOS read it without drivers; FAT32, NTFS and ext4 also work; no label or formatting needed; with two sticks the camera fills the one with the most free space and switches to the other when it is full). Without a stick the camera writes to the SD card as before (or skips, `fallback: skip`). Not in the section 2 base totals; see "With USB storage" there.
 
 | Part | Per unit | Part no. | € | Where (in stock 14-12-2026) | Notes |
 |---|---|---|---|---|---|
@@ -77,7 +77,7 @@ From the hardware list in [`case/README.md`](case/README.md). Use stainless A2 s
 
 **Case:** the stick goes in the Pi 5's **outer USB 3.0 port** (blue) through the lid's USB-A opening. When the camera hangs lens-down, this opening faces sideways. Print the case variant with **`usb_a_cutout = true`**. The Trellis logo then moves to the side wall (**`branding_face = "side"`**, logo only). The case files are maintained separately: see [`case/README.md`](case/README.md).
 
-**Preparing a stick:** on the Pi, `sudo bash /opt/trellis-cam/usb_storage.sh prepare /dev/sdX`. It erases the stick after you type its device name, and refuses the SD card and non-USB disks. Alternatively, on Windows: File Explorer → right-click the stick → Format → **exFAT**, volume label **TRELLIS**.
+**Preparing a stick (optional):** a new stick works as it comes. To start from an empty exFAT stick: on the Pi, `sudo bash /opt/trellis-cam/usb_storage.sh prepare /dev/sdX` (it erases the stick after you type its device name, and refuses the SD card and non-USB disks), or on Windows: File Explorer → right-click the stick → Format → **exFAT**. A volume label like `TRELLIS` is only an optional lab convention.
 
 **Not needed for the Pi 5 build:** the PiRTC/DS3231 and a GPIO header (the Pi 5 has a built-in RTC), and solder.
 

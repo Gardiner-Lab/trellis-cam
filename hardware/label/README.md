@@ -6,7 +6,7 @@ A printable label for each camera. It shows who the camera is (Camera ID), how t
 |---|---|
 | `make_labels.py` | Generator: CSV/YAML in, per-label SVG + PNG and print sheets (PDF + PNG) out. |
 | `cameras.example.csv` | Example input with the two sample cameras. |
-| `examples/` | Output of `make_labels.py cameras.example.csv -o examples --color` (mono and colour). |
+| `examples/` | Output of `make_labels.py cameras.example.csv -o examples --color` (mono and colour), plus the bio-case strips and hang tag for `trellis-cam-01` (`--layout bio,bio-strip-back --color`). |
 | `assets/` | Trellis logo: `trellis-logo.svg` (copy of the brand logo), `trellis-logo-mono.svg` (all black, for thermal printers), and 1024 px PNG renders of both for the raster output. |
 
 Tests: `tests/test_labels.py`.
@@ -66,7 +66,56 @@ Any case style must keep the area below **flat, smooth and free of features**: n
 | **Lid top instead** | If the case is printed with `branding_face = "side"` or `branding = "none"`, the lid top is the better face (no vents, readable from the side when hanging lens-down). Reserve **62 × 35 mm centred** on the lid top (47.55 × 66 fold, 35.6 × 66 stub). Set `face=top` in the CSV. |
 | **Conflicts** | `mount_pos = "back"` puts the GoPro fingers on the back wall at half height (bolt at z ≈ 46.9; the Ø15 finger ends reach up to about z ≈ 54.4; the 45° gusset is below). The reserved area then has no margin: use the lid top (with side or no branding), or a `--case-size` that fits above the fingers. |
 
-A new style (for example `style="bio"`) that keeps a different flat area should state its size and face here. Labels for it are made with `--case-size WxH`, with the label at least 2 mm smaller than the flat area on every side.
+A new style that keeps a different flat area should state its size and face here. Labels for it are made with `--case-size WxH`, with the label at least 2 mm smaller than the flat area on every side. The bio style has no such area: see the next section.
+
+## Bio-inspired case (`style="bio"`): strip label + hang tag
+
+The bio lid with the USB-A opening and the side logo has **no flat face for the 58 × 31 case label**. Its exactly flat areas (from the case integration, `hardware/case/README.md`, *Label space on the prototype lid*; no edge margin) are:
+
+| Face | Flat area | Label (≥ 1.5 mm margin per edge) |
+|---|---|---|
+| **Lid top**, in front of the USB-A opening | 63.8 × 18.1 mm | **`bio-strip` 58 × 15 mm (default)**: 2.9 mm margin at the ends, 1.55 mm front and back |
+| Back, between the mount-pad roots | 13.4 × 62.4 mm (W × H) | `bio-strip-back` 10 × 58 mm, vertical: 1.7 / 2.2 mm margin |
+| USB-C side wall | 20.5 × 1.3 mm (vein texture) | none |
+| GPIO side wall (logo badge) | 29.3 × 7.2 mm | none |
+
+So the bio case gets two pieces:
+
+1. **Slim strip label on the case** (`--layout bio-strip`, the default for bio): camera ID (13 pt bold), Wi-Fi name, "Password: see lab password store", "Join Wi-Fi, scan or open 10.42.0.1", and the phone-page QR code at the right end. It goes on the **lid top**, because that is the flattest face (the first layer), and when the camera hangs lens-down the lid top faces sideways, where people look. The back faces the mount arm, and its flat strip moves when `mount_hole_h` changes.
+   - `bio-strip-back` (10 × 58 mm, text reads bottom to top) is the alternative for a lid top that is covered or textured. It carries the camera ID, Wi-Fi name and password note, but **no QR**: 10 mm would need 0.30 mm modules, and those don't decode reliably at 203 dpi.
+2. **Hang tag** (`--layout hang-tag`, 50 × 85 mm, Ø5 mm hole): everything else. That is the logo, camera ID, Wi-Fi name, password note, the QR code (0.6 mm modules) with the steps "join the Wi-Fi, scan or open 10.42.0.1" and the setup-wizard hint (`10.42.0.1/setup`), Bluetooth name, power, safe shutdown, write-in lines (Experiment, Location, Lab, Installed, Notes; pre-filled from the CSV when given) and a handling bar ("DO NOT COVER VENTS · Shut down before unplugging · Mount: finger-tight + ¼ turn, no pliers").
+
+`--layout bio` writes both. Neither piece ever shows the password or the BLE PIN (same rules as above).
+
+**QR check on the strip.** The QR is version 2, ECC Q, 25 modules plus a 4-module quiet zone, so a 15 mm strip allows 0.45 mm modules (14.85 mm with the quiet zone, all of it on the label). Rendered at the printed size and decoded with OpenCV's `QRCodeDetector`, it decodes at **300 dpi and at 203 dpi**, in greyscale and in 1-bit, at every sub-dot offset, with long names (17-character ID, 25-character SSID) as well. A sweep at 203 dpi showed 0.40–0.508 mm modules decode, while 0.33–0.36 mm fail. The generator therefore puts a QR on a strip only if its modules are at least `QR_MIN_MODULE` = 0.42 mm. A strip whose short side is under 13.9 mm gets none, and the hang tag carries it. The tests repeat these checks (`tests/test_labels.py`, `BioLayoutTest`). The strip's quiet zone reaches the label edge: cut on the outer cut line, not inside it.
+
+**Sizes are parameters.** If the case changes, re-fit with `--strip-size WxH`, `--back-strip-size WxH` (H > W makes it vertical) and `--tag-size WxH` (minimum 45 × 80), or from Python with `set_strip_size()` / `set_tag_size()`. `label_for_face(face_w, face_h)` gives the largest label with 1.5 mm margin per edge, on a 0.5 mm grid. For example, `label_for_face(13.4, 62.4)` → 10 × 59. The measured faces are in `BIO_FACES`.
+
+| Case style | Use |
+|---|---|
+| Classic Pi 5, HQ, Zero 2 W | `--layout classic` (the default: `case`, `ql62`, `a4-21`) |
+| Bio, lid top free (normal) | `--layout bio` → `bio-strip` on the lid top + `hang-tag` |
+| Bio, lid top not usable | `--layout bio-strip-back,hang-tag` |
+| Any case, extra info for the lab | `--layout hang-tag` (works with every case) |
+
+### Printing and attaching (bio case)
+
+**Strip label**
+- **Brother QL, 62 mm continuous white film (DK-22212)**: the 58 mm strip runs across the tape. Print `labels/<id>_bio-strip_ql62_696px.png` (696 dots, 1-bit, 15 mm long) with `brother_ql`, or the 58 × 15 PNG in P-touch Editor at 62 mm × 15 mm, 100 %. The QL's minimum length is 12.7 mm, so 15 mm is fine.
+- **A4 polyester/vinyl sheet**: `sheet_bio-strip.pdf` (3 × 12 strips) at 100 %, then cut along the marks. `bio-strip-back` is on `sheet_bio-strip-back.pdf`.
+- **203 dpi thermal printers**: the strip QR was checked at 203 dpi (see above). Use film or synthetic stock, not direct-thermal paper, which fades in grow lights.
+- **Placement**: on the lid top, centred across the width, in the strip **between the USB-A opening and the front (lens) edge**. Put the label's bottom edge toward the lens edge, so it reads upright when the camera hangs lens-down. Keep ≥ 1.5 mm from the rolled top edge and the opening's flare, so a USB stick and a fingertip still get in. Surface prep and adhesive as in *Surface prep (PETG)* below. For `bio-strip-back`, centre it between the roots, text reading upward.
+
+**Hang tag**
+- **Paper**: 120–160 g/m² laser paper, or laser-printable synthetic (polyester) paper if you laminate a whole uncut sheet.
+- **Sheets**: `sheet_hang-tag-8up.pdf` is **A4 landscape, 4 × 2 tags**, 6 mm gutters. Laminate it in one A4 pouch. `sheet_hang-tag-2up.pdf` is A4 portrait with 2 tags, for one camera plus a spare. Print at 100 % and check the 100 mm ruler.
+- **Lamination (sealed edges)**: cut each tag out on its printed outline first. Lay the tags in the pouch (an A4 pouch for the 8-up, or a business-card pouch, 60 × 90 or 65 × 95 mm, for one tag), at least 6 mm apart. Laminate at 125 µm or more. Cut **3 mm outside** each tag, so the paper edge is sealed, and round the corners.
+- **Hole**: the tag shows a Ø5 mm hole mark inside a Ø8 ring. For a fully sealed hole, cut the paper out along the Ø8 ring *before* laminating, then punch Ø5 mm through the laminate only. Otherwise just punch Ø5 (a 6 mm office punch also works) through everything.
+- **Attaching**: use a UV-stable (black) nylon cable tie, 2.5–4.8 mm wide, through the hole:
+  - **on the mount arm**, at least 2 cm from the GoPro joint, so the tie never sits between the fingers or under the thumb screw, and the joint can still swing and be tightened;
+  - **or round the USB-C cable**, 5–10 cm from the plug, so the tag's weight doesn't pull on the connector.
+  - Never tie it through or across the **USB-A opening** or the lid's vents. Leave the tie loose enough that the tag can turn and hang plumb.
+
 
 ## Where to stick it
 
@@ -75,6 +124,7 @@ A new style (for example `style="bio"`) that keeps a different flat area should 
 | **Pi 5** classic, any camera, stub or fold cable, passive or active (`case=pi5`, `pi5-wide`, `pi5-fold`) | **Back wall** (`back`), because the lid top carries the debossed badge by default | 66 × 93.7 mm | `case` 58 × 31 (also `a4-21` 63.5 × 38.1 or `ql62` 62 × 43*) | Long side horizontal, upper part of the wall (see *Reserved label area*), bar toward the floor |
 | Pi 5 printed with `branding_face="side"` or `branding="none"` | **Lid top** (`top`) | 35.6 × 66 stub; 36.6 active; 36.9 Wide; 47.55 / 48.87 fold | `case` (fold: also `a4-21` / `ql62`*) | Long side across the width, **bar toward the front (lens) edge** |
 | **HQ** camera (`hq/`, `case=hq`) | **Lid top** (`top`). The back carries the GoPro mount by default, and this case has no badge at the time of writing | 43.3 × 74.5 | `case`, `a4-21` or `ql62`* | Bar toward the front edge; stay ≥ 3 mm from the front edge (lid lip frame) |
+| **Bio style** (`style="bio"`, USB-A opening, side badge) | **Lid top** strip in front of the USB-A opening, plus a hang tag (see *Bio-inspired case*) | 63.8 × 18.1 flat | `bio-strip` 58 × 15 (or `bio-strip-back` 10 × 58 on the back) + `hang-tag` | Strip's bottom edge toward the lens edge |
 | **Zero 2 W** (`zero2w/`, `case=zero2w`) | **Lid top** (`top`) | 84.6 × 36 (long side runs front to back) | `case`, rotated 90° | The bar moves to the left edge of the label. Stick it with the **bar toward the lens** |
 
 \* `ql62` is 62 mm wide: on 66 mm faces it has only 2 mm to spare on each side, so centre it carefully.
@@ -132,7 +182,9 @@ Input: a CSV (or YAML list, or YAML `cameras:` list) with these columns. Only `c
 .venv\Scripts\python hardware\label\make_labels.py my_cams.csv -o labels_out --sizes a4-21 --skip 5   # 5 labels already used on the sheet
 ```
 
-Options: `--sizes case,ql62,a4-21`, `--color` (also write `*_color` versions), `--copies N` (labels per camera, e.g. 2 for a spare), `--skip N` (start at position N+1 on a partly used sheet), `--dpi` (PNG, default 300), `--pdf-dpi` (black-and-white PDFs, default 600).
+Bio case: `make_labels.py my_cams.csv -o labels_out --layout bio` (strip + hang tag; add `,bio-strip-back` for the back-wall strip). `--layout` takes presets `classic`, `bio`, `bio-strip`, `bio-strip-back`, `hang-tag` and `all`. Used alone it replaces the default sizes, and together with `--sizes` it adds to them.
+
+Options: `--sizes case,ql62,a4-21` (also `bio-strip`, `bio-strip-back`, `hang-tag`), `--layout`, `--strip-size WxH`, `--back-strip-size WxH`, `--tag-size WxH`, `--tag-sheets 8,2` (which hang-tag sheets to write), `--color` (also write `*_color` versions), `--copies N` (labels per camera, e.g. 2 for a spare), `--skip N` (start at position N+1 on a partly used sheet), `--dpi` (PNG, default 300), `--pdf-dpi` (black-and-white PDFs, default 600).
 
 Only numpy, Pillow and OpenCV are needed (plus PyYAML for YAML input). Fonts: Arial and Consolas on Windows, DejaVu or Liberation on Linux. The SVGs name Arial/Consolas with fallbacks and fix each text's width (`textLength`), so the layout holds with a substitute font.
 

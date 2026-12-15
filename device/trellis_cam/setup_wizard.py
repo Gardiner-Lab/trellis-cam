@@ -495,7 +495,10 @@ def checklist(record: dict, cfg: dict, status: dict, features: dict, clock_drift
         add("raw_saved", bool(record.get("raw_file")), "RAW (DNG) file saved", "RAW is on but no DNG was saved")
     st = status.get("storage") if isinstance(status.get("storage"), dict) else {}
     medium = (record or {}).get("stored_on") or (record or {}).get("storage") or st.get("active") or "sd"
-    if features.get("usb_enabled"):
+    usb_st = st.get("usb") if isinstance(st.get("usb"), dict) else {}
+    usb_req = bool((((cfg.get("storage") or {}).get("usb") or {}).get("required")))
+    # USB storage is on by default (plug-and-play): only check it when a stick is plugged in or required.
+    if features.get("usb_enabled") and (usb_st.get("sticks") or usb_st.get("mounted") or usb_req):
         add("usb", medium == "usb", "Saved to the USB stick", "Saved to the SD card, NOT the USB stick")
     if status.get("time_synced"):
         add("clock", True, "Clock synchronised (NTP)")

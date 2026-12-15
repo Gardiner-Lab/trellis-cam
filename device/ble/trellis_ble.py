@@ -5,7 +5,7 @@ Lets a phone switch the camera's Wi-Fi hotspot (NetworkManager connection
 "trellis-hotspot") on and off over Bluetooth Low Energy. See README.md.
 
     trellis_ble.py [--config /etc/trellis/ble.conf] [-v]   run the daemon (root)
-    trellis_ble.py --status                                print status JSON and exit
+    trellis_ble.py --status                                print status JSON (+ storage alert on stderr) and exit
     trellis_ble.py --check-config                          validate the config and exit
 
 D-Bus/GLib are imported lazily (only when the daemon starts), so this file and
@@ -59,6 +59,13 @@ def main(argv=None) -> int:
         ctl = L.build_controller(cfg)
         ctl.poll()
         print(ctl.status_bytes().decode("utf-8"))
+        # Human-readable alert line on stderr, so stdout stays pure JSON (e.g. for `| jq`).
+        if ctl.alert is not None:
+            more = f" (+{ctl.alert.count - 1} more)" if ctl.alert.count > 1 else ""
+            print(f"storage alert [{ctl.alert.level}]: {ctl.alert.text}{more}"
+                  + (f" - {ctl.alert.message}" if ctl.alert.message else ""), file=sys.stderr)
+        else:
+            print("storage alert: none", file=sys.stderr)
         return 0
 
     if hasattr(os, "geteuid") and os.geteuid() != 0:

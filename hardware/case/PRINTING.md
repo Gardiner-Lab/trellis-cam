@@ -279,7 +279,7 @@ Re-sliced after the mount and FEA changes (back mount with pad, `mount_hole_h = 
 | **Long cable, CM3 Wide** | `body_wide_fold200.stl` / `lid_wide_fold200.stl` | 25.3 / 41.2 cm³ | **27.7 / 52.3 g (~80 g)** | 2 h 50 / 5 h 24 (**~8 h 14**) |
 | Long cable, CM3 standard | `body_fold200.stl` / `lid_fold200.stl` | 25.0 / 40.5 cm³ | 27.4 / 51.4 g (~79 g) | 2 h 44 / 5 h 20 |
 | **Prototype build** (Wide, fold 200, USB opening, side badge) | `body_wide_fold200_usb.stl` / `lid_wide_fold200_usb.stl` | 25.3 / 41.0 cm³ | **27.7 / 51.9 g (~80 g)** | 2 h 50 / 5 h 28 (**~8 h 18**) |
-| Same, bio style | `body_wide_fold200_bio.stl` / `lid_wide_fold200_bio.stl` | 25.3 / 53.3 cm³ | **27.7 / 67.2 g (~95 g)** | 2 h 53 / 7 h 34 (**~10 h 27**) |
+| Same, bio style (**the chosen prototype print**) | `body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl` | 25.3 / 53.3 cm³ | **27.7 / 67.2 g (~95 g)** | 2 h 53 / 7 h 34 (**~10 h 27**) |
 | Zero 2 W | `zero2w/body.stl` / `lid.stl` (brim on both) | 11.1 / 23.1 cm³ | 13.6 / 29.4 g (~43 g) | 2 h 05 / 3 h 15 |
 | HQ | `hq/body.stl` / `lid.stl` | 30.8 / 41.2 cm³ | 31.2 / 52.2 g (~83 g) | 3 h 15 / 5 h 41 |
 | HQ accessories | `hq/hood.stl` / `collar.stl` | 5.2 / 3.7 cm³ | 6.4 / 4.7 g | 0 h 35 / 0 h 27 |
@@ -321,7 +321,7 @@ Re-exported STLs (Active Cooler, bottom mount, `quarter20`, self-tap) keep the s
 
 ### 9.1 Bio-inspired style (`style = "bio"`)
 
-Same profile, orientation and settings as classic: body front face down, lid top down with a 4 mm brim, supports off. Sliced with `print_profiles/trellis_petg_prusaslicer.ini` (Wide, fold-200, USB-A opening, side badge, back mount; final geometry, `mount_hole_h = 13`):
+Same profile, orientation and settings as classic: body front face down, lid top down with a 4 mm brim, supports off. Files: **`body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl`** (the prototype print). Sliced with `print_profiles/trellis_petg_prusaslicer.ini` and the PrusaSlicer 2.9.7 CLI (Wide, fold-200, USB-A opening, side badge, back mount; final geometry, `mount_hole_h = 13`; re-sliced 2026-12-15 after the rename: same numbers, no warnings):
 
 | Part | Classic | Bio | Change |
 |---|---|---|---|
@@ -332,6 +332,8 @@ Same profile, orientation and settings as classic: body front face down, lid top
 
 The vein texture itself costs only ~9 min; most of the extra time is the 1 mm thicker lid walls (`bio_grow`). Without grooves the walls are slightly more solid, so the plain bio lid is 1 g heavier.
 
+* **Mount:** `mount_hole_h` stays 13 on the bio lid (longer fingers were analysed and rejected; case README *Mount FEA*). Print the fingers as in §2.5 and tighten as classic: finger-tight + ¼ turn.
+* **USB-A opening:** 21 × 11 mm on the first layer, with a 0.8 mm flare. Keep the first layer clean around it (no elephant foot into the opening); a SanDisk Ultra Fit has ~3 mm per side.
 * **Seam:** keep `seam_position = rear`. On the lid the rear is the back face (mount pad and roots), where a seam is not seen. On rounded corners PrusaSlicer would otherwise scatter it; "aligned" also works.
 * **Texture and vents:** the vein grooves are 0.5 mm deep and at least 0.8 mm wide; leave "detect thin walls" off. The tapered vent tips are 45-degree channels like the slots: clear strings with a heat gun, not a drill. Don't sand the side walls: it erases the grooves.
 * **Lid top:** it is the first layer and stays flat. The roll at the edges starts at 45 degrees, so the 4 mm brim still touches the whole outline.

@@ -235,7 +235,7 @@ human_age() {
 SVC_USER="" USER_HOME="" CONFIG="" DATA_DIR="" WEB_PORT=80 SVC_ACTIVE="" SVC_PID=0
 CFG_INTERVAL=600 CFG_ENABLED="True" CFG_ACTIVE_HOURS="None" CFG_MIN_FREE=500 CFG_CAMERA_ID=""
 CFG_RAW="False" CFG_RAW_EVERY=1 CFG_AVG_FRAMES=1
-CFG_USB_ENABLED="False" CFG_USB_LABEL="TRELLIS" CFG_USB_MOUNT="/media/trellis-usb" CFG_USB_FALLBACK="sd"
+CFG_USB_ENABLED="True" CFG_USB_LABEL="any" CFG_USB_MOUNT="/media/trellis-usb" CFG_USB_FALLBACK="sd"
 CFG_USB_REQUIRED="False"
 USB_HELPER="/usr/local/sbin/trellis-usb"
 USB_SUDOERS="/etc/sudoers.d/trellis-usb"
@@ -275,7 +275,7 @@ load_context() {
                 raw_every_n) [[ "$v" =~ ^[0-9]+$ ]] && CFG_RAW_EVERY="$v" ;;
                 avg_frames) [[ "$v" =~ ^[0-9]+$ ]] && CFG_AVG_FRAMES="$v" ;;
                 usb_enabled) CFG_USB_ENABLED="$v" ;;
-                usb_label) [[ "$v" =~ ^[A-Za-z0-9_-]{1,11}$ ]] && CFG_USB_LABEL="$v" ;;
+                usb_label) [[ "$v" == any || "$v" =~ ^[A-Za-z0-9_-]{1,11}$ ]] && CFG_USB_LABEL="$v" ;;
                 usb_mount) [[ "$v" =~ ^/[A-Za-z0-9._/-]+$ ]] && CFG_USB_MOUNT="$v" ;;
                 usb_fallback) CFG_USB_FALLBACK="$v" ;;
                 usb_required) CFG_USB_REQUIRED="$v" ;;
@@ -312,8 +312,11 @@ try:
     print("avg_frames=" + clean(int(g("camera", "averaging", "frames", default=1))))
 except (TypeError, ValueError):
     pass
-print("usb_enabled=" + clean(bool(g("storage", "usb", "enabled", default=False))))
-print("usb_label=" + clean(g("storage", "usb", "label", default="TRELLIS")))
+print("usb_enabled=" + clean(bool(g("storage", "usb", "enabled", default=True))))
+_lab = g("storage", "usb", "label", default="any")
+if str(_lab).upper() == "TRELLIS" and g("storage", "usb", "auto_migrate", default=None) is None:
+    _lab = "any"  # pre plug-and-play default, migrated by the service on load
+print("usb_label=" + clean(_lab))
 print("usb_mount=" + clean(g("storage", "usb", "mount_point", default="/media/trellis-usb")))
 print("usb_fallback=" + clean(g("storage", "usb", "fallback", default="sd")))
 print("usb_required=" + clean(bool(g("storage", "usb", "required", default=False))))
@@ -621,6 +624,11 @@ put("sto_usb_safe", usb.get("safe_to_remove") or "")
 put("sto_sd_days", sd.get("days_remaining") if sd.get("days_remaining") is not None else "")
 put("sto_sd_pending", sd.get("pending_migration") or 0)
 put("sto_no_storage", sto.get("skipped_no_storage_count") or 0)
+put("sto_alerts", " | ".join("%s %s: %s" % (a.get("level"), a.get("code"), a.get("message"))
+                             for a in sto.get("alerts") or [] if a.get("level") in ("critical", "warning")))
+put("sto_alerts_critical", sum(1 for a in sto.get("alerts") or [] if a.get("level") == "critical"))
+put("sto_usb_active", usb.get("active_key") or "")
+put("sto_usb_chosen", usb.get("chosen_because") or "")
 ' 2>&1)"
     local k v
     declare -A A=()
@@ -786,96 +794,134 @@ check_usb_storage() {
         report INFO "USB storage" "disabled (storage.usb.enabled: false) - photos go to $DATA_DIR"
         return
     fi
-    local label="$CFG_USB_LABEL" mp="$CFG_USB_MOUNT" dev="" src="" fstype="" opts="" free size n
-    report INFO "Config" "label $label, mount point $mp, fallback ${CFG_USB_FALLBACK}, required ${CFG_USB_REQUIRED}"
+    local label="$CFG_USB_LABEL" mp="$CFG_USB_MOUNT" src="" fstype="" opts="" free size n
+    report INFO "Config" "sticks: $([ "$label" = any ] && echo "any USB stick" || echo "label $label only"), mounted under $mp/<UUID>, fallback ${CFG_USB_FALLBACK}, required ${CFG_USB_REQUIRED}"
 
     if [ -x "$USB_HELPER" ] && [ "$(stat -c %U "$USB_HELPER" 2>/dev/null)" = "root" ]; then
         report PASS "Mount helper" "$USB_HELPER"
     else
-        report FAIL "Mount helper" "$USB_HELPER missing or not root-owned" "sudo bash device/install.sh --usb-storage"
+        report FAIL "Mount helper" "$USB_HELPER missing or not root-owned" "sudo bash device/install.sh"
     fi
     if [ ! -e "$USB_SUDOERS" ]; then
-        report WARN "USB sudoers rule" "$USB_SUDOERS missing" "re-run install.sh --usb-storage (needed for Eject / Mount in the web UI)"
+        report WARN "USB sudoers rule" "$USB_SUDOERS missing" "re-run install.sh (needed for Eject / Mount in the web UI)"
     elif is_root && ! probe visudo -cf "$USB_SUDOERS" >/dev/null; then
-        report FAIL "USB sudoers rule" "$USB_SUDOERS INVALID" "re-run install.sh --usb-storage"
+        report FAIL "USB sudoers rule" "$USB_SUDOERS INVALID" "re-run install.sh"
     else
         report PASS "USB sudoers rule" "$USB_SUDOERS"
     fi
     [ "$(probe_q systemctl is-enabled "$USB_UNIT" | head -n 1)" = "enabled" ] \
         && report PASS "Automount" "$USB_UNIT enabled (+ /etc/udev/rules.d/99-trellis-usb.rules)" \
-        || report WARN "Automount" "$USB_UNIT not enabled" "re-run install.sh --usb-storage"
-    if have mkfs.exfat || have fsck.exfat; then report PASS "exfatprogs" "installed"
-    else report WARN "exfatprogs" "missing (fsck.exfat / mkfs.exfat)" "sudo apt install exfatprogs"
+        || report WARN "Automount" "$USB_UNIT not enabled" "re-run install.sh"
+    local t miss=""
+    for t in fsck.exfat fsck.vfat e2fsck ntfsfix; do have "$t" || miss="$miss $t"; done
+    if [ -z "$miss" ]; then report PASS "fsck tools" "fsck.exfat, fsck.vfat, e2fsck, ntfsfix"
+    else report WARN "fsck tools" "missing:$miss (sticks are mounted without a check)" "sudo apt install exfatprogs dosfstools e2fsprogs ntfs-3g"
+    fi
+    if grep -qw ntfs3 /proc/filesystems 2>/dev/null || [ -n "$(find /lib/modules/"$(uname -r)" -name 'ntfs3.ko*' 2>/dev/null | head -n 1)" ]; then
+        report PASS "NTFS driver" "ntfs3 available (NTFS sticks are writable)"
+    else
+        report INFO "NTFS driver" "kernel ntfs3 missing: NTFS sticks are mounted read-only (exFAT recommended)"
     fi
 
-    if [ -e "/dev/disk/by-label/$label" ]; then
-        dev="$(readlink -f "/dev/disk/by-label/$label")"
-        local bus
-        bus="$(probe_q udevadm info -q property -n "$dev" | sed -n 's/^ID_BUS=//p' | head -n 1)"
-        report PASS "Stick present" "$dev (label $label, bus ${bus:-?})"
-        lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,MODEL,TRAN "$dev" 2>&1 | save_raw usb-lsblk
-    else
+    # Detected sticks (plug-and-play: any USB stick, no label needed) and why others are skipped.
+    local status_out line mounted_any=0 skipped
+    if [ -x "$USB_HELPER" ]; then
+        status_out="$(probe_q "$USB_HELPER" status)"
+        printf '%s\n' "$status_out" | save_raw usb-status
+        while IFS= read -r line; do
+            case "$line" in
+                *"skip "*"unsupported filesystem"*|*"skip "*"encrypted"*)
+                    report WARN "Unsupported stick" "${line#*skip }" "copy its files off and format it exFAT (any PC), or use another stick" ;;
+                *"skip "*"smaller than 1 GB"*)
+                    report WARN "Stick too small" "${line#*skip }" "use a stick of 1 GB or more (64-256 GB recommended)" ;;
+                *"skip "*"already mounted"*)
+                    report WARN "Stick in use elsewhere" "${line#*skip }" "unmount it (desktop automount?) - the camera only uses sticks nobody else has mounted" ;;
+                *"skip "*"is not "*"storage.usb.label"*)
+                    report INFO "Stick ignored" "${line#*skip } - set storage.usb.label: any to use every stick" ;;
+                *"skip "*": ejected"*)
+                    report INFO "Stick ejected" "${line#*skip } " ;;
+            esac
+        done <<<"$status_out"
+    fi
+    [ "$label" = any ] || report INFO "Label filter" "only sticks labelled $label are used (storage.usb.label)"
+    lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,MODEL,TRAN,MOUNTPOINT 2>&1 | save_raw usb-lsblk
+
+    local mps=() m
+    while IFS= read -r m; do [ -n "$m" ] && mps+=("$m"); done < <(findmnt -rn -o TARGET 2>/dev/null \
+        | awk -v r="$mp/" 'index($0, r) == 1 && substr($0, length(r) + 1) ~ /^[A-Za-z0-9_-]+$/')
+    mountpoint -q "$mp" 2>/dev/null && mps+=("$mp")   # old single-stick layout
+    if [ "${#mps[@]}" -eq 0 ]; then
         local lvl=WARN
         [ "$CFG_USB_REQUIRED" = "True" ] && lvl=FAIL
-        report "$lvl" "Stick present" "no device with label $label" \
-            "insert the stick (exFAT, label $label); meanwhile photos follow the fallback (${CFG_USB_FALLBACK})"
-    fi
-
-    if mountpoint -q "$mp" 2>/dev/null; then
-        src="$(findmnt -no SOURCE "$mp" | head -n 1)"
-        fstype="$(findmnt -no FSTYPE "$mp" | head -n 1)"
-        opts="$(findmnt -no OPTIONS "$mp" | head -n 1)"
-        findmnt "$mp" 2>&1 | save_raw usb-findmnt
-        if [ -n "$src" ] && [ ! -e "$src" ]; then
-            report FAIL "Mounted" "$mp still mounted but $src is gone (pulled out without Eject)" "sudo trellis-usb umount; re-insert the stick; check it on a PC"
-            return
+        if [ "${API_STORAGE[usb_safe]:-}" = "True" ]; then
+            report INFO "Stick" "ejected from the web UI, safe to remove (re-plug or press Mount USB stick)"
+        else
+            report "$lvl" "Stick" "no USB stick mounted" \
+                "plug in any USB stick (exFAT recommended; formatting optional); meanwhile photos follow the fallback (${CFG_USB_FALLBACK}); journalctl -u $USB_UNIT"
         fi
-        report PASS "Mounted" "$src on $mp"
+    fi
+    for m in "${mps[@]}"; do
+        mounted_any=1
+        src="$(findmnt -no SOURCE "$m" | head -n 1)"
+        fstype="$(findmnt -no FSTYPE "$m" | head -n 1)"
+        opts="$(findmnt -no OPTIONS "$m" | head -n 1)"
+        findmnt "$m" 2>&1 | save_raw "usb-findmnt-${m##*/}"
+        if [ -n "$src" ] && [ ! -e "$src" ]; then
+            report FAIL "Stick ${m##*/}" "$m still mounted but $src is gone (pulled out without Eject)" "sudo trellis-usb mount (detaches it); re-insert the stick; check it on a PC"
+            continue
+        fi
+        local why="" role="standby"
+        [ -r "/run/trellis-usb/${m##*/}.info" ] && why="$(sed -n 's/^REASON=//p' "/run/trellis-usb/${m##*/}.info" | head -n 1)"
+        [ "${m##*/}" = "${API_STORAGE[usb_active]:-}" ] && role="ACTIVE (photos go here${API_STORAGE[usb_chosen]:+, chosen because ${API_STORAGE[usb_chosen]}})"
+        report PASS "Stick ${m##*/}" "$src on $m - detected: ${why:-USB stick, $fstype}; $role"
         case "$fstype" in
             exfat) report PASS "Filesystem" "exfat ($opts)" ;;
-            vfat) report WARN "Filesystem" "vfat (FAT32: 4 GB file limit, no exFAT)" "reformat exFAT: sudo bash device/usb_storage.sh prepare /dev/sdX" ;;
+            vfat) report WARN "Filesystem" "vfat (FAT32: 4 GB file limit - fine for photos/DNGs; exFAT recommended)" "optional: reformat exFAT (copy files off first)" ;;
+            ntfs3|ntfs|fuseblk) report INFO "Filesystem" "$fstype (works; exFAT recommended)" ;;
             *) report INFO "Filesystem" "$fstype (not readable on Windows/macOS without drivers; exFAT recommended)" ;;
         esac
         if [[ ",$opts," == *,ro,* ]]; then
-            report FAIL "Read-only" "the stick is mounted READ-ONLY (filesystem errors?)" "Eject, check it on a PC (chkdsk / First Aid) or reformat; photos go to the fallback meanwhile"
+            local ror=""
+            [ -r "/run/trellis-usb/${m##*/}.info" ] && ror="$(sed -n 's/^RO_REASON=//p' "/run/trellis-usb/${m##*/}.info" | head -n 1)"
+            report FAIL "Read-only" "${m##*/} is mounted READ-ONLY${ror:+: $ror}" "Eject, check it on a PC (chkdsk / First Aid) or use another stick; photos go to another stick / the fallback meanwhile"
         fi
-        free="$(df -Pm "$mp" 2>/dev/null | awk 'NR==2 {print $4}')"
-        size="$(df -Pm "$mp" 2>/dev/null | awk 'NR==2 {print $2}')"
+        free="$(df -Pm "$m" 2>/dev/null | awk 'NR==2 {print $4}')"
+        size="$(df -Pm "$m" 2>/dev/null | awk 'NR==2 {print $2}')"
         if [[ "$free" =~ ^[0-9]+$ ]]; then
-            local days="${API_STORAGE[usb_days]:-}"
             if [ "$free" -lt "$CFG_MIN_FREE" ]; then
-                report FAIL "Stick free space" "${free} MB of ${size} MB (below min_free_mb=${CFG_MIN_FREE}: the stick is treated as FULL)" "swap the stick (Eject, insert an empty one)"
-            elif [[ "$days" =~ ^[0-9.]+$ ]] && [ "${days%.*}" -lt 3 ]; then
-                report WARN "Stick free space" "${free} MB of ${size} MB, ~${days} days left" "swap the stick soon"
+                report FAIL "Stick free space" "${free} MB of ${size} MB (below min_free_mb=${CFG_MIN_FREE}: the stick is treated as FULL)" "plug in another stick or swap this one (Eject first)"
             else
-                report PASS "Stick free space" "${free} MB of ${size} MB${days:+, ~${days} days left}"
+                report PASS "Stick free space" "${free} MB of ${size} MB"
             fi
         fi
         # Write test: temp file + fsync + delete, as the service user.
-        local tdir="$mp/trellis-data" tfile
-        [ -d "$tdir" ] || tdir="$mp"
+        local tdir="$m/trellis-data" tfile
+        [ -d "$tdir" ] || tdir="$m"
         tfile="$tdir/.diag-write-test.$$"
         local wcmd=(sh -c 'dd if=/dev/zero of="$1" bs=64k count=16 conv=fsync status=none && rm -f "$1"' sh "$tfile")
         if is_root && [ -n "$SVC_USER" ] && id "$SVC_USER" >/dev/null 2>&1; then
             wcmd=(runuser -u "$SVC_USER" -- "${wcmd[@]}")
         fi
-        if probe "${wcmd[@]}" >/dev/null; then
-            report PASS "Write test" "1 MB written + fsynced + deleted on the stick"
+        if [[ ",$opts," == *,ro,* ]]; then
+            :
+        elif probe "${wcmd[@]}" >/dev/null; then
+            report PASS "Write test" "1 MB written + fsynced + deleted on ${m##*/}"
         else
             rm -f "$tfile" 2>/dev/null
             report FAIL "Write test" "could not write to $tdir" "check the mount options / ownership (uid=$SVC_USER) or re-insert the stick"
         fi
-        if [ -r "$mp/TRELLIS_CAMERA.txt" ]; then
-            report INFO "Marker" "$(grep -m1 '^camera_id=' "$mp/TRELLIS_CAMERA.txt" 2>/dev/null || echo 'TRELLIS_CAMERA.txt (no camera_id)')"
+        if [ -r "$m/TRELLIS_CAMERA.txt" ]; then
+            report INFO "Marker" "$(grep -m1 '^camera_id=' "$m/TRELLIS_CAMERA.txt" 2>/dev/null || echo 'TRELLIS_CAMERA.txt (no camera_id)')"
         fi
-    elif [ -n "$dev" ]; then
-        if [ "${API_STORAGE[usb_safe]:-}" = "True" ]; then
-            report INFO "Mounted" "no - ejected from the web UI, safe to remove (re-plug or press Mount USB stick)"
-        else
-            report WARN "Mounted" "no - $dev is plugged in but not mounted at $mp" "sudo trellis-usb mount ; journalctl -u $USB_UNIT"
-        fi
-    else
-        report INFO "Mounted" "no"
+    done
+    local days="${API_STORAGE[usb_days]:-}"
+    if [ "$mounted_any" = 1 ] && [[ "$days" =~ ^[0-9.]+$ ]] && [ "${days%.*}" -lt 3 ]; then
+        report WARN "Active stick" "~${days} days left at the current settings" "plug in a second stick or swap it soon"
+    fi
+    if [ -n "${API_STORAGE[alerts]:-}" ]; then
+        local alvl=WARN
+        [ "${API_STORAGE[alerts_critical]:-0}" != "0" ] && alvl=FAIL
+        report "$alvl" "Storage alerts" "${API_STORAGE[alerts]}" "see the banner on the camera page; plug in a stick with free space"
     fi
 
     [ -n "${API_STORAGE[active]:-}" ] && report INFO "Saving to" "${API_STORAGE[active]}${API_STORAGE[warning]:+ - ${API_STORAGE[warning]}}"
@@ -885,14 +931,14 @@ check_usb_storage() {
 
     n="$(find "$DATA_DIR" -mindepth 2 -maxdepth 2 -path "$DATA_DIR/????-??-??/*" -name '*.jpg' 2>/dev/null | wc -l)"
     if [ "${n:-0}" -gt 0 ]; then
-        report WARN "Pending migration" "$n photo(s) on the SD card ($DATA_DIR) not yet on the stick" "web UI Status -> 'Move $n photos from SD to USB'"
+        report WARN "Pending migration" "$n photo(s) on the SD card ($DATA_DIR) not yet on a stick" "moved automatically when a stick with room is plugged in (storage.usb.auto_migrate), or web UI Status -> 'Move $n photos from SD to USB'"
     else
         report PASS "Pending migration" "no photos left on the SD card"
     fi
 
     if [ -n "$DMESG" ]; then
         local disk="" usb_err
-        [ -n "$dev" ] && disk="$(lsblk -ndo PKNAME "$dev" 2>/dev/null | head -n 1)"
+        [ -n "$src" ] && [ -b "$src" ] && disk="$(lsblk -ndo PKNAME "$src" 2>/dev/null | head -n 1)"
         local pat='usb [0-9.-]+: .*(error|reset|over-current|descriptor read)|over-current|uas_eh|exfat.*(error|corrupt)|FAT-fs .*error'
         [ -n "$disk" ] && pat="$pat|(^|[^a-z])${disk}[0-9]*[]:, ].*(error|fail)"
         usb_err="$(grep -iE "$pat" <<<"$DMESG" | tail -n 5)"
@@ -909,11 +955,11 @@ check_usb_storage() {
     if have vcgencmd; then
         local flags
         flags="$(decode_throttled "$(probe_q vcgencmd get_throttled)")"
-        if [ -n "$dev" ] && [[ "$flags" == *undervoltage-now* ]]; then
+        if [ "$mounted_any" = 1 ] && [[ "$flags" == *undervoltage-now* ]]; then
             report FAIL "Power with stick" "under-voltage NOW with the stick attached" "use the official 5 V 5 A (27 W) supply; a failing stick write can corrupt data"
-        elif [ -n "$dev" ] && [[ "$flags" == *undervoltage-occurred* ]]; then
+        elif [ "$mounted_any" = 1 ] && [[ "$flags" == *undervoltage-occurred* ]]; then
             report WARN "Power with stick" "under-voltage occurred since boot (stick attached)" "use the official 27 W supply and a short cable"
-        elif [ -n "$dev" ]; then
+        elif [ "$mounted_any" = 1 ]; then
             report PASS "Power with stick" "no under-voltage"
         fi
         local psu="" force=0 limit

@@ -96,26 +96,33 @@ storage:
   raw_reserve_mb: 2048
   thumbnail_width: 480
 
-  # Removable USB-stick storage (install with: sudo bash device/install.sh --usb-storage).
-  # While a stick with this exFAT label is mounted and writable, photos go to
-  #   <mount_point>/trellis-data/<camera_id>/   (same layout as data_dir, incl. its own
+  # Removable USB-stick storage - plug-and-play, on by default (install.sh --no-usb-storage = off).
+  # Plug in ANY USB stick: exFAT recommended (FAT32 / NTFS / ext4 work too), formatting optional,
+  # no label needed. Existing files on it are never touched. Photos go to
+  #   <stick>/trellis-data/<camera_id>/   (same layout as data_dir, incl. its own
   #   captures.csv / skipped.csv / events.csv - the CSVs live with the photos)
+  # Several sticks: each is mounted at <mount_point>/<UUID>; photos go to the one with the most free
+  # space and stay there until it is removed, fails, is ejected or is full - then the next one
+  # (most free space) takes over at once; the SD card only when no stick qualifies.
   # Every sidecar and captures.csv row records where the photo was WRITTEN: "storage": usb|sd
-  # plus the volume label / UUID. Prepare a stick: sudo bash device/usb_storage.sh prepare /dev/sdX
-  # (or format it exFAT, label TRELLIS, on Windows / macOS).
-  # Always use Status -> "Eject USB stick" (POST /api/usb/eject) before pulling it out. A new stick
-  # is mounted automatically and capturing to it resumes; photos saved to the SD card meanwhile
-  # can be moved with "Move N photos from SD to USB" (copy, verify size + SHA-256, then delete).
+  # plus the volume label / UUID, so a run split across sticks stays traceable.
+  # Always use Status -> "Eject USB stick" (POST /api/usb/eject) before pulling it out. Photos saved
+  # to the SD card meanwhile are moved to a stick automatically (auto_migrate; copy, verify size +
+  # SHA-256, then delete from the SD card), or with "Move N photos from SD to USB".
   usb:
-    enabled: false
-    label: TRELLIS            # exFAT volume label (1-11 letters/digits/_/-); must match /etc/trellis/usb.conf
+    enabled: true
+    label: any                # any = every USB stick; a volume label (1-11 letters/digits/_/-, e.g.
+                              # TRELLIS) = only sticks with that label. Must match /etc/trellis/usb.conf
     mount_point: /media/trellis-usb
     required: false           # true: a missing stick is an error (red dot, diagnose FAIL) instead of a warning
-    fallback: sd              # stick missing / ejected / read-only / full:
+    fallback: sd              # no usable stick (missing / ejected / read-only / full):
                               #   sd   = save to data_dir on the SD card (status: "USB stick missing, saving to SD")
                               #   skip = don't capture; each slot is logged to skipped.csv with reason no_storage
     sd_reserve_mb: 2048       # while falling back to the SD card, keep this much MORE free than min_free_mb
                               # (protects the OS on the same card during a long outage with RAW on)
+    auto_migrate: true        # move SD-card photos to a stick automatically when one with room appears
+    migrate_reserve_mb: 2048  # keep max(this, ~1 day of capture) + min_free_mb free on a stick when moving
+    prefer_new_larger: false  # true: switch to a newly plugged-in stick with more free space
 
 # --- Example: 3-week research run, full resolution + RAW on every photo, on a USB stick --------
 # 144 photos/day x (~24 MB DNG + ~3.5-7 MB JPEG) = ~4.5 GB/day, ~85-95 GB per 3 weeks:

@@ -650,12 +650,20 @@ def create_app(service) -> Flask:
 
     # ---------------------------------------------------------------- USB stick
 
-    def _usb_call(method: str):
+    @app.get("/static/alerts.js")
+    def alerts_js():
+        """Storage alert banner shared by every page (static/alerts.js)."""
+        resp = send_from_directory(Path(__file__).resolve().parent / "static", "alerts.js",
+                                   mimetype="application/javascript", max_age=0)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def _usb_call(method: str, **kwargs):
         fn = getattr(service, method, None)
         if not callable(fn):
             return _json_error("USB storage is not supported by this service", 404)
         try:
-            result = fn()
+            result = fn(**kwargs)
         except ValueError as exc:
             return _json_error(str(exc), 400)
         except Exception as exc:
@@ -677,12 +685,17 @@ def create_app(service) -> Flask:
 
     @app.post("/api/usb/eject")
     def api_usb_eject():
-        """Waits for a capture in progress, syncs and unmounts the stick ("Safe to remove")."""
-        return _usb_call("eject_usb")
+        """Waits for a capture in progress, syncs and unmounts the ACTIVE stick ("Safe to remove"),
+        or the stick given as {"key": "<key from storage.usb.sticks>"}."""
+        body = request.get_json(silent=True) or {}
+        key = body.get("key") if isinstance(body, dict) else None
+        if key is not None and (not isinstance(key, str) or not re.match(r"^[A-Za-z0-9_-]{1,64}$", key)):
+            return _json_error("bad stick key", 400)
+        return _usb_call("eject_usb", **({"key": key} if key else {}))
 
     @app.post("/api/usb/mount")
     def api_usb_mount():
-        """Mount the stick again after an eject without pulling it out."""
+        """Mount ejected sticks again without pulling them out."""
         return _usb_call("mount_usb")
 
     @app.route("/api/usb/migrate", methods=["GET", "POST"])

@@ -14,13 +14,13 @@ The Pi 5 replaces the Pi Zero 2 W because it has a USB-C power input. The older 
 | `body_wide_fold200.stl`, `lid_wide_fold200.stl` | **Long-cable variant, Wide camera** (`cable="fold"`, `cable_len=200`): stores the official 150 or 200 mm Standard–Mini cable as a Z-fold in a cage. The case is 12 mm deeper. See [*Long-cable variant*](#long-cable-variant-official-150200-mm-cable) below. |
 | `body_fold200.stl`, `lid_fold200.stl` | The same for the standard Camera Module 3. |
 | `body_wide_fold200_usb.stl`, `lid_wide_fold200_usb.stl` | **Prototype build (user config):** Wide + 200 mm fold, plus the USB-stick opening in the lid top (`usb_a_cutout=true`) and the badge on the side wall (`branding_face="side"`). |
-| `body_wide_fold200_bio.stl`, `lid_wide_fold200_bio.stl` | The same config in the bio-inspired style (`style="bio"`, see *Bio-inspired style*). |
+| `body_wide_fold200_usb_bio.stl`, `lid_wide_fold200_usb_bio.stl` | **Prototype build, bio style (the chosen print):** the same config with the USB-stick opening, in the bio-inspired style (`style="bio"`, `mount_hole_h = 13` as classic; see *Bio-inspired style*). |
 | `bio/` | The bio style: `bio.scad` (shell, vents, texture, root ribs), `bio_patterns.scad` (vein and leaflet layouts, data) and `generate.py` (writes them, fixed seed). |
 | `preview_fold200.png` | Cutaway of the Wide fold variant with a 200 mm cable, showing the ribbon path. |
 | `preview.png` | Assembly cutaway at the lens axis, seen from the USB-C side, with placeholder boards and the ribbon. |
 | `preview_section.png` | True 2D section through the lens axis (front to the right), with labels. The red box is the assumed Wi-Fi antenna zone. |
 | `preview_mount.png` | The back GoPro mount: pad, root fillets and fingers (user-config lid). |
-| `preview_bio.png`, `preview_bio_section.png` | The bio lid (user config), and a CGAL section through it at the lens axis. |
+| `preview_bio.png`, `preview_bio_usb.png`, `preview_bio_section.png` | The assembled bio case (user config); a close-up of its USB-A opening with a SanDisk Ultra Fit stand-in in the port; a CGAL section through the bio lid at the lens axis. |
 | `fea/` | Stress analysis of the GoPro mount (`run_fea.py`, load cases, results). See *Mount FEA*. |
 | `zero2w/` | The previous Pi Zero 2 W case (alternative). |
 
@@ -233,7 +233,7 @@ The back mount also needs no friction to stay level, so PETG creep under the thu
 
 ### Mount tightening
 
-* **Main case:** tighten the M5 thumb screw **finger-tight, then ¼ turn more**, and no more. That already holds ~1–3 N·m of friction, ≥ 10× what the hanging case needs. Never use pliers. If the joint still slips, the mount is worn or the wrong size: shim or replace it, don't crank it (a thin or worn arm prong pinches the roots: FEA clamp SF 1.33 with a 2.8 mm prong).
+* **Main case (classic and bio):** tighten the M5 thumb screw **finger-tight, then ¼ turn more**, and no more. That already holds ~1–3 N·m of friction, ≥ 10× what the hanging case needs. Never use pliers. If the joint still slips, the mount is worn or the wrong size: shim or replace it, don't crank it (a thin or worn arm prong pinches the roots: FEA clamp SF 1.33 with a 2.8 mm prong).
 * **HQ case (`hq/`):** tighten the thumb screw **firmly** and re-check it at every inspection, **or** use `mount_pos = "quarter20"` (with an aluminium 1/4"-20-to-GoPro adapter if you want GoPro arms). With the heavy HQ lens and a loose screw, a 3 g side knock reaches only SF 2.43 at the finger-tip lug (target 3); clamp friction from a firm screw carries that load instead.
 * **Inspection** (at setup, then monthly in the grow room): look at the finger roots and pad edges in good light, from both sides. Whitening (a pale line) or a hairline crack at a root means reprint; don't glue it. Check that the camera still hangs plumb and the thumb screw hasn't backed off. The physical tests are MNT-01…04 in [`docs/prototype/TEST_PLAN.md`](../../docs/prototype/TEST_PLAN.md).
 
@@ -254,7 +254,17 @@ Targets: LC1 static hang (creep) ≥ 5; LC2 5 g knock, LC3 3 g side knock, LC4 0
 | LC5 thumb-screw clamp | 2 | 2.16 (root 2.56) | **2.00** (root 2.35) |
 | LC6 clamp + 5 g | 2 | 2.14 (root 2.50) | **1.99** (root 2.30) |
 
-Classic passes all six. **Bio is better than classic in LC1–LC4 but worse in the clamp cases:** its peak is 0.2–0.7 % under the target of 2, and its finger-root SF is ~8 % lower than classic (still ≥ 2.3). The peak sits at the edge of the idealised clamp contact disc, a location that does not converge with mesh refinement (`fea/RECOMMENDATIONS.md` §5); the converged finger-root value passes. Why bio is lower: the clamp imposes a fixed 0.1 mm squeeze, and the bio root (pad on the 3 mm wall plus root ribs) is stiffer, so it carries more stress. In practice: same tightening rule, and don't use a worn or thin arm (2.8 mm prong: classic 1.33, bio 1.20). The HQ case (heaviest lens) passes everything except the 3 g side knock (SF 2.43), hence its tightening rule above.
+Classic passes all six. **Bio is better than classic in LC1–LC4 but worse in the clamp cases:** its peak is 0.2–0.7 % under the target of 2, and its finger-root SF is ~8 % lower than classic (still ≥ 2.3). The peak sits at the edge of the idealised clamp contact disc, a location that does not converge with mesh refinement (`fea/RECOMMENDATIONS.md` §5); the converged finger-root value passes. Why bio is lower: the clamp imposes a fixed 0.1 mm squeeze, and the bio root (pad on the 3 mm wall plus root ribs) is stiffer, so it carries more stress. In practice: same tightening rule, and don't use a worn or thin arm (2.8 mm prong: classic 1.33, bio 1.20). The HQ case (heaviest lens) passes everything except the 3 g side knock (SF 2.43) and, by 1 %, the clamp + 5 g peak (1.98 vs 2; that peak is the non-converging contact-edge value, the converged root value 2.37 passes), hence its tightening rule above.
+
+**Bio: longer fingers tried, `mount_hole_h = 13` kept.** The bio clamp peak is displacement-driven, so longer fingers were run on the same config, mass model (`main_bio`, 181.4 g) and margin (trials `user_bio_t_hh14` / `user_bio_t_hh15` in `fea/results/trials/`):
+
+| `mount_hole_h` (bio) | LC1 | LC2 | LC3 | LC4 | LC5 (root) | LC6 (root) | all six pass |
+|---|---|---|---|---|---|---|---|
+| **13 (kept, `user_bio_final`)** | 246 | 49.1 | 10.2 | 3.36 | **2.00** (2.35) | **1.99** (2.30) | no: clamp peaks 0.2–0.7 % under 2 |
+| 14 | 228 | 45.6 | 9.14 | 3.38 | **1.96** (2.60) | **1.95** (2.56) | no |
+| 15 | 252 | 50.3 | 6.81 | **2.76** | 2.51 (3.03) | 2.50 (2.96) | no: twist under 3 |
+
+At 14 the root improves but the non-converging contact-edge peak does not. At 15 the clamp passes, but the longer lever moves the weak spot to the **finger-tip ring** outside the bolt hole (twist about Z and +Y side knock, tension across the layers, 7.5 mm from the bolt; the same spot as the HQ's side knock): LC4 drops to 2.76. That is a real, smooth-surface weak spot, while the h 13 shortfall sits on a modelling singularity with the converged root passing (2.35 / 2.30). So the bio keeps 13, the same as classic, and the **physical clamp test MNT-03 and the monthly inspection MNT-04 decide** ([`docs/prototype/TEST_PLAN.md`](../../docs/prototype/TEST_PLAN.md)). Tightening for bio is the classic rule: **finger-tight + ¼ turn, never crank it, no worn or thin arms** (2.8 mm prong: bio clamp SF 1.20).
 
 ## Branding
 
@@ -288,8 +298,8 @@ openscad -o branding/inlay_wide_fold200.stl -D 'part="inlay"' -D 'cam_variant="w
 An optional organic look for the same case. The inside is unchanged: Pi 5 standoffs, camera bosses and lens bore, fold cable cage, USB-C cutout, microSD slot, power pin and LED holes, RTC ring, heatsink clearance, Wi-Fi keep-out and the 3 x M3 lid screws all come from the classic code. `style = "classic"` is the default and its STLs are unchanged by the bio code (checked: vertex-identical to the classic scad without the bio hooks). The modules live in `bio/bio.scad`; the vein and leaflet layouts are plain data in `bio/bio_patterns.scad`, written by `bio/generate.py` (fixed seed, rerun it after changing the pattern parameters).
 
 ```
-openscad -o body_wide_fold200_bio.stl -D part="body" -D style="bio" -D cam_variant="wide" -D cable="fold" -D cable_len=200 -D usb_a_cutout=true -D branding_face="side" trellis_case.scad
-openscad -o lid_wide_fold200_bio.stl  -D part="lid"  -D style="bio" -D cam_variant="wide" -D cable="fold" -D cable_len=200 -D usb_a_cutout=true -D branding_face="side" trellis_case.scad
+openscad -o body_wide_fold200_usb_bio.stl -D 'part="body"' -D 'style="bio"' -D 'cam_variant="wide"' -D 'cable="fold"' -D cable_len=200 -D usb_a_cutout=true -D 'branding_face="side"' trellis_case.scad
+openscad -o lid_wide_fold200_usb_bio.stl  -D 'part="lid"'  -D 'style="bio"' -D 'cam_variant="wide"' -D 'cable="fold"' -D cable_len=200 -D usb_a_cutout=true -D 'branding_face="side"' trellis_case.scad
 ```
 
 The lid takes about 15 min to render (CGAL, OpenSCAD 2021.01); the body about 3 min.
@@ -307,9 +317,17 @@ The lid takes about 15 min to render (CGAL, OpenSCAD 2021.01); the body about 3 
 
 **Floor.** Lens-shaped "leaflet" slots in rows at +/-15 degrees, 443 mm^2 open (slots 396). Rows are not staggered: every 8.5 mm a solid rung crosses the floor, and the webs are at least 1.4 mm. Staggered leaflets made PrusaSlicer report a "thin fragile part", because the floor stands vertical in print.
 
-**Back-mount roots.** The doubler pad of the back GoPro mount sits on the grown back face; `mount_p` moves out by `bio_grow` with it. Four tapered roots leave the pad's top and bottom edges at 24 degrees from Z, and the lower two branch once. They follow the pad, so with the final `mount_hole_h = 13` (longer pad) the upper roots start 4 mm higher and still end on the flat back face. They run in Z, the direction in which the back wall bends across the print layers under the bolt moment, and stiffen it. They stay below the pad face inside the buckle's slab, so a standard 3-prong arm still swings freely. The fingers, fillets (`prong_fillet`, `prong_end_fillet`) and gussets are the classic ones. Roots are at most 2.0 mm high, lean at most 45 degrees from Z (no overhang printing top-down), and taper out to 0.1 mm.
+**Back-mount roots.** The doubler pad of the back GoPro mount sits on the grown back face; `mount_p` moves out by `bio_grow` with it. Four tapered roots leave the pad's top and bottom edges at 24 degrees from Z, and the lower two branch once. They follow the pad, so with the final `mount_hole_h = 13` (longer pad) the upper roots start 4 mm higher and still end on the flat back face. They run in Z, the direction in which the back wall bends across the print layers under the bolt moment, and stiffen it. They stay below the pad face inside the buckle's slab, so a standard 3-prong arm still swings freely. The fingers, fillets (`prong_fillet`, `prong_end_fillet`) and gussets are the classic ones. Roots are at most 2.0 mm high, lean at most 45 degrees from Z (no overhang printing top-down), and taper out to 0.1 mm. The bio lid keeps `mount_hole_h = 13`: longer fingers (14, 15) were analysed and rejected (*Mount FEA*), so the GoPro geometry is the classic one.
 
 **USB-A opening** (`usb_a_cutout = true`). On the bio lid the opening is 21 x 11 mm (classic 15 x 8.5), with rounded corners and a 0.8 mm 45-degree flare, so wide-head low-profile sticks (Samsung FIT Plus, SanDisk Ultra Fit) pass and a fingertip can grip them. A raised drip hood isn't possible: the lid top is the first layer on the bed.
+
+Checked on the exported lid (`lid_wide_fold200_usb_bio.stl`) with a SanDisk Ultra Fit 256 GB nub (14.3 × 4.9 mm, 15.9 mm out of the port) in the **outer USB 3.0 port** (the upper port of the blue stack, centre 11.9 mm above the PCB, at case x 23.5, y 29.9; port mouth 2.7 mm below the outer top):
+
+* the opening is centred on that port; the stick passes without touching the lid;
+* it stands **13.2 mm** proud of the lid top: plenty to pinch between thumb and finger;
+* clearance around it inside the 2 mm top wall: **3.05 mm per side** across the stick's thickness, **3.35 mm** along its width; the 0.8 mm flare adds more at the surface.
+
+The port height above the PCB is an ASSUMED value in the scad (`usb_up_cz`); a 1 mm error would still leave ≥ 2 mm. See `preview_bio_usb.png`.
 
 **Branding and label.** The side badge (`branding_face = "side"`) sits on a flat, texture-free patch between the vent rows of the GPIO wall. The top badge (`branding_face = "top"`) works as on classic. For the label, see the label README and *Label space* below: on the bio lid the flat faces are the lid top (47 x 64, pierced by the USB-A opening when `usb_a_cutout = true`) and the back (57 x 82.7, with the mount pad and roots in the middle).
 
@@ -319,7 +337,7 @@ The lid takes about 15 min to render (CGAL, OpenSCAD 2021.01); the body about 3 
 
 ### Label space on the prototype lid (`usb_a_cutout = true`)
 
-The case label (`hardware/label/`, 62 × 35 mm) has no flat spot of its own on a lid with the USB-A opening: the opening splits the top. Largest flat rectangles, measured on the exported lids (`*_usb.stl`, `*_bio.stl`; exactly flat faces only, rectangle edges along the case axes, **no margin** to edges, vents or grooves):
+The case label (`hardware/label/`, 62 × 35 mm) has no flat spot of its own on a lid with the USB-A opening: the opening splits the top. Largest flat rectangles, measured on the exported lids (`lid_wide_fold200_usb.stl`, `lid_wide_fold200_usb_bio.stl`; exactly flat faces only, rectangle edges along the case axes, **no margin** to edges, vents or grooves):
 
 | Face | Classic: largest rectangle | Classic: largest 62:35 label | Bio: largest rectangle | Bio: largest 62:35 label |
 |---|---|---|---|---|
@@ -328,7 +346,7 @@ The case label (`hardware/label/`, 62 × 35 mm) has no flat spot of its own on a
 | USB-C side wall | 44.7 × 36.8, between the vent rows | 25.6 × 45.3 upright (73 %) | 20.5 × 1.3 (vein texture) | – |
 | GPIO side wall (badge) | 7.2 × 93.5 (strip beside the badge) | 27.6 × 15.6 (45 %) | 29.3 × 7.2 | – |
 
-Classic: the back below the pad takes a 62 × 35 label only edge to edge (it reaches the lid's bottom edge and both rounded corners), so a **~58 × 32 mm** label with 1–2 mm margin is the practical size there. Bio: the lid top in front of the USB opening (~40 × 22 mm label) is the only usable spot; the side walls are textured.
+Classic: the back below the pad takes a 62 × 35 label only edge to edge (it reaches the lid's bottom edge and both rounded corners), so a **~58 × 32 mm** label with 1–2 mm margin is the practical size there. Bio: the 62 × 35 case label doesn't fit; use the bio layouts of `hardware/label` instead: `--layout bio-strip`, a **58 × 15 mm** strip on the lid top, centred across the width between the USB-A opening and the front (lens) edge (flat area 18.1 × 63.8), plus the 50 × 85 mm hang tag (`--layout hang-tag`; `--layout bio` writes both). The back between the roots (13.4 × 62.4) takes the alternative vertical strip (`--layout bio-strip-back`, 10 × 58). The side walls are textured. See the label README, [*Bio-inspired case*](../label/README.md#bio-inspired-case-stylebio-strip-label--hang-tag). Keep these two flat areas when changing the USB opening or the mount.
 
 ## Parameters (top of the .scad)
 

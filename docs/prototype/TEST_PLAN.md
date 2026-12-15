@@ -282,7 +282,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 #### MNT-01 Hang test, 5× weight (M1)
 - **Purpose:** the strengthened back GoPro mount (case README *GoPro mount*; FEA in `hardware/case/fea/RECOMMENDATIONS.md`) holds 5× its weight for a day without creep or cracking.
 - **Pre:** case assembled (or the lid alone with a dummy load); the real clamp/arm. Mark the joint with a pen line across both parts.
-- **Steps:** hang the case lens-down from the arm by the GoPro joint. Tighten the thumb screw finger-tight + ¼ turn (main case; HQ: firmly). Add a bag of sand or water so the total is 5× the case mass (Wide fold: ~0.75 kg; HQ: ~1.5 kg). Hold 24 h at room temperature, ideally in the grow room.
+- **Steps:** hang the case lens-down from the arm by the GoPro joint. Tighten the thumb screw finger-tight + ¼ turn (main case; HQ: firmly). Add a bag of sand or water so the total is 5× the case mass (Wide fold: ~0.75 kg; HQ: ~1.8 kg, from the FEA HQ mass of 333 g × 1.10). Hold 24 h at room temperature, ideally in the grow room.
 - **PASS:** no cracking or whitening at the finger roots or pad edges; no visible bending; the pen line on the joint has not moved; lid screws unchanged.
 - **Record:** case variant, total hanging mass, duration, room temperature, photos of the roots before and after.
 - **If it fails →** TROUBLESHOOTING.md §11.3; `mount_pos="quarter20"`; PRINTING.md §2.5 (mount region settings).

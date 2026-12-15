@@ -70,15 +70,17 @@
     s_h: "Storage",
     s_lead: "Will all the photos of this experiment fit?",
     s_days: "Planned duration (days)", s_interval: "Photo every",
-    s_usb: "USB stick", s_usb_none: "No USB stick detected.", s_usb_label: "Label", s_free: "Free space", s_size: "Size",
+    s_usb: "USB stick", s_usb_none: "No USB stick detected yet: plug in any USB stick (exFAT recommended).", s_usb_label: "Stick", s_unnamed: "unnamed",
+    s_usb_hint: "Plug in any USB stick - exFAT recommended (FAT32, NTFS and ext4 work too), no label and no formatting needed; files already on it are left alone. Photos go to it from the next shot. With several sticks the one with the most free space is used, and the next one takes over when it is full, removed or ejected. Photos saved to the SD card meanwhile are moved to a stick automatically.",
+    s_alert_h: "Storage alert", s_free: "Free space", s_size: "Size",
     s_sd: "SD card (inside the camera)",
-    s_fits: "Fits: about {days} days of space for a {plan}-day experiment ({need} needed, {have} usable).",
-    s_nofit: "WILL NOT FIT: space for only about {days} days, but the experiment is planned for {plan} days ({need} needed, {have} usable).",
+    s_fits: "Fits: {left} of space for a {plan}-day experiment ({need} needed, {have} usable).",
+    s_nofit: "WILL NOT FIT: space for only {left}, but the experiment is planned for {plan} days ({need} needed, {have} usable).",
     s_nofit_fix: "Fix: use a bigger USB stick, a longer interval, turn RAW off or save RAW less often (step 8), or plan to swap the stick halfway.",
     s_unknown: "Free space unknown.",
     s_per_day: "{mb} per day ({photos} photos/day{raw})",
     s_raw_share: ", of which RAW {mb}",
-    s_without_raw: "Without RAW it would last about {days} days.",
+    s_without_raw: "Without RAW it would last {left}.",
     s_fallback: "If the USB stick is missing, full or pulled out, the camera {fb}. A missing stick is shown as a warning on the camera page.",
     s_fb_sd: "saves to the SD card instead (with a reserve kept free for the system)",
     s_fb_skip: "does NOT save photos until a stick is back (fallback: skip)",
@@ -173,7 +175,7 @@
     t_label_h: "Print a label",
     t_label: "On the lab PC: add this camera to the label CSV and run the generator (see hardware/label/README.md):",
     t_usb_h: "Swapping the USB stick safely",
-    t_usb_api: "On the camera page tap Eject USB stick, wait for \"Safe to remove\", pull the stick, insert the new one (exFAT, label {label}). Photos go to the SD card meanwhile.",
+    t_usb_api: "On the camera page tap Eject USB stick, wait for \"Safe to remove\", pull the stick and insert the new one (any USB stick, exFAT recommended). Photos go to another stick or the SD card meanwhile and are moved to the new stick automatically.",
     t_usb_noapi: "Pause the schedule (camera page), wait 1 minute, then shut the camera down before pulling the stick.",
     t_rerun: "Re-run setup", t_open: "Open camera page",
     yes: "yes", no: "no", none: "—", usbName: "USB stick", sdName: "SD card"
@@ -226,6 +228,13 @@
     return (sec / 3600).toFixed(1).replace(/\.0$/, "") + " " + T.hours;
   }
   function fmtCm(lp) { lp = Number(lp); return lp > 0 ? Math.round(100 / lp) + " cm" : "∞"; }
+  /* Same rule everywhere (capture.fmt_left, alerts.js, the camera page): under 1 h "less than 1 h",
+     under 2 days "about N h", else "about N days". */
+  function fmtLeft(days) {
+    if (days == null || isNaN(days)) { return T.none; }
+    var h = Number(days) * 24;
+    return h < 1 ? "less than 1 h" : days < 2 ? "about " + Math.round(h) + " h" : "about " + Math.floor(days) + " days";
+  }
   function num(v, d) { return v == null || isNaN(v) ? T.none : Number(v).toFixed(d == null ? 0 : d); }
   function notice(msg, kind) {
     var box = $("notices");
@@ -448,9 +457,16 @@
       if (f.usb && sto) {
         var u = sto.usb;
         if (u) {
-          html += "<h3>" + esc(T.s_usb) + "</h3>" + (u.mounted ? "<dl class='kv'><dt>" + esc(T.s_usb_label) + "</dt><dd>" + esc(u.label || "?") + "</dd>" +
+          html += "<h3>" + esc(T.s_usb) + "</h3>" + (u.mounted ? "<dl class='kv'><dt>" + esc(T.s_usb_label) + "</dt><dd>" + esc((u.label || T.s_unnamed) + (u.fstype ? " (" + u.fstype + ")" : "")) + "</dd>" +
             "<dt>" + esc(T.s_free) + "</dt><dd>" + esc(fmtMb(u.free_mb)) + "</dd><dt>" + esc(T.s_size) + "</dt><dd>" + esc(fmtMb(u.size_mb)) + "</dd></dl>"
-            : "<div class='notice warn'>" + esc(T.s_usb_none) + (u.reason ? " (" + esc(u.reason) + ")" : "") + "</div>");
+            : "<div class='notice warn'>" + esc(T.s_usb_none) + (u.reason && u.reason !== "missing" ? " (" + esc(u.reason) + ")" : "") + "</div>");
+          (sto.alerts || []).forEach(function (a) {
+            if (a.level === "critical" || a.level === "warning") {
+              html += "<div class='notice " + (a.level === "critical" ? "err" : "warn") + "'><b>" + esc(T.s_alert_h) + ":</b> " + esc(a.message) + "</div>";
+            }
+          });
+          if (u.capacity_warning) { html += "<div class='notice warn'>" + esc(u.capacity_warning) + "</div>"; }
+          html += "<p class='help'>" + esc(T.s_usb_hint) + "</p>";
           html += "<p class='help'>" + esc(t("s_fallback", { fb: u.fallback === "skip" ? T.s_fb_skip : T.s_fb_sd })) + "</p>";
         } else {
           html += "<div class='notice warn'>" + esc(T.s_usb_disabled) + "</div>";
@@ -492,13 +508,13 @@
           raw: p.raw_mb_per_day ? t("s_raw_share", { mb: fmtMb(p.raw_mb_per_day) }) : "" });
         var html = "<p class='small'>" + esc(med) + ": " + esc(perDay) + "</p>";
         if (p.fits === true) {
-          S.planText = t("s_fits", { days: Math.floor(p.days_fit), plan: days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) });
+          S.planText = t("s_fits", { left: fmtLeft(p.days_fit), plan: days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) });
           html += "<div class='notice ok big'>" + esc(T.ok + " " + S.planText) + "</div>";
           setCheck("ok", S.planText);
         } else if (p.fits === false) {
-          S.planText = t("s_nofit", { days: Math.floor(p.days_fit || 0), plan: days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) });
+          S.planText = t("s_nofit", { left: fmtLeft(p.days_fit || 0), plan: days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) });
           html += "<div class='notice err big' role='alert'>" + esc(T.warn + " " + S.planText) + "</div><p class='small'>" + esc(T.s_nofit_fix) + "</p>";
-          if (p.days_fit_without_raw) { html += "<p class='small'>" + esc(t("s_without_raw", { days: Math.floor(p.days_fit_without_raw) })) + "</p>"; }
+          if (p.days_fit_without_raw) { html += "<p class='small'>" + esc(t("s_without_raw", { left: fmtLeft(p.days_fit_without_raw) })) + "</p>"; }
           setCheck("warn", S.planText);
         } else {
           S.planText = T.s_unknown; html += "<div class='notice warn'>" + esc(T.s_unknown) + "</div>"; setCheck("warn", T.s_unknown);
@@ -841,7 +857,7 @@
       var bad = p.fits === false;
       if ($("q-impact")) {
         $("q-impact").innerHTML = "<div class='notice " + (bad ? "err big" : "ok") + "'>" + esc((bad ? T.warn : T.ok) + " " + S.qText) + "</div>" +
-          (bad ? "<p class='small'>" + esc(t("s_nofit", { days: Math.floor(p.days_fit || 0), plan: S.exp.planned_days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) })) + "</p>" : "");
+          (bad ? "<p class='small'>" + esc(t("s_nofit", { left: fmtLeft(p.days_fit || 0), plan: S.exp.planned_days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) })) + "</p>" : "");
       }
       setCheck(bad ? "warn" : "ok", S.qText);
     }).catch(function (e) { setCheck("warn", e.message); });
@@ -892,7 +908,7 @@
       if ($("sc-sum")) {
         $("sc-sum").innerHTML = "<p>" + esc(t("sc_end", { end: end.toLocaleDateString(), days: S.exp.planned_days })) + "</p>" +
           "<div class='notice " + (bad ? "err big" : "ok") + "'>" + esc((bad ? T.warn : T.ok) + " " + S.sText) + "</div>" +
-          (bad ? "<p class='small'>" + esc(t("s_nofit", { days: Math.floor(p.days_fit || 0), plan: S.exp.planned_days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) })) + "</p>" : "");
+          (bad ? "<p class='small'>" + esc(t("s_nofit", { left: fmtLeft(p.days_fit || 0), plan: S.exp.planned_days, need: fmtMb(p.mb_needed), have: fmtMb(p.usable_mb) })) + "</p>" : "");
       }
       setCheck(bad ? "warn" : "ok", S.sText);
     }).catch(function (e) { setCheck("warn", e.message); });
@@ -960,7 +976,7 @@
       "<h3>" + esc(T.t_label_h) + "</h3><p class='small'>" + esc(T.t_label) + "</p>" +
       "<pre class='small'><code>camera_id,hotspot_ssid,experiment\n" + esc(cid) + ",Trellis-" + esc(cid) + "," + esc(S.exp.name || "") + "</code></pre>" +
       "<p class='small'><code>python hardware/label/make_labels.py cameras.csv -o labels_out</code></p>" +
-      (S.feat.usb ? "<h3>" + esc(T.t_usb_h) + "</h3><p class='small'>" + esc(S.feat.usb_api ? t("t_usb_api", { label: u.label || "TRELLIS" }) : T.t_usb_noapi) + "</p>" : "") +
+      (S.feat.usb ? "<h3>" + esc(T.t_usb_h) + "</h3><p class='small'>" + esc(S.feat.usb_api ? T.t_usb_api : T.t_usb_noapi) + "</p>" : "") +
       "<div class='row' style='margin-top:.8rem'><a class='btn primary grow' href='/?nosetup=1'>" + esc(T.t_open) + "</a><a class='btn grow' href='/setup'>" + esc(T.t_rerun) + "</a></div>";
     setCheck("ok", when);
     notice("");

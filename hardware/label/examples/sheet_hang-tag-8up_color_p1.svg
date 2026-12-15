@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="297mm" height="210mm" viewBox="0 0 297 210">
+<title>Trellis Cam hang-tag-8up sheet</title>
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="39.85" y="17.35" width="49.3" height="84.3" rx="3" fill="none" stroke="#9a9a9a" stroke-width="0.15"/>
+<rect x="60.5" y="19" width="8" height="8" rx="4" fill="none" stroke="#9a9a9a" stroke-width="0.12"/>
+<rect x="62" y="20.5" width="5" height="5" rx="2.5" fill="none" stroke="#000000" stroke-width="0.25"/>
+<line x1="63.5" y1="23" x2="65.5" y2="23" stroke="#000000" stroke-width="0.12"/>
+<line x1="64.5" y1="22" x2="64.5" y2="24" stroke="#000000" stroke-width="0.12"/>
+<svg x="42.5" y="28.2" width="5.08" height="5.08" viewBox="0 0 64 64">
+  
+  <defs>
+    
+    <mask id="p0s0-behind-all" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="white"/>
+      <path d="M47.00 55.50L46.92 55.00M17.01 40.00L17.14 39.50L17.43 39.00L17.87 38.50L18.45 38.00L19.18 37.50L20.05 37.00L21.04 36.50L22.14 36.00L23.35 35.50L24.65 35.00L26.02 34.50L27.46 34.00L28.95 33.50L30.47 33.00L32.00 32.50L33.53 32.00L35.05 31.50L36.54 31.00L37.98 30.50L39.35 30.00L40.65 29.50L41.86 29.00L42.96 28.50L43.95 28.00L44.82 27.50L45.55 27.00L46.13 26.50L46.57 26.00L46.86 25.50L46.99 25.00L46.97 24.50M17.08 55.00L17.31 54.50L17.70 54.00L18.24 53.50L18.93 53.00L19.75 52.50L20.69 52.00L21.76 51.50L22.94 51.00L24.21 50.50L25.56 50.00L26.98 49.50L28.45 49.00L29.96 48.50L31.49 48.00L33.02 47.50L34.55 47.00L36.05 46.50L37.50 46.00L38.90 45.50L40.23 45.00L41.47 44.50L42.61 44.00L43.64 43.50L44.54 43.00L45.32 42.50L45.95 42.00L46.44 41.50L46.78 41.00L46.97 40.50L46.99 40.00M17.03 24.50L17.22 24.00L17.56 23.50L18.05 23.00L18.68 22.50L19.46 22.00L20.36 21.50L21.39 21.00L22.53 20.50L23.77 20.00L25.10 19.50L26.50 19.00L27.95 18.50L29.45 18.00L30.98 17.50L32.51 17.00L34.04 16.50L35.55 16.00L37.02 15.50L38.44 15.00L39.79 14.50L41.06 14.00L42.24 13.50L43.31 13.00L44.25 12.50L45.07 12.00L45.76 11.50L46.30 11.00L46.69 10.50L46.92 10.00L47.00 9.50" fill="none" stroke="black" stroke-width="6.80" stroke-linecap="round"/>
+      <path d="M35.39 57.50L34.99 57.00L34.58 56.50L34.15 56.00L33.71 55.50L33.26 55.00L32.80 54.50L32.34 54.00L31.87 53.50L31.41 53.00L30.95 52.50L30.49 52.00L30.05 51.50L29.61 51.00L29.19 50.50L28.79 50.00L28.40 49.50L28.04 49.00L27.70 48.50L27.39 48.00L27.11 47.50L26.85 47.00L26.63 46.50L26.44 46.00L26.28 45.50L26.16 45.00L26.07 44.50L26.02 44.00L26.00 43.50L26.02 43.00L26.08 42.50L26.17 42.00L26.29 41.50L26.45 41.00L26.65 40.50L26.88 40.00L27.13 39.50L27.42 39.00L27.74 38.50L28.08 38.00L28.44 37.50L28.82 37.00L29.23 36.50L29.65 36.00L30.09 35.50L30.53 35.00L30.99 34.50L31.45 34.00L31.92 33.50L32.38 33.00L32.84 32.50L33.30 32.00L33.75 31.50L34.19 31.00L34.62 30.50L35.03 30.00L35.42 29.50L35.80 29.00L36.14 28.50L36.47 28.00L36.77 27.50L37.03 27.00L37.27 26.50L37.48 26.00L37.65 25.50L37.79 25.00L37.90 24.50L37.96 24.00L38.00 23.50L37.99 23.00L37.95 22.50L37.88 22.00L37.77 21.50L37.62 21.00L37.44 20.50L37.23 20.00L36.99 19.50L36.71 19.00L36.41 18.50L36.08 18.00L35.73 17.50L35.35 17.00L34.96 16.50L34.54 16.00L34.11 15.50L33.67 15.00L33.22 14.50L32.76 14.00L32.30 13.50L31.83 13.00" fill="none" stroke="black" stroke-width="5.20" stroke-linecap="round"/><path d="M31.83 13.00c-.6-2.4.9-4.6 3.1-4.6 1.9 0 2.9 1.6 2.2 3-.6 1.1-2.1 1.1-2.4.1" fill="none" stroke="black" stroke-width="3.80" stroke-linecap="round"/><path transform="translate(30.95 52.50) rotate(200) scale(1.00)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(26.28 45.50) rotate(-28) scale(0.94)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(27.42 39.00) rotate(208) scale(0.88)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(32.84 32.50) rotate(-34) scale(0.82)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(37.65 25.50) rotate(216) scale(0.76)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(36.99 19.50) rotate(-40) scale(0.70)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/>
+    </mask>
+    <mask id="p0s0-behind-plant" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="white"/><path d="M35.39 57.50L34.99 57.00L34.58 56.50L34.15 56.00L33.71 55.50L33.26 55.00L32.80 54.50L32.34 54.00L31.87 53.50L31.41 53.00L30.95 52.50L30.49 52.00L30.05 51.50L29.61 51.00L29.19 50.50L28.79 50.00L28.40 49.50L28.04 49.00L27.70 48.50L27.39 48.00L27.11 47.50L26.85 47.00L26.63 46.50L26.44 46.00L26.28 45.50L26.16 45.00L26.07 44.50L26.02 44.00L26.00 43.50L26.02 43.00L26.08 42.50L26.17 42.00L26.29 41.50L26.45 41.00L26.65 40.50L26.88 40.00L27.13 39.50L27.42 39.00L27.74 38.50L28.08 38.00L28.44 37.50L28.82 37.00L29.23 36.50L29.65 36.00L30.09 35.50L30.53 35.00L30.99 34.50L31.45 34.00L31.92 33.50L32.38 33.00L32.84 32.50L33.30 32.00L33.75 31.50L34.19 31.00L34.62 30.50L35.03 30.00L35.42 29.50L35.80 29.00L36.14 28.50L36.47 28.00L36.77 27.50L37.03 27.00L37.27 26.50L37.48 26.00L37.65 25.50L37.79 25.00L37.90 24.50L37.96 24.00L38.00 23.50L37.99 23.00L37.95 22.50L37.88 22.00L37.77 21.50L37.62 21.00L37.44 20.50L37.23 20.00L36.99 19.50L36.71 19.00L36.41 18.50L36.08 18.00L35.73 17.50L35.35 17.00L34.96 16.50L34.54 16.00L34.11 15.50L33.67 15.00L33.22 14.50L32.76 14.00L32.30 13.50L31.83 13.00" fill="none" stroke="black" stroke-width="5.20" stroke-linecap="round"/><path d="M31.83 13.00c-.6-2.4.9-4.6 3.1-4.6 1.9 0 2.9 1.6 2.2 3-.6 1.1-2.1 1.1-2.4.1" fill="none" stroke="black" stroke-width="3.80" stroke-linecap="round"/><path transform="translate(30.95 52.50) rotate(200) scale(1.00)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(26.28 45.50) rotate(-28) scale(0.94)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(27.42 39.00) rotate(208) scale(0.88)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(32.84 32.50) rotate(-34) scale(0.82)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(37.65 25.50) rotate(216) scale(0.76)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/><path transform="translate(36.99 19.50) rotate(-40) scale(0.70)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="black" stroke="black" stroke-width="2.20" stroke-linejoin="round"/>
+    </mask>
+    <mask id="p0s0-veins" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="white"/><path transform="translate(30.95 52.50) rotate(200) scale(1.00)" d="M1.5 0H10" stroke="black" stroke-width=".9" stroke-linecap="round"/><path transform="translate(26.28 45.50) rotate(-28) scale(0.94)" d="M1.5 0H10" stroke="black" stroke-width=".9" stroke-linecap="round"/><path transform="translate(27.42 39.00) rotate(208) scale(0.88)" d="M1.5 0H10" stroke="black" stroke-width=".9" stroke-linecap="round"/><path transform="translate(32.84 32.50) rotate(-34) scale(0.82)" d="M1.5 0H10" stroke="black" stroke-width=".9" stroke-linecap="round"/><path transform="translate(37.65 25.50) rotate(216) scale(0.76)" d="M1.5 0H10" stroke="black" stroke-width=".9" stroke-linecap="round"/><path transform="translate(36.99 19.50) rotate(-40) scale(0.70)" d="M1.5 0H10" stroke="black" stroke-width=".9" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  
+  <path mask="url(#p0s0-behind-all)" d="M46.92 55.00L46.69 54.50L46.30 54.00L45.76 53.50L45.07 53.00L44.25 52.50L43.31 52.00L42.24 51.50L41.06 51.00L39.79 50.50L38.44 50.00L37.02 49.50L35.55 49.00L34.04 48.50L32.51 48.00L30.98 47.50L29.45 47.00L27.95 46.50L26.50 46.00L25.10 45.50L23.77 45.00L22.53 44.50L21.39 44.00L20.36 43.50L19.46 43.00L18.68 42.50L18.05 42.00L17.56 41.50L17.22 41.00L17.03 40.50L17.01 40.00M46.97 24.50L46.78 24.00L46.44 23.50L45.95 23.00L45.32 22.50L44.54 22.00L43.64 21.50L42.61 21.00L41.47 20.50L40.23 20.00L38.90 19.50L37.50 19.00L36.05 18.50L34.55 18.00L33.02 17.50L31.49 17.00L29.96 16.50L28.45 16.00L26.98 15.50L25.56 15.00L24.21 14.50L22.94 14.00L21.76 13.50L20.69 13.00L19.75 12.50L18.93 12.00L18.24 11.50L17.70 11.00L17.31 10.50L17.08 10.00L17.00 9.50M17.00 55.50L17.08 55.00M46.99 40.00L46.86 39.50L46.57 39.00L46.13 38.50L45.55 38.00L44.82 37.50L43.95 37.00L42.96 36.50L41.86 36.00L40.65 35.50L39.35 35.00L37.98 34.50L36.54 34.00L35.05 33.50L33.53 33.00L32.00 32.50L30.47 32.00L28.95 31.50L27.46 31.00L26.02 30.50L24.65 30.00L23.35 29.50L22.14 29.00L21.04 28.50L20.05 28.00L19.18 27.50L18.45 27.00L17.87 26.50L17.43 26.00L17.14 25.50L17.01 25.00L17.03 24.50" fill="none" stroke="#8b5a2b" stroke-width="2.4" stroke-linecap="round"/>
+  <g mask="url(#p0s0-behind-plant)" stroke="#8b5a2b" stroke-linecap="round" fill="none">
+    <path d="M20.53 53.00H43.47" stroke-width="1.5"/><path d="M20.65 42.75H43.35" stroke-width="1.5"/><path d="M20.59 37.62H43.41" stroke-width="1.5"/><path d="M20.59 27.38H43.41" stroke-width="1.5"/><path d="M20.65 22.25H43.35" stroke-width="1.5"/><path d="M20.53 12.00H43.47" stroke-width="1.5"/>
+  </g>
+  <path mask="url(#p0s0-behind-plant)" d="M47.00 55.50L46.92 55.00M17.01 40.00L17.14 39.50L17.43 39.00L17.87 38.50L18.45 38.00L19.18 37.50L20.05 37.00L21.04 36.50L22.14 36.00L23.35 35.50L24.65 35.00L26.02 34.50L27.46 34.00L28.95 33.50L30.47 33.00L32.00 32.50L33.53 32.00L35.05 31.50L36.54 31.00L37.98 30.50L39.35 30.00L40.65 29.50L41.86 29.00L42.96 28.50L43.95 28.00L44.82 27.50L45.55 27.00L46.13 26.50L46.57 26.00L46.86 25.50L46.99 25.00L46.97 24.50M17.08 55.00L17.31 54.50L17.70 54.00L18.24 53.50L18.93 53.00L19.75 52.50L20.69 52.00L21.76 51.50L22.94 51.00L24.21 50.50L25.56 50.00L26.98 49.50L28.45 49.00L29.96 48.50L31.49 48.00L33.02 47.50L34.55 47.00L36.05 46.50L37.50 46.00L38.90 45.50L40.23 45.00L41.47 44.50L42.61 44.00L43.64 43.50L44.54 43.00L45.32 42.50L45.95 42.00L46.44 41.50L46.78 41.00L46.97 40.50L46.99 40.00M17.03 24.50L17.22 24.00L17.56 23.50L18.05 23.00L18.68 22.50L19.46 22.00L20.36 21.50L21.39 21.00L22.53 20.50L23.77 20.00L25.10 19.50L26.50 19.00L27.95 18.50L29.45 18.00L30.98 17.50L32.51 17.00L34.04 16.50L35.55 16.00L37.02 15.50L38.44 15.00L39.79 14.50L41.06 14.00L42.24 13.50L43.31 13.00L44.25 12.50L45.07 12.00L45.76 11.50L46.30 11.00L46.69 10.50L46.92 10.00L47.00 9.50" fill="none" stroke="#8b5a2b" stroke-width="4.6" stroke-linecap="round"/>
+  <path d="M8 58.4h48" stroke="#8b5a2b" stroke-width="3" stroke-linecap="round"/>
+  
+  <g mask="url(#p0s0-veins)"><path d="M35.39 57.50L34.99 57.00L34.58 56.50L34.15 56.00L33.71 55.50L33.26 55.00L32.80 54.50L32.34 54.00L31.87 53.50L31.41 53.00L30.95 52.50L30.49 52.00L30.05 51.50L29.61 51.00L29.19 50.50L28.79 50.00L28.40 49.50L28.04 49.00L27.70 48.50L27.39 48.00L27.11 47.50L26.85 47.00L26.63 46.50L26.44 46.00L26.28 45.50L26.16 45.00L26.07 44.50L26.02 44.00L26.00 43.50L26.02 43.00L26.08 42.50L26.17 42.00L26.29 41.50L26.45 41.00L26.65 40.50L26.88 40.00L27.13 39.50L27.42 39.00L27.74 38.50L28.08 38.00L28.44 37.50L28.82 37.00L29.23 36.50L29.65 36.00L30.09 35.50L30.53 35.00L30.99 34.50L31.45 34.00L31.92 33.50L32.38 33.00L32.84 32.50L33.30 32.00L33.75 31.50L34.19 31.00L34.62 30.50L35.03 30.00L35.42 29.50L35.80 29.00L36.14 28.50L36.47 28.00L36.77 27.50L37.03 27.00L37.27 26.50L37.48 26.00L37.65 25.50L37.79 25.00L37.90 24.50L37.96 24.00L38.00 23.50L37.99 23.00L37.95 22.50L37.88 22.00L37.77 21.50L37.62 21.00L37.44 20.50L37.23 20.00L36.99 19.50L36.71 19.00L36.41 18.50L36.08 18.00L35.73 17.50L35.35 17.00L34.96 16.50L34.54 16.00L34.11 15.50L33.67 15.00L33.22 14.50L32.76 14.00L32.30 13.50L31.83 13.00" fill="none" stroke="#2f8f46" stroke-width="3.00" stroke-linecap="round"/><path d="M31.83 13.00c-.6-2.4.9-4.6 3.1-4.6 1.9 0 2.9 1.6 2.2 3-.6 1.1-2.1 1.1-2.4.1" fill="none" stroke="#2f8f46" stroke-width="1.60" stroke-linecap="round"/><path transform="translate(30.95 52.50) rotate(200) scale(1.00)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="#2f8f46"/><path transform="translate(26.28 45.50) rotate(-28) scale(0.94)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="#2f8f46"/><path transform="translate(27.42 39.00) rotate(208) scale(0.88)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="#2f8f46"/><path transform="translate(32.84 32.50) rotate(-34) scale(0.82)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="#2f8f46"/><path transform="translate(37.65 25.50) rotate(216) scale(0.76)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="#2f8f46"/><path transform="translate(36.99 19.50) rotate(-40) scale(0.70)" d="M0 0C3-4.4 9.4-5 12.6 0C9.4 5 3 4.4 0 0Z" fill="#2f8f46"/></g>
+</svg>
+<text x="48.38" y="31.883" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="3.175" font-weight="bold" text-anchor="start" fill="#1a5229" textLength="16.942" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Trellis Cam</text>
+<text x="42.5" y="38.157" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="5.644" font-weight="bold" text-anchor="start" fill="#000000" textLength="36.395" lengthAdjust="spacingAndGlyphs" style="white-space:pre">trellis-cam-01</text>
+<text x="42.5" y="41.957" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.646" font-weight="bold" text-anchor="start" fill="#000000" textLength="6.442" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Wi-Fi</text>
+<text x="49.677" y="41.957" font-family="Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="2.646" font-weight="bold" text-anchor="start" fill="#000000" textLength="32.005" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Trellis-trellis-cam-01</text>
+<text x="42.5" y="45.136" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="normal" text-anchor="start" fill="#000000" textLength="34.923" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Password: see lab password store</text>
+<rect x="40.7" y="45.89" width="19.8" height="19.8" fill="#fff"/>
+<path d="M43.1 48.29h4.2v0.6h-4.2zM47.9 48.29h0.6v0.6h-0.6zM50.3 48.29h1.8v0.6h-1.8zM52.7 48.29h0.6v0.6h-0.6zM53.9 48.29h4.2v0.6h-4.2zM43.1 48.89h0.6v0.6h-0.6zM46.7 48.89h0.6v0.6h-0.6zM47.9 48.89h0.6v0.6h-0.6zM50.3 48.89h0.6v0.6h-0.6zM51.5 48.89h1.8v0.6h-1.8zM53.9 48.89h0.6v0.6h-0.6zM57.5 48.89h0.6v0.6h-0.6zM43.1 49.49h0.6v0.6h-0.6zM44.3 49.49h1.8v0.6h-1.8zM46.7 49.49h0.6v0.6h-0.6zM47.9 49.49h1.2v0.6h-1.2zM50.9 49.49h1.8v0.6h-1.8zM53.9 49.49h0.6v0.6h-0.6zM55.1 49.49h1.8v0.6h-1.8zM57.5 49.49h0.6v0.6h-0.6zM43.1 50.09h0.6v0.6h-0.6zM44.3 50.09h1.8v0.6h-1.8zM46.7 50.09h0.6v0.6h-0.6zM47.9 50.09h1.2v0.6h-1.2zM49.7 50.09h2.4v0.6h-2.4zM53.9 50.09h0.6v0.6h-0.6zM55.1 50.09h1.8v0.6h-1.8zM57.5 50.09h0.6v0.6h-0.6zM43.1 50.69h0.6v0.6h-0.6zM44.3 50.69h1.8v0.6h-1.8zM46.7 50.69h0.6v0.6h-0.6zM47.9 50.69h1.8v0.6h-1.8zM50.3 50.69h0.6v0.6h-0.6zM51.5 50.69h1.8v0.6h-1.8zM53.9 50.69h0.6v0.6h-0.6zM55.1 50.69h1.8v0.6h-1.8zM57.5 50.69h0.6v0.6h-0.6zM43.1 51.29h0.6v0.6h-0.6zM46.7 51.29h0.6v0.6h-0.6zM50.9 51.29h0.6v0.6h-0.6zM52.1 51.29h1.2v0.6h-1.2zM53.9 51.29h0.6v0.6h-0.6zM57.5 51.29h0.6v0.6h-0.6zM43.1 51.89h4.2v0.6h-4.2zM47.9 51.89h0.6v0.6h-0.6zM49.1 51.89h0.6v0.6h-0.6zM50.3 51.89h0.6v0.6h-0.6zM51.5 51.89h0.6v0.6h-0.6zM52.7 51.89h0.6v0.6h-0.6zM53.9 51.89h4.2v0.6h-4.2zM47.9 52.49h4.8v0.6h-4.8zM43.7 53.09h1.2v0.6h-1.2zM45.5 53.09h0.6v0.6h-0.6zM46.7 53.09h1.2v0.6h-1.2zM49.7 53.09h0.6v0.6h-0.6zM51.5 53.09h0.6v0.6h-0.6zM53.9 53.09h0.6v0.6h-0.6zM55.1 53.09h3v0.6h-3zM43.1 53.69h1.8v0.6h-1.8zM47.3 53.69h0.6v0.6h-0.6zM51.5 53.69h0.6v0.6h-0.6zM53.3 53.69h1.8v0.6h-1.8zM57.5 53.69h0.6v0.6h-0.6zM44.9 54.29h1.2v0.6h-1.2zM46.7 54.29h2.4v0.6h-2.4zM50.3 54.29h1.2v0.6h-1.2zM52.7 54.29h1.2v0.6h-1.2zM55.1 54.29h0.6v0.6h-0.6zM56.3 54.29h1.8v0.6h-1.8zM44.3 54.89h2.4v0.6h-2.4zM49.1 54.89h0.6v0.6h-0.6zM50.3 54.89h0.6v0.6h-0.6zM52.7 54.89h2.4v0.6h-2.4zM56.9 54.89h0.6v0.6h-0.6zM43.1 55.49h0.6v0.6h-0.6zM44.3 55.49h1.2v0.6h-1.2zM46.1 55.49h1.2v0.6h-1.2zM47.9 55.49h1.8v0.6h-1.8zM52.1 55.49h1.2v0.6h-1.2zM53.9 55.49h1.2v0.6h-1.2zM55.7 55.49h0.6v0.6h-0.6zM56.9 55.49h1.2v0.6h-1.2zM43.7 56.09h0.6v0.6h-0.6zM44.9 56.09h1.8v0.6h-1.8zM47.3 56.09h0.6v0.6h-0.6zM48.5 56.09h3v0.6h-3zM53.9 56.09h1.2v0.6h-1.2zM55.7 56.09h0.6v0.6h-0.6zM57.5 56.09h0.6v0.6h-0.6zM43.1 56.69h0.6v0.6h-0.6zM44.3 56.69h0.6v0.6h-0.6zM46.1 56.69h1.2v0.6h-1.2zM49.7 56.69h1.8v0.6h-1.8zM52.7 56.69h3v0.6h-3zM56.3 56.69h1.8v0.6h-1.8zM43.7 57.29h1.8v0.6h-1.8zM47.9 57.29h1.8v0.6h-1.8zM50.9 57.29h1.8v0.6h-1.8zM53.3 57.29h0.6v0.6h-0.6zM54.5 57.29h0.6v0.6h-0.6zM55.7 57.29h0.6v0.6h-0.6zM56.9 57.29h0.6v0.6h-0.6zM43.1 57.89h5.4v0.6h-5.4zM50.3 57.89h1.2v0.6h-1.2zM52.7 57.89h3.6v0.6h-3.6zM47.9 58.49h0.6v0.6h-0.6zM50.9 58.49h0.6v0.6h-0.6zM52.7 58.49h0.6v0.6h-0.6zM55.1 58.49h3v0.6h-3zM43.1 59.09h4.2v0.6h-4.2zM47.9 59.09h1.2v0.6h-1.2zM50.9 59.09h2.4v0.6h-2.4zM53.9 59.09h0.6v0.6h-0.6zM55.1 59.09h0.6v0.6h-0.6zM56.9 59.09h1.2v0.6h-1.2zM43.1 59.69h0.6v0.6h-0.6zM46.7 59.69h0.6v0.6h-0.6zM48.5 59.69h1.2v0.6h-1.2zM51.5 59.69h1.8v0.6h-1.8zM55.1 59.69h1.2v0.6h-1.2zM43.1 60.29h0.6v0.6h-0.6zM44.3 60.29h1.8v0.6h-1.8zM46.7 60.29h0.6v0.6h-0.6zM47.9 60.29h0.6v0.6h-0.6zM49.1 60.29h1.8v0.6h-1.8zM52.7 60.29h3v0.6h-3zM57.5 60.29h0.6v0.6h-0.6zM43.1 60.89h0.6v0.6h-0.6zM44.3 60.89h1.8v0.6h-1.8zM46.7 60.89h0.6v0.6h-0.6zM48.5 60.89h0.6v0.6h-0.6zM50.9 60.89h3v0.6h-3zM55.1 60.89h0.6v0.6h-0.6zM56.3 60.89h0.6v0.6h-0.6zM43.1 61.49h0.6v0.6h-0.6zM44.3 61.49h1.8v0.6h-1.8zM46.7 61.49h0.6v0.6h-0.6zM47.9 61.49h0.6v0.6h-0.6zM50.3 61.49h1.2v0.6h-1.2zM52.1 61.49h0.6v0.6h-0.6zM53.3 61.49h0.6v0.6h-0.6zM55.1 61.49h1.2v0.6h-1.2zM57.5 61.49h0.6v0.6h-0.6zM43.1 62.09h0.6v0.6h-0.6zM46.7 62.09h0.6v0.6h-0.6zM47.9 62.09h1.2v0.6h-1.2zM49.7 62.09h1.2v0.6h-1.2zM52.1 62.09h1.8v0.6h-1.8zM55.1 62.09h1.2v0.6h-1.2zM56.9 62.09h0.6v0.6h-0.6zM43.1 62.69h4.2v0.6h-4.2zM48.5 62.69h1.2v0.6h-1.2zM50.9 62.69h1.2v0.6h-1.2zM52.7 62.69h0.6v0.6h-0.6zM54.5 62.69h0.6v0.6h-0.6zM56.9 62.69h1.2v0.6h-1.2z" fill="#000" shape-rendering="crispEdges"/>
+<text x="59" y="49.016" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="16.209" lengthAdjust="spacingAndGlyphs" style="white-space:pre">1  Join the Wi-Fi</text>
+<text x="59" y="51.599" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="16.35" lengthAdjust="spacingAndGlyphs" style="white-space:pre">2  Scan, or open</text>
+<text x="62.492" y="54.181" font-family="Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="10.475" lengthAdjust="spacingAndGlyphs" style="white-space:pre">10.42.0.1</text>
+<text x="59" y="56.763" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="10.468" lengthAdjust="spacingAndGlyphs" style="white-space:pre">First start:</text>
+<text x="59" y="59.346" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="start" fill="#000000" textLength="14.236" lengthAdjust="spacingAndGlyphs" style="white-space:pre">setup wizard at</text>
+<text x="62.492" y="61.928" font-family="Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="17.458" lengthAdjust="spacingAndGlyphs" style="white-space:pre">10.42.0.1/setup</text>
+<text x="42.5" y="66.656" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="9.876" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Bluetooth</text>
+<text x="52.964" y="66.656" font-family="Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="2.117" font-weight="normal" text-anchor="start" fill="#000000" textLength="16.294" lengthAdjust="spacingAndGlyphs" style="white-space:pre">trellis-cam-01</text>
+<text x="42.5" y="69.238" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="6.352" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Power</text>
+<text x="49.44" y="69.238" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="start" fill="#000000" textLength="3.177" lengthAdjust="spacingAndGlyphs" style="white-space:pre">5 V</text>
+<line x1="53.311" y1="68.159" x2="54.624" y2="68.159" stroke="#000000" stroke-width="0.159"/>
+<line x1="53.311" y1="68.73" x2="53.574" y2="68.73" stroke="#000000" stroke-width="0.159"/>
+<line x1="53.836" y1="68.73" x2="54.099" y2="68.73" stroke="#000000" stroke-width="0.159"/>
+<line x1="54.361" y1="68.73" x2="54.624" y2="68.73" stroke="#000000" stroke-width="0.159"/>
+<text x="55.317" y="69.238" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="start" fill="#000000" textLength="10.118" lengthAdjust="spacingAndGlyphs" style="white-space:pre">3 A USB-C</text>
+<text x="42.5" y="71.82" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="bold" text-anchor="start" fill="#000000" textLength="15.758" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Safe shutdown:</text>
+<text x="58.846" y="71.82" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="start" fill="#000000" textLength="27.419" lengthAdjust="spacingAndGlyphs" style="white-space:pre">press button through pin hole</text>
+<rect x="42.5" y="89.98" width="44" height="9.02" rx="0.8" fill="#226633"/>
+<text x="64.5" y="92.396" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="bold" text-anchor="middle" fill="#ffffff" textLength="23.992" lengthAdjust="spacingAndGlyphs" style="white-space:pre">DO NOT COVER VENTS</text>
+<text x="64.5" y="94.936" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#ffffff" textLength="27.539" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Shut down before unplugging</text>
+<text x="64.5" y="97.476" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#ffffff" textLength="34.65" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Mount: finger-tight + ¼ turn, no pliers</text>
+<text x="42.5" y="76.236" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="bold" text-anchor="start" fill="#000000" textLength="12.489" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Experiment</text>
+<text x="55.989" y="76.236" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="normal" text-anchor="start" fill="#000000" textLength="22.438" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Seedling tray 2026-12</text>
+<text x="42.5" y="80.136" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="bold" text-anchor="start" fill="#000000" textLength="9.554" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Location</text>
+<text x="53.054" y="80.136" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="normal" text-anchor="start" fill="#000000" textLength="26.383" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Growth chamber 2 shelf A</text>
+<text x="42.5" y="84.036" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="bold" text-anchor="start" fill="#000000" textLength="4.077" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Lab</text>
+<text x="47.577" y="84.036" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="normal" text-anchor="start" fill="#000000" textLength="9.69" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Plant Lab</text>
+<text x="60.198" y="84.036" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="bold" text-anchor="start" fill="#000000" textLength="9.302" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Installed</text>
+<text x="70.5" y="84.036" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="normal" text-anchor="start" fill="#000000" textLength="11.73" lengthAdjust="spacingAndGlyphs" style="white-space:pre">2026-12-14</text>
+<text x="42.5" y="87.936" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="bold" text-anchor="start" fill="#000000" textLength="6.371" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Notes</text>
+<line x1="49.871" y1="88.436" x2="86.5" y2="88.436" stroke="#777777" stroke-width="0.15"/>
+<line x1="38.5" y1="17" x2="35.5" y2="17" stroke="#000000" stroke-width="0.12"/>
+<line x1="39.5" y1="16" x2="39.5" y2="13" stroke="#000000" stroke-width="0.12"/>
+<line x1="38.5" y1="102" x2="35.5" y2="102" stroke="#000000" stroke-width="0.12"/>
+<line x1="39.5" y1="103" x2="39.5" y2="106" stroke="#000000" stroke-width="0.12"/>
+<line x1="90.5" y1="17" x2="93.5" y2="17" stroke="#000000" stroke-width="0.12"/>
+<line x1="89.5" y1="16" x2="89.5" y2="13" stroke="#000000" stroke-width="0.12"/>
+<line x1="90.5" y1="102" x2="93.5" y2="102" stroke="#000000" stroke-width="0.12"/>
+<line x1="89.5" y1="103" x2="89.5" y2="106" stroke="#000000" stroke-width="0.12"/>
+<text x="15" y="8" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.469" font-weight="bold" text-anchor="start" fill="#000000" textLength="129.126" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Trellis Cam hang tags 50 x 85 mm, 8-up. Cut on the marks, laminate, cut 3 mm outside the tag, punch the hole.</text>
+<text x="15" y="11.2" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="normal" text-anchor="start" fill="#000000" textLength="86.736" lengthAdjust="spacingAndGlyphs" style="white-space:pre">Print at 100 % / Actual size (not 'Fit to page'). The ruler below must measure 100 mm.</text>
+<line x1="55" y1="198.5" x2="155" y2="198.5" stroke="#000000" stroke-width="0.15"/>
+<line x1="55" y1="198.5" x2="55" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="55" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="1.177" lengthAdjust="spacingAndGlyphs" style="white-space:pre">0</text>
+<line x1="56" y1="198.5" x2="56" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="57" y1="198.5" x2="57" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="58" y1="198.5" x2="58" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="59" y1="198.5" x2="59" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="60" y1="198.5" x2="60" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="61" y1="198.5" x2="61" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="62" y1="198.5" x2="62" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="63" y1="198.5" x2="63" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="64" y1="198.5" x2="64" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="65" y1="198.5" x2="65" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="65" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">10</text>
+<line x1="66" y1="198.5" x2="66" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="67" y1="198.5" x2="67" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="68" y1="198.5" x2="68" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="69" y1="198.5" x2="69" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="70" y1="198.5" x2="70" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="71" y1="198.5" x2="71" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="72" y1="198.5" x2="72" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="73" y1="198.5" x2="73" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="74" y1="198.5" x2="74" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="75" y1="198.5" x2="75" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="75" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">20</text>
+<line x1="76" y1="198.5" x2="76" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="77" y1="198.5" x2="77" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="78" y1="198.5" x2="78" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="79" y1="198.5" x2="79" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="80" y1="198.5" x2="80" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="81" y1="198.5" x2="81" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="82" y1="198.5" x2="82" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="83" y1="198.5" x2="83" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="84" y1="198.5" x2="84" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="85" y1="198.5" x2="85" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="85" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">30</text>
+<line x1="86" y1="198.5" x2="86" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="87" y1="198.5" x2="87" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="88" y1="198.5" x2="88" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="89" y1="198.5" x2="89" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="90" y1="198.5" x2="90" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="91" y1="198.5" x2="91" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="92" y1="198.5" x2="92" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="93" y1="198.5" x2="93" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="94" y1="198.5" x2="94" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="95" y1="198.5" x2="95" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="95" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">40</text>
+<line x1="96" y1="198.5" x2="96" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="97" y1="198.5" x2="97" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="98" y1="198.5" x2="98" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="99" y1="198.5" x2="99" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="100" y1="198.5" x2="100" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="101" y1="198.5" x2="101" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="102" y1="198.5" x2="102" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="103" y1="198.5" x2="103" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="104" y1="198.5" x2="104" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="105" y1="198.5" x2="105" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="105" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">50</text>
+<line x1="106" y1="198.5" x2="106" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="107" y1="198.5" x2="107" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="108" y1="198.5" x2="108" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="109" y1="198.5" x2="109" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="110" y1="198.5" x2="110" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="111" y1="198.5" x2="111" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="112" y1="198.5" x2="112" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="113" y1="198.5" x2="113" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="114" y1="198.5" x2="114" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="115" y1="198.5" x2="115" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="115" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">60</text>
+<line x1="116" y1="198.5" x2="116" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="117" y1="198.5" x2="117" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="118" y1="198.5" x2="118" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="119" y1="198.5" x2="119" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="120" y1="198.5" x2="120" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="121" y1="198.5" x2="121" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="122" y1="198.5" x2="122" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="123" y1="198.5" x2="123" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="124" y1="198.5" x2="124" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="125" y1="198.5" x2="125" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="125" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">70</text>
+<line x1="126" y1="198.5" x2="126" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="127" y1="198.5" x2="127" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="128" y1="198.5" x2="128" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="129" y1="198.5" x2="129" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="130" y1="198.5" x2="130" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="131" y1="198.5" x2="131" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="132" y1="198.5" x2="132" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="133" y1="198.5" x2="133" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="134" y1="198.5" x2="134" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="135" y1="198.5" x2="135" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="135" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">80</text>
+<line x1="136" y1="198.5" x2="136" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="137" y1="198.5" x2="137" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="138" y1="198.5" x2="138" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="139" y1="198.5" x2="139" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="140" y1="198.5" x2="140" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="141" y1="198.5" x2="141" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="142" y1="198.5" x2="142" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="143" y1="198.5" x2="143" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="144" y1="198.5" x2="144" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="145" y1="198.5" x2="145" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="145" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="2.354" lengthAdjust="spacingAndGlyphs" style="white-space:pre">90</text>
+<line x1="146" y1="198.5" x2="146" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="147" y1="198.5" x2="147" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="148" y1="198.5" x2="148" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="149" y1="198.5" x2="149" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="150" y1="198.5" x2="150" y2="201" stroke="#000000" stroke-width="0.12"/>
+<line x1="151" y1="198.5" x2="151" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="152" y1="198.5" x2="152" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="153" y1="198.5" x2="153" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="154" y1="198.5" x2="154" y2="200" stroke="#000000" stroke-width="0.12"/>
+<line x1="155" y1="198.5" x2="155" y2="202.5" stroke="#000000" stroke-width="0.12"/>
+<text x="155" y="205.1" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="middle" fill="#000000" textLength="3.532" lengthAdjust="spacingAndGlyphs" style="white-space:pre">100</text>
+<text x="157" y="201.7" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.117" font-weight="normal" text-anchor="start" fill="#000000" textLength="3.527" lengthAdjust="spacingAndGlyphs" style="white-space:pre">mm</text>
+<text x="20" y="201.7" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="2.293" font-weight="bold" text-anchor="start" fill="#000000" textLength="10.453" lengthAdjust="spacingAndGlyphs" style="white-space:pre">1:1 check</text>
+</svg>
