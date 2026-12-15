@@ -11,6 +11,7 @@ Contents:
   * ``PinGuard``                      - constant-time PIN check + lockout rate limiting
   * ``AutoOffTimer``                  - "hotspot off after N idle minutes"
   * ``format_status``                 - compact JSON, hard size limit
+  * ``extract_alert``                 - most severe storage alert from /api/status, short form
   * ``HotspotBackend`` / ``NmHotspot``- the only code that touches nmcli/iw/hotspot.sh
   * ``Controller``                    - ties it together; ``Worker`` runs it off the GLib loop
 """
@@ -28,6 +29,7 @@ import socket
 import subprocess
 import threading
 import time
+import unicodedata
 import urllib.request
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence, Tuple
@@ -322,13 +324,20 @@ def format_status(
     captures: Optional[int] = None,
     off_in: Optional[float] = None,
     max_bytes: int = STATUS_MAX_BYTES,
+    alert: Optional["StorageAlert"] = None,
 ) -> bytes:
     """Compact UTF-8 JSON, guaranteed <= max_bytes.
 
-    Optional keys are dropped (least important first) and finally the SSID is truncated
-    if the payload would be too long.
+    Optional keys are dropped (least important first) and then the SSID is truncated if
+    the payload would be too long. A storage ``alert`` outlives all of them: it sits right
+    after ``hotspot`` (so it is also in a short, MTU-truncated notification) and is only
+    shortened - never below its level letter - if even an empty SSID does not fit.
     """
     d = {"hotspot": state}
+    if alert is not None and alert.text:
+        d["alert"] = alert.text
+        if alert.count > 1:
+            d["alerts"] = int(alert.count)
     if info is not None:
         if info.ssid is not None:
             d["ssid"] = info.ssid
@@ -345,13 +354,17 @@ def format_status(
         return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
     out = enc(d)
-    for key in ("off_in", "captures", "clients", "ip"):
+    for key in ("alerts", "off_in", "captures", "clients", "ip"):
         if len(out) <= max_bytes:
             return out
         d.pop(key, None)
         out = enc(d)
     while len(out) > max_bytes and d.get("ssid"):
         d["ssid"] = d["ssid"][:-1]
+        out = enc(d)
+    # Only for tiny max_bytes: shorten the alert text, but keep "<letter>:".
+    while len(out) > max_bytes and len(d.get("alert", "")) > 2:
+        d["alert"] = d["alert"][:-1]
         out = enc(d)
     if len(out) > max_bytes:  # absurdly small max_bytes
         out = enc({"hotspot": state})[:max_bytes]
@@ -534,16 +547,28 @@ class NmHotspot(HotspotBackend):
         self._cmd(["nmcli", "connection", "down", self.connection])
 
 
-def fetch_capture_count(url: str, timeout: float = 2.0) -> Optional[int]:
-    """Best-effort capture count from the trellis web UI's /api/status."""
+STATUS_FETCH_MAX_BYTES = 1 << 20  # /api/status grew past 64 KiB-safe territory (storage, auto_adjust)
+
+
+def fetch_status(url: str, timeout: float = 2.0) -> Optional[dict]:
+    """Best-effort GET of the trellis web UI's /api/status (one request per poll).
+
+    Returns the parsed JSON object, or None on any problem (no URL, web UI down, timeout,
+    not JSON, not an object). Never raises: the BLE service must not care.
+    """
     if not url:
         return None
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 - localhost only
-            data = json.loads(resp.read(65536).decode("utf-8"))
-    except Exception:  # web UI down, not JSON, ...
+            data = json.loads(resp.read(STATUS_FETCH_MAX_BYTES).decode("utf-8"))
+    except Exception:  # web UI down, timeout, not JSON, ...
         return None
-    return extract_capture_count(data)
+    return data if isinstance(data, dict) else None
+
+
+def fetch_capture_count(url: str, timeout: float = 2.0) -> Optional[int]:
+    """Best-effort capture count from the trellis web UI's /api/status."""
+    return extract_capture_count(fetch_status(url, timeout))
 
 
 def extract_capture_count(data) -> Optional[int]:
@@ -562,6 +587,231 @@ def extract_capture_count(data) -> Optional[int]:
     return None
 
 
+# --------------------------------------------------------------------------- storage alerts
+#
+# /api/status carries ``storage.alerts``: [{level: "warning"|"critical", code, message, since,
+# ...details}]. BLE shows only the most severe one, as a short ASCII string
+# "<letter>:<text>" (letter "!" = critical, "w" = warning), e.g. "!:USB full>SD 3d RAW off".
+# Older web UIs without ``alerts`` are mapped from storage.error / storage.warning /
+# storage.raw_warning / storage_warning.
+
+ALERT_MAX_BYTES = 40
+LEVEL_CRITICAL = "!"
+LEVEL_WARNING = "w"
+
+# Lower rank = more severe, for alerts of the same level.
+_CODE_RANK = {
+    "all_full": 0, "sd_full": 1, "sd_reserve": 1, "sd_reserve_reached": 1, "usb_full": 2,
+    "usb_required": 3, "usb_missing": 4, "sd_nearly_full": 5, "sd_low": 5, "usb_nearly_full": 6,
+    "raw_paused": 7,
+}
+
+_ASCII_MAP = {
+    "—": "-", "–": "-", "−": "-", "→": ">", "…": "...", "≈": "~",
+    "‘": "'", "’": "'", "“": "'", "”": "'", '"': "'", "\\": "/", "·": "-",
+}
+
+
+@dataclass(frozen=True)
+class StorageAlert:
+    text: str  # "<letter>:<short text>", ASCII, <= ALERT_MAX_BYTES
+    count: int = 1  # active alerts in total
+    message: str = ""  # full message of the selected alert (CLI only, never sent over BLE)
+    level: str = "warning"
+
+    @property
+    def critical(self) -> bool:
+        return self.text.startswith(LEVEL_CRITICAL + ":")
+
+
+def to_ascii(text: str) -> str:
+    """Plain printable ASCII, single spaces, no JSON-escaped characters."""
+    s = "".join(_ASCII_MAP.get(ch, ch) for ch in str(text))
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[\x00-\x1f\x7f]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _num(val) -> Optional[float]:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    return float(val)
+
+
+def _first_num(srcs, keys) -> Optional[float]:
+    for src in srcs:
+        for k in keys:
+            v = _num(src.get(k))
+            if v is not None:
+                return v
+    return None
+
+
+def _first_str(srcs, keys) -> str:
+    for src in srcs:
+        for k in keys:
+            v = src.get(k)
+            if isinstance(v, str) and v:
+                return v.lower()
+    return ""
+
+
+def _fmt_left(days: Optional[float], hours: Optional[float]) -> str:
+    """Time left -> "9h" / "3d"."""
+    if hours is None and days is not None:
+        hours = days * 24
+    if hours is None or hours < 0:
+        return ""
+    if hours < 48:
+        return f"{max(0, int(round(hours)))}h"
+    return f"{int(round(hours / 24))}d"
+
+
+def _level_letter(level) -> str:
+    return LEVEL_CRITICAL if str(level or "").lower() in ("critical", "error", "crit") else LEVEL_WARNING
+
+
+def _short_alert_text(alert: dict, storage: dict) -> str:
+    """The text after "<letter>:" for one alert dict (ASCII, not yet clipped)."""
+    code = str(alert.get("code") or "").lower()
+    message = to_ascii(alert.get("message") or "")
+    low = message.lower()
+    srcs = [s for s in (alert.get("details"), alert) if isinstance(s, dict)]
+    days = _first_num(srcs, ("days_left", "days_remaining", "sd_days_left", "sd_days_remaining"))
+    hours = _first_num(srcs, ("hours_left", "hours_remaining"))
+    if days is None and hours is None:  # "about 3 days left" / "~9 h" in the message
+        m = re.search(r"(\d+(?:\.\d+)?)\s*(days?|d|hours?|h)\b", low)
+        if m:
+            val = float(m.group(1))
+            days, hours = (val, None) if m.group(2).startswith("d") else (None, val)
+    action = _first_str(srcs, ("action", "fallback", "then", "now"))
+    raw_flag = next((s.get("raw_paused") for s in srcs if isinstance(s.get("raw_paused"), bool)), None)
+    raw_paused = raw_flag if raw_flag is not None else bool(re.search(r"raw[^.;]*paus", low))
+    skipping = "skip" in action or bool(re.search(r"skipp|not being saved|not saved|no photos", low))
+    switched = any(w in action for w in ("switch", "stick", "usb")) or bool(
+        re.search(r"switch|other stick|next stick|second stick", low))
+    to_sd = action in ("sd", "to_sd", "saving_to_sd", "sd_fallback") or "sd" in action.split("_") or bool(
+        re.search(r"sav\w* to (the )?sd|fall\w* back to (the )?sd|on the sd", low))
+    if not to_sd and code == "usb_full" and storage.get("active") == "sd":
+        to_sd = True
+    if not skipping and code in ("usb_full", "all_full") and storage.get("active") == "none":
+        skipping = True
+    if raw_flag is None and to_sd and storage.get("raw_paused") is True:
+        raw_paused = True
+    if to_sd and days is None and hours is None and isinstance(storage.get("sd"), dict):
+        days = _num(storage["sd"].get("days_remaining"))
+    left = _fmt_left(days, hours)
+
+    if code == "usb_nearly_full":
+        return f"USB ~{left} left" if left else "USB nearly full"
+    if code in ("sd_nearly_full", "sd_low"):
+        return f"SD ~{left} left" if left else "SD nearly full"
+    if code == "usb_full":
+        if skipping:
+            return "USB full, skipping"
+        if switched and not to_sd:
+            return "USB full>next stick"
+        if to_sd:
+            return "USB full>SD" + (f" {left}" if left else "") + (" RAW off" if raw_paused else "")
+        return "USB full"
+    if code == "all_full":
+        return "all full, skipping"
+    if code == "sd_full":
+        return "SD full, skipping" if skipping else "SD full"
+    if code in ("sd_reserve", "sd_reserve_reached"):
+        return "SD reserve, skipping" if skipping else "SD at reserve"
+    if code == "raw_paused":
+        return "RAW paused, low space"
+    return _legacy_short(message) if message else (code.replace("_", " ") or "storage problem")
+
+
+def _legacy_short(message: str) -> str:
+    """Shorten an old-style storage warning/error sentence."""
+    msg = to_ascii(message)
+    m = re.match(r"USB stick (.+?), saving to SD", msg)
+    if m:
+        return f"USB {m.group(1)}>SD"
+    m = re.match(r"USB stick (.+?): photos are NOT being saved", msg)
+    if m:
+        return f"USB {m.group(1)}, skipping"
+    m = re.match(r"USB stick required but (.+)", msg)
+    if m:
+        return f"USB {m.group(1)} (required)"
+    if re.match(r"RAW \(DNG\) paused", msg):
+        return "RAW paused, low space"
+    return msg
+
+
+def clip_alert(text: str, max_bytes: int = ALERT_MAX_BYTES) -> str:
+    text = to_ascii(text)
+    if len(text) > max_bytes:
+        text = text[:max_bytes].rstrip(" ,;:>-")
+    return text
+
+
+def _alert_list(data: dict, storage: dict):
+    for src, key in ((storage, "alerts"), (data, "storage_alerts"), (data, "alerts")):
+        val = src.get(key)
+        if isinstance(val, list):
+            return val
+    return None
+
+
+def extract_alert(data) -> Optional[StorageAlert]:
+    """Most severe active storage alert from a /api/status object, or None.
+
+    Never raises: anything unexpected in the input just means "no alert".
+    """
+    try:
+        return _extract_alert(data)
+    except Exception as exc:  # malformed status must never break BLE
+        log.debug("cannot parse storage alerts: %s", exc)
+        return None
+
+
+def _extract_alert(data) -> Optional[StorageAlert]:
+    if not isinstance(data, dict):
+        return None
+    storage = data.get("storage") if isinstance(data.get("storage"), dict) else {}
+    alerts = _alert_list(data, storage)
+    cands = []  # (sort key, letter, body, message, level)
+    if alerts is not None:
+        for i, a in enumerate(alerts):
+            if not isinstance(a, dict) or a.get("active") is False or a.get("cleared"):
+                continue
+            level = str(a.get("level") or "warning").lower()
+            if level in ("info", "ok", "none"):
+                continue
+            letter = _level_letter(level)
+            code = str(a.get("code") or "").lower()
+            body = _short_alert_text(a, storage)
+            cands.append(((letter != LEVEL_CRITICAL, _CODE_RANK.get(code, 50), i), letter, body,
+                          str(a.get("message") or ""), "critical" if letter == LEVEL_CRITICAL else "warning"))
+    else:  # old web UI: no alerts list
+        legacy = []
+        if isinstance(storage.get("error"), str) and storage["error"]:
+            legacy.append(("critical", storage["error"]))
+        if isinstance(storage.get("warning"), str) and storage["warning"]:
+            lvl = "critical" if storage.get("active") == "none" else "warning"
+            legacy.append((lvl, storage["warning"]))
+        if isinstance(storage.get("raw_warning"), str) and storage["raw_warning"]:
+            legacy.append(("warning", storage["raw_warning"]))
+        sw = data.get("storage_warning")
+        if not legacy and isinstance(sw, str) and sw:
+            legacy.append(("warning", sw))
+        for i, (level, message) in enumerate(legacy):
+            letter = _level_letter(level)
+            cands.append(((letter != LEVEL_CRITICAL, 50, i), letter, _legacy_short(message), message, level))
+    if not cands:
+        return None
+    cands.sort(key=lambda c: c[0])
+    _, letter, body, message, level = cands[0]
+    text = clip_alert(f"{letter}:{to_ascii(body) or 'storage problem'}")
+    if len(text) < 3:  # body was only punctuation
+        text = f"{letter}:storage problem"
+    return StorageAlert(text=text, count=len(cands), message=to_ascii(message), level=level)
+
+
 # --------------------------------------------------------------------------- controller
 
 
@@ -570,8 +820,13 @@ class Controller:
 
     Thread model: ``authorize()`` runs on the GLib/D-Bus thread (fast, no I/O);
     ``execute()`` and ``poll()`` run on the Worker thread (they call the backend).
-    ``on_change(what)`` is invoked with "state", "result" or "status" from either thread;
-    the D-Bus layer marshals it back to the main loop.
+    ``on_change(what)`` is invoked with "state", "result", "status" or "alert" from either
+    thread; the D-Bus layer marshals it back to the main loop ("alert" = the storage alert
+    appeared, changed or cleared; it is a Status characteristic notification).
+
+    ``status_fn`` returns the parsed web UI ``/api/status`` (or None); captures and the
+    storage alert both come from that single request. ``captures_fn`` is the older,
+    captures-only hook and is used only when ``status_fn`` is not given.
     """
 
     def __init__(
@@ -581,16 +836,19 @@ class Controller:
         auto_off: AutoOffTimer,
         captures_fn: Optional[Callable[[], Optional[int]]] = None,
         on_change: Optional[Callable[[str], None]] = None,
+        status_fn: Optional[Callable[[], Optional[dict]]] = None,
     ):
         self.backend = backend
         self.guard = guard
         self.auto_off = auto_off
         self.captures_fn = captures_fn
+        self.status_fn = status_fn
         self.on_change = on_change or (lambda what: None)
         self._lock = threading.Lock()
         self._busy = False
         self.info: Optional[HotspotInfo] = None
         self.captures: Optional[int] = None
+        self.alert: Optional[StorageAlert] = None
         self.state = STATE_UNKNOWN
         self.result = "ready"
         # Auto-off only applies to a hotspot that was switched on over Bluetooth; a hotspot
@@ -607,7 +865,7 @@ class Controller:
     def status_bytes(self) -> bytes:
         with self._lock:
             remaining = self.auto_off.remaining() if self.ble_session else None
-            return format_status(self.state, self.info, self.captures, remaining)
+            return format_status(self.state, self.info, self.captures, remaining, alert=self.alert)
 
     # ---- helpers
     def _set_state(self, state: str) -> None:
@@ -690,13 +948,33 @@ class Controller:
         self.on_change("status")
         return res
 
+    def _fetch_web_status(self) -> Tuple[Optional[int], Optional[StorageAlert]]:
+        """captures + storage alert from ONE /api/status request; never raises."""
+        try:
+            if self.status_fn is not None:
+                data = self.status_fn()
+                return extract_capture_count(data), extract_alert(data)
+            return (self.captures_fn() if self.captures_fn else None), None
+        except Exception as exc:  # a broken web UI must never break BLE
+            log.debug("web status fetch failed: %s", exc)
+            return None, None
+
     def _refresh(self) -> None:
         info = self.backend.info()
-        captures = self.captures_fn() if self.captures_fn else None
+        captures, alert = self._fetch_web_status()
         with self._lock:
             self.info = info
             self.captures = captures
+            old, self.alert = self.alert, alert
         self._set_state(STATE_ON if info.on else STATE_OFF)
+        old_text = old.text if old else None
+        new_text = alert.text if alert else None
+        if old_text != new_text:
+            if new_text:
+                log.info("storage alert: %s (%s)", new_text, alert.message or "-")
+            else:
+                log.info("storage alert cleared")
+            self.on_change("alert")
 
     def poll(self) -> None:
         """Refresh state and apply auto-off. Blocking; worker thread only."""
@@ -765,4 +1043,4 @@ def build_controller(cfg: BleConfig, on_change=None, runner: Optional[Runner] = 
     guard = PinGuard(cfg.pin, cfg.max_failures, cfg.lockout_seconds, cfg.max_lockout_seconds)
     auto_off = AutoOffTimer(cfg.auto_off_minutes * 60)
     url = cfg.status_url
-    return Controller(backend, guard, auto_off, captures_fn=(lambda: fetch_capture_count(url)), on_change=on_change)
+    return Controller(backend, guard, auto_off, on_change=on_change, status_fn=(lambda: fetch_status(url)))

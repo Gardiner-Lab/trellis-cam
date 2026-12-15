@@ -13,7 +13,11 @@ alternative.
   optional Bluetooth toggle switches the hotspot on and off.
 - **Skips the dark:** scheduled shots are skipped when the lights are off, and every skip is
   logged.
-- **Photos stay on the SD card.** You render the timelapse later on a desktop: stabilised,
+- **Plug-and-play USB storage:** plug in any USB stick (exFAT recommended, formatting optional)
+  and photos go to it; with several sticks the one with the most free space is used and the next
+  takes over when it is full. Photos taken while no stick was in move to a stick by themselves,
+  and a banner warns before a stick fills up. Without a stick, photos go to the SD card.
+- **Photos stay with the camera.** You render the timelapse later on a desktop: stabilised,
   deflickered 4K (3840×2160) H.264 or H.265, with optional frame interpolation and a per-frame
   report.
 - **Review dashboard:** a local web app for scrubbing through frames, viewing metadata charts,
@@ -21,7 +25,7 @@ alternative.
 
 ```
  ┌───────────── Trellis Cam (Pi 5 1GB + Camera Module 3) ──────────────┐
- │ scheduled 12 MP JPEG + JSON sidecar ──► microSD (~/trellis-data)     │
+ │ scheduled 12 MP JPEG + JSON sidecar ──► USB stick(s) or microSD      │
  │ Wi-Fi hotspot 10.42.0.1 ──► phone: live view · settings · gallery    │
  │ Bluetooth (PIN) ──► hotspot on/off                                   │
  └──────────────────────────────────────────────────────────────────────┘

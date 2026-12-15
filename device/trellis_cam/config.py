@@ -10,6 +10,7 @@ from pathlib import Path
 import yaml
 
 from . import autoadjust as _autoadjust  # no package imports there: no import cycle
+from . import usb_storage as _usb_storage  # stdlib only: no import cycle
 
 DEFAULTS = {
     "camera_id": "trellis-01",
@@ -77,17 +78,29 @@ DEFAULTS = {
         # below min_free_mb + raw_reserve_mb (JPEGs continue down to min_free_mb).
         "raw_reserve_mb": 2048,
         "thumbnail_width": 480,
-        # Removable USB-stick storage (install.sh --usb-storage). Photos then go to
-        # <mount_point>/trellis-data/<camera_id>/ in the same layout as data_dir.
+        # Removable USB-stick storage, plug-and-play: ANY USB stick (exFAT recommended; FAT32, NTFS,
+        # ext4 work too; formatting optional) is detected and used from the next photo. Photos go to
+        # <stick>/trellis-data/<camera_id>/ in the same layout as data_dir. With several sticks the
+        # one with the most free space is used until it is removed, fails, is ejected or is full.
         "usb": {
-            "enabled": False,
-            "label": "TRELLIS",  # exFAT volume label the stick is mounted by
-            "mount_point": "/media/trellis-usb",
+            "enabled": True,
+            "label": "any",  # "any" = every stick; a volume label (e.g. TRELLIS) = only sticks with that label
+            "mount_point": "/media/trellis-usb",  # each stick is mounted at <mount_point>/<UUID>
             "required": False,  # true: a missing stick is an error (red), not just a warning
             "fallback": "sd",  # stick missing / ejected / read-only / full: "sd" = save to data_dir, "skip" = don't capture
             # Extra space kept free on the SD card (on top of min_free_mb) while falling back to it,
             # so a long outage with RAW on can never fill the card the OS runs from.
             "sd_reserve_mb": 2048,
+            # Move photos saved to the SD card (fallback) to a stick automatically (verified copy,
+            # then delete from the SD card) as soon as a stick with enough space is available.
+            "auto_migrate": True,
+            # Space kept free on a stick when moving photos to it: the larger of this and about one
+            # day of capture at the current settings (on top of min_free_mb).
+            "migrate_reserve_mb": 2048,
+            # false: stay on the active stick until it is removed / fails / is ejected / full, even if
+            # a bigger stick is plugged in later (a run does not hop between sticks). true: switch to a
+            # newly plugged-in stick with more free space.
+            "prefer_new_larger": False,
         },
     },
     "live": {
@@ -132,6 +145,7 @@ def load(path: Path) -> dict:
             user = yaml.safe_load(f) or {}
     else:
         user = {}
+    _usb_storage.migrate_user_config(user)  # label TRELLIS of pre-plug-and-play files -> any
     return deep_merge(DEFAULTS, user)
 
 

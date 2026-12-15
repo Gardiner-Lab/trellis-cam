@@ -76,7 +76,7 @@ hotspot_script = /opt/trellis-cam/hotspot.sh   # currently unused: on/off always
 connection = trellis-hotspot
 interface = wlan0
 trellis_config = /home/pi/trellis/config.yaml  # currently unused (was for hotspot.sh)
-status_url = http://127.0.0.1/api/status       # only for the "captures" number; empty = off
+status_url = http://127.0.0.1/api/status       # "captures" + storage "alert"; empty = off
 encryption = no              # see "Security"
 set_alias = yes              # set the adapter alias (GAP device name) to `name`
 adapter = hci0
@@ -89,7 +89,7 @@ Service UUID **`a5520001-27c6-44ee-8979-b973bc7a8973`** (advertised, plus the lo
 | Characteristic | UUID | Props | Value |
 |---|---|---|---|
 | Hotspot | `a5520002-27c6-44ee-8979-b973bc7a8973` | read, write, notify | Read/notify: `on`, `off`, `starting`, `stopping`, `unknown`. Write: `<PIN>:on`, `<PIN>:off`, `<PIN>:toggle` (UTF-8 text). |
-| Status | `a5520003-27c6-44ee-8979-b973bc7a8973` | read, notify | Compact JSON, always <= 180 bytes, e.g. `{"hotspot":"on","ssid":"Trellis-01","ip":"10.42.0.1","clients":1,"captures":1234,"off_in":1500}` |
+| Status | `a5520003-27c6-44ee-8979-b973bc7a8973` | read, notify | Compact JSON, always <= 180 bytes, e.g. `{"hotspot":"on","alert":"!:USB full>SD 3d RAW off","ssid":"Trellis-01","ip":"10.42.0.1","clients":1,"captures":1234,"off_in":1500}` |
 | Result | `a5520004-27c6-44ee-8979-b973bc7a8973` | read, notify | Outcome of the last write: `pending:on`, `ok:on`, `ok:off`, `auto-ok:off`, `err:pin (4 left)`, `err:locked 57s`, `err:busy`, `err:format`, `err:hotspot not set up (run hotspot.sh up)`, `err:<nmcli error>` (max 64 bytes) |
 
 Each characteristic has a 0x2901 *User Description* descriptor, so nRF Connect shows names.
@@ -98,9 +98,11 @@ Status keys: `hotspot` state; `ssid` of the trellis-hotspot connection; `ip` (on
 on); `clients` = associated Wi-Fi stations (`iw dev wlan0 station dump`); `captures` from
 the web UI's `/api/status` (first integer found under `capture_count`, `captures_total`,
 `total_captures`, `captures`, `count`, `captures_today`; omitted if none); `off_in` =
-seconds until auto-off (only while the idle countdown runs). If the JSON would exceed 180
-bytes, `off_in`, `captures`, `clients`, `ip` are dropped in that order, then the SSID is
-truncated. 180 bytes fits a single read at iOS's default MTU (185); smaller MTUs work too
+seconds until auto-off (only while the idle countdown runs); `alert` / `alerts` = storage
+alert (see below). If the JSON would exceed 180 bytes, `alerts`, `off_in`, `captures`,
+`clients`, `ip` are dropped in that order, then the SSID is truncated (down to `""`), and
+only then - never at 180 bytes, which always fits - the alert text, keeping its level
+letter. 180 bytes fits a single read at iOS's default MTU (185); smaller MTUs work too
 because the server honours long reads (BlueZ passes the `offset`, we serve every chunk
 from one snapshot). **Notifications** are cut to MTU-3 by BlueZ, so treat a Status
 notification as "changed" and re-read it (toggle.html does this).
@@ -114,6 +116,70 @@ only restarts the auto-off countdown (if the hotspot was switched on over BLE). 
 Insufficient Authorization), locked -> `NotPermitted` (0x03 Write Not Permitted), bad
 format -> `InvalidValueLength` (0x0D), busy -> `InProgress`. Browsers and apps tend to show
 these generically; read the Result characteristic for the reason.
+
+### Storage alert (`alert` key)
+
+So someone without the hotspot can see that the USB stick is (nearly) full, the Status
+JSON carries the single most severe active storage alert:
+
+```
+{"hotspot":"off","alert":"!:USB full>SD 3d RAW off","alerts":2,"ssid":"Trellis-01","clients":0}
+```
+
+- **Format:** `"<level>:<short text>"`, plain ASCII, at most 40 bytes. Level letter `!` =
+  critical, `w` = warning. The key is **absent** when there is no alert (and when the web
+  UI can't be reached). `alerts` = number of active alerts, only present when there is more
+  than one (and it fits).
+- **Placement:** `alert` comes right after `hotspot`, so even a notification cut to MTU-3
+  bytes usually shows it (e.g. 182 bytes at iOS's MTU 185, 244 at MTU 247).
+- **Source:** `storage.alerts` from the web UI's `/api/status` (`[{level, code, message,
+  since, ...}]`), fetched with the **same single request** that gives `captures`, every
+  `poll_seconds` (15 s default, 2 s timeout). Selection: `critical` beats `warning`; within
+  a level `all_full` > `sd_full`/`sd_reserve` > `usb_full` > `usb_required` >
+  `usb_missing` > `sd_nearly_full` > `usb_nearly_full` > `raw_paused` > other codes;
+  then list order. Alerts with level `info` or `active: false` are ignored.
+- **Older web UI** (no `alerts` list): falls back to `storage.error` (critical),
+  `storage.warning` (critical when `storage.active` is `none`, else warning),
+  `storage.raw_warning` and the top-level `storage_warning`. An `alerts` list that is
+  present but empty means "no alert" (legacy fields are then ignored).
+- **Robustness:** a timeout, HTTP error, bad JSON or an unexpected shape just means no
+  `alert` key (and no `captures`); hotspot control and the rest of the status are
+  unaffected.
+- **Notifications:** a Status notification is sent when the alert appears, changes (text
+  or level) or clears, even if nothing else changed. Worst-case delay after the web UI
+  raises it is one poll (15 s); lower `poll_seconds` if you want it faster (each poll is
+  one localhost HTTP request plus a few nmcli/iw calls).
+
+Code to text (days/hours come from the alert's `days_left`/`days_remaining`/
+`hours_left`/`hours_remaining`, also inside `details`, else from the message, else from
+`storage.sd.days_remaining`; under 48 h it is shown in hours):
+
+| `code` | Short text | toggle.html shows |
+|---|---|---|
+| `usb_nearly_full` | `w:USB ~9h left`, `w:USB ~3d left`, `w:USB nearly full` | USB stick nearly full: about 9 hours left |
+| `usb_full`, saving to SD | `!:USB full>SD 3d RAW off` (`3d` = SD time left, `RAW off` = RAW paused) | USB stick full: saving to the SD card (about 3 days left), RAW (DNG) paused |
+| `usb_full`, switched stick | `!:USB full>next stick` | USB stick full: switched to the next stick |
+| `usb_full`, skipping | `!:USB full, skipping` | USB stick full: photos are NOT being saved |
+| `all_full` | `!:all full, skipping` | All storage is full: photos are NOT being saved |
+| `sd_reserve` / `sd_reserve_reached` | `!:SD reserve, skipping` or `w:SD at reserve` | SD card is down to its reserve: photos are NOT being saved |
+| `sd_full` | `!:SD full, skipping` / `!:SD full` | SD card full: photos are NOT being saved |
+| `sd_nearly_full` / `sd_low` | `w:SD ~3d left` / `w:SD nearly full` | SD card nearly full: about 3 days left |
+| `raw_paused` | `w:RAW paused, low space` | RAW (DNG) paused: low free space; JPEGs continue |
+| legacy `USB stick X, saving to SD` | `w:USB X>SD` | USB stick X, saving to SD |
+| legacy `USB stick X: photos are NOT being saved` | `!:USB X, skipping` | USB stick X: photos are NOT being saved |
+| legacy `USB stick required but X` | `!:USB X (required)` | USB stick required but X |
+| anything else | `<letter>:<message as ASCII, cut to 40 bytes>` | the same text |
+
+What the camera did (switched stick / to SD / skipping, RAW paused) is taken from the
+alert's `action` (`sd`, `switch...`, `skip...`) and `raw_paused` fields if present, else
+from its message, else from `storage.active` / `storage.raw_paused`.
+
+**Reading it in nRF Connect:** open `a5520003-...` and set the value display to **UTF-8 /
+Text** in the value's format options (it shows hex / byte array by default), then read it.
+Look for `"alert":"!:...` near the start; no `alert` key = no storage problem. If you
+subscribed to notifications, the value shown may be cut off (MTU): tap read again for the
+full JSON. The full message is on the camera page or via
+`sudo python3 /opt/trellis-cam/ble/trellis_ble.py --status` (alert line on stderr).
 
 ### Auto-off
 
@@ -132,6 +198,9 @@ auto-off entirely.
 ## Using it
 
 ### toggle.html (Chrome on Android / desktop)
+
+A storage alert shows as a banner at the top (amber = warning, red = critical) with the
+same wording as the camera page, and disappears when the alert clears.
 
 1. Host `toggle.html` on any HTTPS static host (GitHub Pages, Netlify Drop, Cloudflare
    Pages, your own server). It is one file with no external resources. Open it once in
@@ -246,6 +315,8 @@ Any generic BLE app that can write UTF-8 text to a characteristic works the same
 ```
 
 Covers PIN parsing, lockout/back-off (fake clock), auto-off with a fake clock and fake
-hotspot, status JSON size limit, nmcli/iw output parsing, the controller state machine,
+hotspot, status JSON size limit, storage alert formatting / selection / budget /
+notifications / legacy and broken `/api/status`, `node --check` of toggle.html's script
+and its alert wording (skipped without node), nmcli/iw output parsing, the controller state machine,
 the worker thread, and that `trellis_ble.py` imports without D-Bus. The BlueZ part
 (`ble_dbus.py`) is only syntax-checked off-Pi.

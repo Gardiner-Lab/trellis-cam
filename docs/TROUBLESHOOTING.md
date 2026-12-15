@@ -54,7 +54,7 @@ Most entries follow the same pattern: **Symptom → Likely causes (most likely f
 | Capture service unit | `/etc/systemd/system/trellis-cam.service` (runs `python3 -m trellis_cam --config /home/<user>/trellis/config.yaml --port 80`) |
 | Configuration | `/home/<user>/trellis/config.yaml` |
 | Photos on the SD card: day folders, sidecars, `captures.csv`, `skipped.csv`, `events.csv` | `/home/<user>/trellis-data/` (or whatever `data_dir` says) |
-| Photos on the USB stick (with `install.sh --usb-storage`) | `/media/trellis-usb/trellis-data/<camera_id>/` (same layout, its own CSVs) |
+| Photos on a USB stick (plug-and-play, any stick) | `/media/trellis-usb/<UUID>/trellis-data/<camera_id>/` (same layout, its own CSVs) |
 | USB mount helper, its config, unit, udev rule, sudoers rule | `/usr/local/sbin/trellis-usb`, `/etc/trellis/usb.conf`, `/etc/systemd/system/trellis-usb-mount.service`, `/etc/udev/rules.d/99-trellis-usb.rules`, `/etc/sudoers.d/trellis-usb` |
 | Setup wizard report; auto-adjust state | `setup_report.json` in the data folder; `.auto_adjust_state.json` in `data_dir` (SD card) |
 | Calibration-wizard sessions | `_calibration/<session_id>/` on the active medium (USB stick or SD card) |
@@ -64,7 +64,7 @@ Most entries follow the same pattern: **Symptom → Likely causes (most likely f
 | Captive-portal DNS rule | `/etc/NetworkManager/dnsmasq-shared.d/trellis-captive.conf` |
 | Boot configuration | `/boot/firmware/config.txt` |
 
-**Remember:** `install.sh` *copies* the code to `/opt/trellis-cam`. If you edit or `git pull` the checkout, nothing changes until you re-run `sudo bash device/install.sh` (add `--usb-storage` again if you use a stick; the options are not remembered). Editing files in `/opt/trellis-cam` by hand works, but the next install run overwrites them.
+**Remember:** `install.sh` *copies* the code to `/opt/trellis-cam`. If you edit or `git pull` the checkout, nothing changes until you re-run `sudo bash device/install.sh` (USB-stick storage is installed by default; add `--no-usb-storage` again if you opted out; the options are not remembered). Editing files in `/opt/trellis-cam` by hand works, but the next install run overwrites them.
 
 ---
 
@@ -155,7 +155,7 @@ Run these on the Pi. Add `sudo` to the `journalctl` commands if you see "No jour
 | `vcgencmd measure_temp` | SoC temperature. |
 | `vcgencmd pmic_read_adc EXT5V_V` | *Pi 5 only:* the 5 V input voltage measured by the power-management chip. Below about 4.8 V under load is marginal. |
 | `df -h ~/trellis-data /media/trellis-usb` | Free space on the SD card and on the USB stick. |
-| `trellis-usb status` | USB stick: label, device, mounted or not, free space ([§14](#usb-stick)). |
+| `trellis-usb status` | USB sticks: mounted sticks with free space, detected devices and why others are skipped ([§14](#usb-stick)). |
 | `timedatectl` | Local time, time zone, `System clock synchronized: yes/no`, and `RTC time`. |
 | `curl -s http://127.0.0.1/api/status` | The status JSON the web UI shows, fetched on the Pi itself. If this works but the phone can't load the page, the problem is the network, not the service. |
 
@@ -736,7 +736,7 @@ On the Pi 5 (and the Zero 2 W), Wi-Fi and Bluetooth share one 2.4 GHz chip and a
 ### 5.1 "Cannot reach the camera: …" / service won't start
 
 - `Cannot reach the camera: …` in the UI (or in the setup wizard) means the phone can't reach the web server at all. See [§3.5](#page-wont-load).
-- **The service refuses to start with a bad config.** The log shows `invalid configuration in /home/<user>/trellis/config.yaml: <reason>` (the same messages as in [§5.4](#settings-rejected)), or a YAML parse error after a hand edit. Fix the file (spaces, not tabs), or move it aside to get defaults back: `mv ~/trellis/config.yaml ~/trellis/config.yaml.bad && sudo systemctl restart trellis-cam`. A missing config is recreated from defaults (you lose your settings, not your photos; `storage.usb` must be re-enabled with `install.sh --usb-storage` or by hand).
+- **The service refuses to start with a bad config.** The log shows `invalid configuration in /home/<user>/trellis/config.yaml: <reason>` (the same messages as in [§5.4](#settings-rejected)), or a YAML parse error after a hand edit. Fix the file (spaces, not tabs), or move it aside to get defaults back: `mv ~/trellis/config.yaml ~/trellis/config.yaml.bad && sudo systemctl restart trellis-cam`. A missing config is recreated from defaults (you lose your settings, not your photos; USB-stick storage is on by default again).
 - **Camera error: …** (red banner) / the **Error** line on the Status tab shows the **last** capture error, for example `Capture failed: …`, `Saving capture failed: …`, `Low disk space on SD card: …` or `USB stick required but missing`. It clears after the next successful capture.
 - `diagnose.sh`: `[FAIL] Active`, `[WARN] Restarts`, `[FAIL] Web API: no response from …`.
 
@@ -789,7 +789,7 @@ The settings page shows **"Not saved: <message>"**. The messages come from the s
 | `camera.averaging.frames must be <= 16, got 20 (number of frames to average: 1 = off, up to 16; 4-8 recommended)` | Use 1–16 ([§15](#raw-averaging)). |
 | `camera.raw.enabled: RAW (DNG) capture needs a board with at least 1 GB RAM (this one has N MB); …` | Only on a board with less than about 700 MB (Zero 2 W). Turn RAW off. |
 | `camera.raw.every_n must be >= 1, got 0` | 1 = a DNG with every photo. |
-| `storage.usb.label must be 1-11 letters, digits, '_' or '-' (exFAT volume label); got '...'` | Use `TRELLIS` unless you changed the label everywhere ([§14.3](#usb-wrong-fs)). |
+| `storage.usb.label must be 'any' (use any USB stick) or a volume label of 1-11 letters, digits, '_' or '-' (only sticks with that label are used); got '...'` | Use `any` (the default) unless you want to restrict the camera to one label ([§14](#usb-stick)). |
 | `storage.usb.fallback must be one of sd, skip; got '...'` | `sd` (default) or `skip`. |
 | `unknown setting '...'` | A hand-written API call, a stale page, or an auto-adjust key that doesn't exist (`unknown setting 'camera.auto_adjust.…'`). Reload the page. |
 | `camera rejected the new settings: ...` | The camera couldn't apply them (often memory after a resolution, flip or RAW change, [§2.2](#camera-config-memory)). The old settings are restored. |
@@ -893,7 +893,7 @@ These limits apply to the **active medium** (the USB stick when it is in use, ot
 
 - At under 1 GB free, the UI shows **"Low disk space: N MB free on the SD card."** (or "…on the USB stick."). Captures continue.
 - With RAW on, DNGs stop first: **"RAW (DNG) paused: N MB free on the SD card (DNGs need more than M MB); JPEGs continue down to K MB"** ([§15.1](#raw-not-written)).
-- Below `storage.min_free_mb` (default 500 MB) every capture is refused with **"Low disk space on SD card: N MB free (minimum 500 MB) - capture skipped"** (or `on USB stick TRELLIS`). **Nothing is deleted automatically.**
+- Below `storage.min_free_mb` (default 500 MB) every capture is refused with **"Low disk space on SD card: N MB free (minimum 500 MB) - capture skipped"** (or `on USB stick <name>`). **Nothing is deleted automatically.**
 - While the camera **falls back** from a missing stick to the SD card, it keeps `storage.usb.sd_reserve_mb` (default 2048 MB) **more** free on the SD card, because the OS runs from it. So SD-card captures stop at 2.5 GB free in that case.
 
 **Fix:** copy the data off ([§8.1](#sd-card-windows), [§14](#usb-stick)), check the copy ([§20.3](#integrity-verify)), then delete old day folders, for example `rm -r ~/trellis-data/2026-05-0[1-9] ~/trellis-data/.thumbs/2026-05-0[1-9]`. Longer term: a USB stick, a larger card, a longer interval, active hours, a lower JPEG quality, or RAW less often. `diagnose.sh` estimates the days left (`Disk days left (RAW on)`, `Stick free space`).
@@ -1447,7 +1447,8 @@ What the bundle contains: the summary, system and camera information, the servic
 | Data | `Leftover temp file`, `Leftover RAW temp file` | WARN | [§1.2](#sd-corruption), [§20.1](#integrity-power-cut) |
 | Data | `Duplicate timestamps` | WARN (`_2` files) | [§6.5](#duplicate-suffix), [§20.2](#integrity-clock) |
 | Data | `Disk days left (RAW on)` | WARN | [§15.1](#raw-not-written) |
-| USB | `Mount helper`, `USB sudoers rule`, `Automount`, `exfatprogs` | FAIL / WARN: install incomplete | [§14.1](#usb-not-mounting) |
+| USB | `Mount helper`, `USB sudoers rule`, `Automount`, `fsck tools`, `NTFS driver` | FAIL / WARN: install incomplete | [§14.1](#usb-not-mounting) |
+| USB | `Stick <UUID>` (detected, why chosen, ACTIVE / standby), `Unsupported stick`, `Stick too small`, `Stick in use elsewhere`, `Storage alerts` | WARN: a stick is skipped and why; FAIL: a critical alert | [§14.1](#usb-not-mounting), [§14.10](#usb-full-alert) |
 | USB | `Stick present` | WARN, or FAIL if the stick is required | [§14.1](#usb-not-mounting) |
 | USB | `Mounted` | FAIL stale (pulled out without Eject); WARN plugged in, not mounted | [§14.2](#usb-pulled), [§14.1](#usb-not-mounting) |
 | USB | `Filesystem` | WARN vfat | [§14.3](#usb-wrong-fs) |
@@ -1481,12 +1482,18 @@ What the bundle contains: the summary, system and camera information, the servic
 <a id="usb-stick"></a>
 ## 14. USB stick storage
 
-With `sudo bash device/install.sh --usb-storage` the camera saves photos to a USB stick labelled **TRELLIS** (exFAT, readable on Windows and macOS) under `trellis-data/<camera_id>/`. The SD card then only holds the system and, if the stick is missing, fallback photos. The Status tab's **USB stick** card shows **State**, **Saving to**, **Size / free**, **Photos on stick**, **Days left (stick)**, **Filesystem** and **Label**, with the **Eject USB stick**, **Mount USB stick** and **Move N photos from SD to USB** buttons.
+USB-stick storage is **plug-and-play and on by default** (`install.sh` installs it unless you pass `--no-usb-storage`; the old `--usb-storage` flag is still accepted and does nothing). **Plug in any USB stick**: exFAT is recommended (readable on Windows and macOS without drivers), FAT32, NTFS and ext4 work too, and **formatting is optional**. No volume label is needed. Files already on the stick are never touched: the camera only writes `trellis-data/<camera_id>/` and, if it isn't there yet, `TRELLIS_CAMERA.txt` in the stick's root. Every eligible stick is mounted at `/media/trellis-usb/<UUID>`; photos go to `<stick>/trellis-data/<camera_id>/` from the next shot. The SD card then only holds the system and, if no stick is usable, fallback photos.
+
+The Status tab's **USB stick** card shows **State**, **Detected** (`USB stick detected: <label or 'unnamed'> (<size>, <fs>): saving photos here`), **Size / free**, **Photos on stick**, **Days left (stick)**, with several sticks **Days left (all sticks)** and one line per stick (★ = the active one, each with its own **Eject** button), plus **Filesystem** and **Capacity** warnings and the **Eject USB stick**, **Mount USB stick** and **Move N photos from SD to USB** buttons. A red badge on the card and a banner on every page warn when a stick is nearly full or full ([§14.10](#usb-full-alert)).
 
 Rules that prevent nearly all problems:
 1. Always **Eject USB stick** and wait for "**Safe to remove**" before pulling the stick.
-2. Prepare new sticks with `trellis-usb prepare` (or exFAT with label `TRELLIS` on a PC).
+2. Use exFAT sticks of 64–256 GB; formatting is optional ([§14.3](#usb-wrong-fs)).
 3. Use the **27 W** supply with a stick ([§14.8](#usb-power)).
+
+**What is never used:** sticks under 1 GB, the disk the Pi boots from (also when it boots from USB or NVMe), partitions already mounted elsewhere (e.g. by a desktop automounter), swap, encrypted (LUKS, BitLocker) and unsupported filesystems (e.g. HFS+, btrfs). With `storage.usb.label` set to a name (default `any`), only sticks with that volume label are used; `TRELLIS` is just an optional lab convention.
+
+**Upgrading an older camera:** re-running `install.sh` upgrades an old `config.yaml` once: `label: TRELLIS` (the old default) becomes `any`; `enabled: false` becomes `true` only if USB storage had never been installed (then `false` was only the old default). If it had been installed and you switched it off, it stays off.
 
 <a id="usb-not-mounting"></a>
 ### 14.1 Stick not detected or not mounted
@@ -1494,45 +1501,53 @@ Rules that prevent nearly all problems:
 **Symptom:** State `not inserted` or `plugged in, not mounted`; **Saving to** says SD card; the banner `USB stick missing, saving to SD`.
 
 **Likely causes (most likely first):**
-1. **Wrong label.** The stick must be labelled exactly `TRELLIS` (or whatever `storage.usb.label` says). The status reason reads `wrong label 'X' (expected 'TRELLIS')`.
-2. Not fully inserted; the port is inside the case ([§11.11](#usb-a-access)).
-3. Unsupported filesystem (NTFS): `unsupported filesystem ntfs on /dev/sda1 (format it exFAT)`.
-4. The USB install wasn't done or is incomplete (`diagnose.sh`: `Mount helper`, `USB sudoers rule`, `Automount`, `exfatprogs`).
-5. A failing stick or not enough power ([§14.8](#usb-power)).
+1. Not fully inserted; the port is inside the case ([§11.11](#usb-a-access)).
+2. The stick is skipped on purpose: `trellis-usb status` and `diagnose.sh` say why (`smaller than 1 GB`, `unsupported filesystem hfsplus (use exFAT, FAT32, NTFS or ext4)`, `encrypted (crypto_LUKS)`, `already mounted at /media/pi/…`, `swap`, `no filesystem`).
+3. A label filter: `storage.usb.label` isn't `any`. The reason reads `label X is not LAB1 (storage.usb.label)`. Set it to `any`, or label the stick.
+4. The stick was ejected and not re-plugged ([§14.6](#usb-photos-on-sd)).
+5. USB storage was switched off (`--no-usb-storage`, or `storage.usb.enabled: false`) or the install is incomplete (`diagnose.sh`: `Mount helper`, `USB sudoers rule`, `Automount`, `fsck tools`).
+6. A failing stick or not enough power ([§14.8](#usb-power)).
 
 **Checks:**
 ```bash
-trellis-usb status                         # label, device, mounted, free space
-lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL
+trellis-usb status                         # mounted sticks, detected devices, why others are skipped
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL,TRAN
 journalctl -u trellis-usb-mount.service -b
 ```
 
 **Fix:**
-- Press **Mount USB stick** in the web UI, or `sudo trellis-usb mount`. It runs a quick filesystem check first, then mounts at `/media/trellis-usb`. It prints `mounted /dev/sda1 (exfat, label TRELLIS) on /media/trellis-usb`, or `no USB stick with label TRELLIS present` (exit code 3).
-- Re-label or re-format ([§14.3](#usb-wrong-fs)).
-- Re-run the install: `sudo bash device/install.sh --usb-storage` (add `--usb-label NAME` for another label; 1–11 letters, digits, `_` or `-`).
+- Press **Mount USB stick** in the web UI, or `sudo trellis-usb mount`. It checks each stick first (`fsck.exfat -p`, `fsck.vfat -a`, `e2fsck -p`, `ntfsfix -n`), then mounts every eligible stick and prints e.g. `mounted /dev/sda1 on /media/trellis-usb/AB12-CD34 (USB stick, exfat, 59.6 GB, unnamed)`, or `no supported USB stick present` (exit code 3).
+- Re-run the install: `sudo bash device/install.sh` (add `--usb-label NAME` only if you want to restrict the camera to sticks with that label).
 - In the web UI, `Could not mount the USB stick: …` shows the helper's message.
 
 <a id="usb-pulled"></a>
 ### 14.2 Stick pulled out without Eject
 
-**Symptom:** State reason `removed without eject`; `diagnose.sh`: `[FAIL] Mounted: … stale (pulled out without Eject)`; `events.csv` has `usb_removed` or `usb_lost`; files from the last minutes are missing or damaged on the stick.
+**Symptom:** State reason `removed without eject`; `diagnose.sh`: `[FAIL] Stick <UUID>: … still mounted but /dev/sda1 is gone (pulled out without Eject)`; `events.csv` has `usb_lost` or `usb_switched` (reason `removed without eject`); files from the last minutes are missing or damaged on the stick.
 
-**What the camera does:** the next photo goes to the fallback (SD card, or nowhere with fallback `skip`, [§14.6](#usb-photos-on-sd)). A photo being written at that moment is retried once on the fallback (`usb_io_error` event).
+**What the camera does:** the next photo goes to the next stick with the most free space, else to the fallback (SD card, or nowhere with fallback `skip`, [§14.6](#usb-photos-on-sd)). A photo being written at that moment is retried once on the new target (`usb_io_error` event). The service detaches the dead mount by itself within about 30 s.
 
 **Fix:**
-1. `sudo trellis-usb umount` (detaches the dead mount: `stick /dev/sda1 was already removed; detached the dead mount`).
+1. Optional: `sudo trellis-usb mount` (also detaches dead mounts: `detached the dead mount of /dev/sda1 …`).
 2. Check the stick on a PC: Windows offers **Scan and fix**; accept it (or `chkdsk E: /f`, with the stick's drive letter). **(unverified on the prototype)**
-3. Re-insert it in the camera. The mount helper also checks it (`fsck.exfat -p`) before mounting. A big stick can take minutes ([§1.4](#slow-boot)).
+3. Re-insert it in the camera. The helper checks it before mounting; if the check fails the stick is mounted **read-only** and not used ([§14.5](#usb-repair-drive)). A big stick can take minutes ([§1.4](#slow-boot)).
 4. Check the dataset ([§20.3](#integrity-verify)).
 
 <a id="usb-wrong-fs"></a>
-### 14.3 Wrong filesystem or label; preparing a stick
+### 14.3 Filesystems, labels and (optional) formatting
 
-**On the Pi** (erases the stick):
+| Filesystem | Works? | Notes |
+|---|---|---|
+| exFAT | yes, **recommended** | Readable on Windows and macOS; no 4 GB file limit. |
+| FAT32 (vfat) | yes | Status shows `FAT32 stick: files over 4 GB cannot be stored (fine for photos and DNGs); exFAT is recommended`. |
+| NTFS | yes, with the kernel `ntfs3` driver | Without it the stick is mounted **read-only**: `NTFS needs the kernel ntfs3 driver, which is missing: mounted read-only`. `diagnose.sh` reports `NTFS driver`. |
+| ext4 | yes | Not readable on Windows/macOS without drivers. `trellis-data/` is created owned by the camera's user. |
+| others (HFS+, btrfs, …), encrypted | no | Skipped: `unsupported filesystem …` / `encrypted (…)`. Copy the files off and format it exFAT. |
+
+**Formatting is optional.** If you want a clean stick, `usb_storage.sh prepare` erases it and makes one exFAT partition with the label `TRELLIS` (the label is only a lab convention):
 ```bash
 lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL       # find the stick, e.g. /dev/sda
-sudo trellis-usb prepare /dev/sda --label TRELLIS --camera-id trellis-01
+sudo bash /opt/trellis-cam/usb_storage.sh prepare /dev/sda --label TRELLIS --camera-id trellis-01
 ```
 It shows the model and size and asks you to type the device name (`sda`) to confirm. It refuses anything that isn't a USB stick:
 
@@ -1545,71 +1560,99 @@ It shows the model and size and asks you to type the device name (`sda`) to conf
 | `mkfs.exfat missing: sudo apt install exfatprogs` | Install it. |
 | `aborted, nothing changed` | You typed something other than the device name. |
 
-**On Windows:** File Explorer → right-click the stick → **Format** → File system **exFAT**, Volume label **TRELLIS**. Or in an admin PowerShell: `Format-Volume -DriveLetter E -FileSystem exFAT -NewFileSystemLabel TRELLIS` (check the drive letter twice). **macOS:** Disk Utility → Erase → Format **ExFAT**, Scheme **Master Boot Record**, Name `TRELLIS`.
+**On Windows:** File Explorer → right-click the stick → **Format** → File system **exFAT** (any volume label) → **Quick Format**. **macOS:** Disk Utility → Erase → Format **ExFAT**, Scheme **Master Boot Record**.
 
-**FAT32 (vfat) works but isn't recommended** (4 GB file limit, weaker against power cuts): the UI shows `filesystem vfat: exFAT is recommended (readable on Windows and macOS)`.
-
-**Marker warning:** `this stick was prepared for camera 'X'; photos go to its trellis-data/<id>/ folder`. The stick's `TRELLIS_CAMERA.txt` names another camera. Harmless: each camera writes to its own `trellis-data/<camera_id>/` folder. Re-prepare the stick if you want it to belong to this camera.
+**Marker warning:** `this stick was first used by camera 'X'; photos go to its trellis-data/<id>/ folder`. The stick's `TRELLIS_CAMERA.txt` names another camera. Harmless: each camera writes to its own `trellis-data/<camera_id>/` folder, and an existing `TRELLIS_CAMERA.txt` is never overwritten.
 
 <a id="usb-full"></a>
 ### 14.4 Stick full
 
-The stick counts as **full** below `storage.min_free_mb` (default 500 MB): the reason reads `full`, and the camera falls back as in [§14.6](#usb-photos-on-sd). With RAW on, DNGs pause earlier ([§15.1](#raw-not-written)). **Days left (stick)** on the Status tab and `diagnose.sh` (`Stick free space`, WARN under 3 days) give warning. **Fix:** Eject, copy the data off on a PC ([§20.3](#integrity-verify)), delete old day folders from `trellis-data\<camera_id>\` on the stick or use a fresh prepared stick, re-insert.
+A stick counts as **full** below `storage.min_free_mb` (default 500 MB), reason `full`, or after a write failed with "no space left on device", reason `full (no space left on the stick)` (it is used again once about 100 MB more is free). The camera switches to the next stick with the most free space at once, else falls back as in [§14.6](#usb-photos-on-sd). With RAW on, DNGs pause earlier ([§15.1](#raw-not-written)). The banner warns a day ahead ([§14.10](#usb-full-alert)); **Days left (stick)** on the Status tab and `diagnose.sh` (`Active stick`, WARN under 3 days) give warning too. **Fix:** plug in a second stick (it takes over when this one is full), or Eject, copy the data off on a PC ([§20.3](#integrity-verify)), delete old day folders from `trellis-data\<camera_id>\` on the stick or use another stick, re-insert.
 
 <a id="usb-repair-drive"></a>
 ### 14.5 Stick read-only, I/O errors, or the write test fails
 
-**Symptom:** reason `read-only`, `not writable`, `I/O error: …` or `write test failed: …`; `diagnose.sh`: `[FAIL] Read-only` / `[FAIL] Write test` / `[WARN] USB errors (dmesg)`.
+**Symptom:** reason `read-only: <why>` (e.g. `filesystem check failed (fsck.exfat -p: exit 4) - repair it on a PC`, `write-protected (read-only device)` or the NTFS message in [§14.3](#usb-wrong-fs)), `not writable`, `I/O error: …` or `write test failed: …`; `diagnose.sh`: `[FAIL] Read-only` / `[FAIL] Write test` / `[WARN] USB errors (dmesg)`.
 
-**Likely causes:** the filesystem was damaged by a pull without Eject or a power cut, and the kernel remounted it read-only (`errors=remount-ro`); a worn or fake stick; under-voltage ([§14.8](#usb-power)).
+**Likely causes:** the filesystem was damaged by a pull without Eject or a power cut (the check before mounting failed, or the kernel remounted it read-only with `errors=remount-ro`); a write-protect switch; a worn or fake stick; under-voltage ([§14.8](#usb-power)).
 
-**Fix:** Eject (`sudo trellis-usb umount`), repair on a PC (Windows **Scan and fix** / `chkdsk E: /f`), copy the data off, then re-prepare ([§14.3](#usb-wrong-fs)). A stick that fails again: replace it, and test the new one at full capacity (H2testw) before use.
+**What the camera does:** it stops using that stick and switches to the next one (most free space), else to the fallback.
+
+**Fix:** Eject (Status → the stick's **Eject**, or `sudo trellis-usb umount`), repair on a PC (Windows **Scan and fix** / `chkdsk E: /f`), copy the data off, re-insert (or format it, [§14.3](#usb-wrong-fs)). A stick that fails again: replace it, and test the new one at full capacity (H2testw) before use.
 
 <a id="usb-photos-on-sd"></a>
 ### 14.6 Photos went to the SD card, or were not saved at all
 
-`storage.usb.fallback` (Settings → *USB stick storage* → "When the stick is missing / ejected / full") decides what happens when the stick isn't usable:
+The SD card is used only when **no** stick qualifies. `storage.usb.fallback` (Settings → *USB stick storage* → "When the stick is missing / ejected / full") decides what happens then:
 
 | Fallback | What you see | Effect |
 |---|---|---|
-| `sd` (default) | Banner `USB stick <reason>, saving to SD` | Photos go to the SD card, which keeps an extra `storage.usb.sd_reserve_mb` (2 GB) free for the OS. Move them later ([§14.7](#usb-migration)). |
+| `sd` (default) | Banner `USB stick <reason>, saving to SD` | Photos go to the SD card, which keeps an extra `storage.usb.sd_reserve_mb` (2 GB) free for the OS. They move to a stick by themselves later ([§14.7](#usb-migration)). |
 | `skip` | Banner `USB stick <reason>: photos are NOT being saved (fallback: skip)`; Saving to `nowhere (skipping)` | Scheduled slots are logged in `skipped.csv` with reason `no_storage`; **Capture now** says `Not saved: USB stick …`. |
 
 **"Stick required: show a missing stick as an error"** only changes the display (`USB stick required but <reason>` as an error); it doesn't stop captures.
 
-`<reason>` is one of: `missing`, `removed without eject`, `wrong label 'X' (expected 'TRELLIS')`, `I/O error: …`, `read-only`, `not writable`, `write test failed: …`, `full`, `ejected`.
+`<reason>` is one of: `missing`, `removed without eject`, `label X is not LAB1 (storage.usb.label)`, `I/O error: …`, `read-only` / `read-only: <why>`, `not writable`, `write test failed: …`, `full`, `full (no space left on the stick)`, `ejected`.
 
-**Ejected and forgot to re-insert:** after **Eject USB stick** the UI says `Safe to remove the USB stick (N photos on it). Until a stick is inserted again new photos are saved to the SD card.` Insert the stick and press **Mount USB stick** (or wait: inserting it mounts it automatically).
+**Ejected and forgot to re-insert:** after **Eject USB stick** the UI says `Safe to remove USB stick '<name>' (N photos on it).` followed by where new photos go. An ejected stick that stays plugged in is **not** mounted again until you re-plug it (or press **Mount USB stick**); a different stick plugged in is used at once.
 
 <a id="usb-migration"></a>
-### 14.7 Moving photos from the SD card to the stick
+### 14.7 Moving photos from the SD card to a stick
 
-**Move N photos from SD to USB** (Status → USB stick) copies every SD-card photo, sidecar and DNG to the stick, verifies each copy by SHA-256 checksum, moves its CSV rows to the stick's CSVs, then deletes it from the SD card. It works in batches of 25, so an interrupted move (stick pulled, power cut) leaves nothing half-done: **press the button again** and it continues where it stopped. Progress shows as **Moving photos**; the result as **Last move**. `events.csv` gets `usb_migration_start` and `usb_migration_done`. Moved rows get `migrated_utc` in `captures.csv` and a `migrated` block in the sidecar.
+**Automatic** (`storage.usb.auto_migrate: true`, the default): whenever a stick becomes usable (plugged in, remounted, or a failover target) and photos wait on the SD card, they are moved in the background to a stick with room: the active stick if it has space for all of them, else another stick that has. "Room" means the stick keeps `storage.min_free_mb` + the larger of `storage.usb.migrate_reserve_mb` (2048 MB) and about one day of capture free for new photos. If no stick has room for all, as many as fit are moved, **oldest first** (`usb_migrate_partial` event, Status note `N photos stay on the SD card: no USB stick has room for them …`); the rest move when a stick with more space appears. The move runs at low priority and pauses for captures, so scheduled shots stay on time (a capture that waited more than 1 s is logged as `capture_delayed`).
+
+**Manual:** **Move N photos from SD to USB** (Status → USB stick) starts the same move.
+
+Each photo, sidecar and DNG is copied, verified by SHA-256 checksum, its CSV rows are moved to the stick's CSVs, then it is deleted from the SD card. Nothing is ever overwritten. It works in batches of 25, so an interrupted move (stick pulled, power cut) leaves nothing half-done; it **continues where it stopped** the next time a stick becomes available (or press the button). Progress shows as **Moving photos**; the result as **Last move**. `events.csv` gets `usb_migrate_start`, then `usb_migrate_done` (count, bytes, duration) or `usb_migrate_failed`, and `usb_migrate_partial`. Moved rows get `migrated_utc` in `captures.csv` and a `migrated` block in the sidecar (source and destination volume).
 
 | "stopped: …" message | Fix |
 |---|---|
-| `USB stick no longer usable (<reason>)` | [§14.1](#usb-not-mounting) / [§14.5](#usb-repair-drive); then run again. |
-| `USB stick full` | [§14.4](#usb-full). |
+| `USB stick no longer usable (<reason>)` | [§14.1](#usb-not-mounting) / [§14.5](#usb-repair-drive); it resumes when a stick is back. |
+| `USB stick full (reserve for new photos reached)` | [§14.4](#usb-full). |
 | `<day>/<stem>.jpg already exists on the stick with different content` | Two different photos with the same name (clock went backwards, [§20.2](#integrity-clock)). Nothing is overwritten. Copy the SD-card file off by hand and keep both. |
 | `verification failed for <file>` | The copy didn't match: a failing stick ([§14.5](#usb-repair-drive)). The SD copy is kept. |
 | `commit failed` / `merging logs failed` | Check `journalctl -u trellis-cam`; run again. Escalate if it repeats. |
+
+To switch the automatic move off: Settings, or `storage.usb.auto_migrate: false` in `config.yaml`.
 
 <a id="usb-power"></a>
 ### 14.8 Power problems with a stick
 
 The Pi 5 limits USB ports to 600 mA in total unless it has a 5 A supply (then 1.6 A). A stick drawing more, or a 15 W supply near its limit, gives under-voltage, USB resets (`USB errors (dmesg)`) and `I/O error` reasons. **Fix:** use the **official 27 W (5.1 V 5 A)** supply; use a low-power stick (avoid USB SSDs and hubs). `diagnose.sh` prints the current limit as INFO and flags `Power with stick`. Setting `usb_max_current_enable=1` without a 5 A supply is not recommended.
 
+<a id="usb-several"></a>
+### 14.9 Several sticks
+
+All eligible sticks are mounted. Photos go to the **active** stick: the one with the **most free space** when a stick is first needed. It stays active until it is **removed**, **fails** (I/O error, read-only), is **ejected** or is **full**; then the stick with the next-most free space takes over at once, and the SD card is used only when no stick qualifies. A bigger stick plugged in later does **not** take over (so a run doesn't hop between sticks), unless you set `storage.usb.prefer_new_larger: true`. `events.csv` logs `usb_detected` (each new stick), `usb_selected` (all candidates with their free space and why one was chosen) and `usb_switched` (from, to, reason). Each photo's sidecar and `captures.csv` row records the volume label and UUID, so a dataset split across sticks stays traceable. **Eject USB stick** ejects the active stick; each other stick has its own **Eject** button in its line on the Status card.
+
+<a id="usb-full-alert"></a>
+### 14.10 USB full alerts
+
+A banner at the top of every page (camera page tabs, setup wizard, calibration wizard) warns about storage. The page title gets a "⚠" prefix and the Status tab's USB card a red badge while an alert is on.
+
+| Banner | When | Can be dismissed? |
+|---|---|---|
+| Amber **USB stick nearly full**: `USB stick '<name>' nearly full: about N h left. Plug in another stick or swap it.` | The active stick has less than **1 day** of capture left at the current settings (RAW and averaging included), or less than **5 %** free. | Yes, for this browser session (it shows again in a new episode). |
+| Red **USB stick full**: `USB stick '<name>' full: <what the camera did>.` | A stick reached `min_free_mb`, or a write failed with "no space left". The text says `switched to stick '<other>' (X GB free)`, `saving to the SD card: about N days left there, RAW paused` or `photos are being skipped (fallback: skip)`, plus how many photos wait on the SD card. | No; it clears by itself when solved, then a green **Resolved** notice shows once. |
+| Red **Storage full**: `All USB sticks are full and the SD card reached its reserve: photos are NOT being saved.` | Every stick full and the SD card at its reserve (or fallback `skip`). | No. |
+
+**Fix:** plug in a stick with free space (it is used at once and the waiting SD photos are moved to it), or Eject the full stick, copy the data off and re-insert it ([§14.4](#usb-full)).
+
+`events.csv` gets `usb_nearly_full`, `usb_full` or `all_full` **once per episode** (not every poll), and `usb_full_resolved` when a full condition clears. The same list is in `/api/status` → `storage.alerts`: `[{level, code, message, since, active, action, raw_paused, target, days_left, hours_left}]` with `level` `critical` / `warning` / `info` and `code` one of `usb_nearly_full`, `usb_full`, `all_full`, `usb_required`, `sd_reserve`, `sd_nearly_full`, `raw_paused`, `usb_missing` (info). `diagnose.sh` reports them as `Storage alerts`; the Bluetooth status uses them too.
+
 <a id="usb-other"></a>
-### 14.9 Other USB stick messages
+### 14.11 Other USB stick messages
 
 | Message | Cause / fix |
 |---|---|
-| `Could not unmount the USB stick: umount failed (busy?); open files: …` | A shell or program has a file open on the stick (often an SSH session `cd`'ed into `/media/trellis-usb`). Close it, try again. |
+| `Could not unmount the USB stick: umount failed (busy?); open files: …` | A shell or program has a file open on the stick (often an SSH session `cd`'ed into `/media/trellis-usb/<UUID>`). Close it, try again. |
 | State `ejecting…` for a long time | A capture or move is finishing first ("Eject the USB stick? A photo in progress is finished first."). Wait. |
 | State `mounted but not used: <reason>` | The stick is mounted but failed a check; see the reason above. |
-| `USB storage is not enabled (storage.usb.enabled)` | The USB buttons only work after `install.sh --usb-storage` and with *Save photos to the USB stick (label TRELLIS)* ticked. |
+| `no USB stick '<key>' is mounted` | The stick in an eject request is gone; refresh the page. |
+| `USB storage is not enabled (storage.usb.enabled)` | USB storage was switched off (`install.sh --no-usb-storage` or Settings). Tick *Save photos to a USB stick when one is plugged in*, and re-run `sudo bash device/install.sh` if the helper is missing. |
 
 ---
+
 
 <a id="raw-averaging"></a>
 ## 15. RAW (DNG) and frame averaging
@@ -1905,7 +1948,8 @@ Columns: `timestamp_utc`, `timestamp_local`, `event`, `details` (JSON). One row 
 | `schedule_paused`, `schedule_resumed` | Pause / Resume schedule (also by the setup wizard). |
 | `calibrate`, `set_colour_lock` | Calibrate & lock / Set colour & lock ([§5.6](#calibrate-lock)). |
 | `auto_adjust`, `auto_adjust_daily`, `auto_adjust_daily_failed`, `auto_adjust_failed`, `auto_adjust_roi`, `auto_adjust_recalibrate`, `focus_drift` | Auto-adjust ([§16](#auto-adjust)). |
-| `usb_ready`, `usb_lost`, `usb_removed`, `usb_unavailable`, `usb_eject`, `usb_eject_failed`, `usb_io_error`, `usb_migration_start`, `usb_migration_done` | USB stick ([§14](#usb-stick)). |
+| `usb_detected`, `usb_selected`, `usb_switched`, `usb_ready`, `usb_lost`, `usb_removed`, `usb_unavailable`, `usb_eject`, `usb_eject_failed`, `usb_io_error`, `usb_migrate_start`, `usb_migrate_done`, `usb_migrate_partial`, `usb_migrate_failed`, `capture_delayed` | USB sticks ([§14](#usb-stick)). Older logs say `usb_migration_start` / `usb_migration_done`. |
+| `usb_nearly_full`, `usb_full`, `all_full`, `usb_full_resolved` | Storage alerts, once per episode ([§14.10](#usb-full-alert)). |
 | `clock_set` | Clock set from a phone (`old_utc`, `new_utc`) ([§7.2](#phone-time-sync)). |
 | `setup` | Setup wizard finished. |
 | `calibration_session_start`, `calibration_session` | Calibration wizard ([§17.2](#calibration-wizard)). |

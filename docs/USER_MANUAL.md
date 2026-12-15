@@ -75,7 +75,7 @@ What you get depends on how your unit was built (see [hardware/BOM.md](../hardwa
 | The camera | Raspberry Pi 5 (1 GB) and a Camera Module 3 (standard or Wide) in a printed case, microSD card inside. Some units use the long-cable "fold" case, which is 12 mm deeper. |
 | Power supply | Official USB-C supply, 5.1 V 3 A (15 W) or 5 A (27 W). Indoor use only. |
 | Mount | GoPro-style clamp or arm and an M5 thumb screw. |
-| USB stick (if your camera uses stick storage) | exFAT, labelled `TRELLIS`; a low-profile 256 GB stick is recommended. See [6.4](#64-storage-how-long-will-it-last). |
+| USB stick | Any USB stick; exFAT recommended, formatting optional; a low-profile 256 GB stick is recommended. See [6.4](#64-storage-how-long-will-it-last). |
 | Label on the case | Camera ID, Wi-Fi name and a QR code to the camera page ([4.3](#43-the-qr-label)). |
 | Access details | The **hotspot password**, the **Bluetooth PIN** and the **SSH username/password** are in the **lab password store**. They are never written on the camera, the label or the quick start card. Ask whoever maintains the cameras if you don't have access. |
 | Optional | RTC battery inside the case (keeps the time through power cuts), quick start card, printed scale bar and checkerboard, a grey card or PTFE reference holder. |
@@ -320,11 +320,11 @@ Approximate sizes: **JPEG ≈ 3.5–7 MB** (say 4.5 MB), **RAW (DNG) ≈ 24 MB**
 
 - **The 3-week run with RAW on every photo needs a 256 GB stick.** A 128 GB stick is the bare minimum (about 70–75 % full after 3 weeks, no margin for a longer run).
 - **Fewer photos, less space.** With active hours or dark-skip, multiply by the fraction of the day that is photographed (16 h of light ≈ ⅔ of the figures above). A 5-minute interval doubles them.
-- **The camera shows its own estimate:** the wizard's storage step, **Status → Disk use (estimate)** ("… /day · ~N days left"), and the **USB stick** card on the Status tab. After the first day, compare with reality.
+- **The camera shows its own estimate:** the wizard's storage step, **Status → Disk use (estimate)** ("… /day · about N days left"; under 2 days it counts in hours, "about N h", and below 1 h "less than 1 h"), and the **USB stick** card on the Status tab. After the first day, compare with reality.
 - **When space runs low**, RAW stops first (the JPEGs continue), then photos stop entirely when the reserve is reached (500 MB by default). The camera never deletes photos to make room.
-- **Recommended stick:** a **low-profile** USB 3 stick of **256 GB** (it plugs into the Pi inside a case with a USB opening, so it must be short), formatted **exFAT** with the volume label **`TRELLIS`** ([7.5](#75-swapping-the-usb-stick-safely)).
+- **Recommended stick:** a **low-profile** USB 3 stick of **256 GB** (it plugs into the Pi inside a case with a USB opening, so it must be short), ideally **exFAT** (FAT32, NTFS and ext4 work too; no label or formatting needed, [7.5](#75-swapping-the-usb-stick-safely)).
 
-> **USB stick storage needs installing once.** The maintainer runs `sudo bash device/install.sh --usb-storage` and prints the case with the `usb_a_cutout` option (the logo then moves to the side wall). If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md).
+> **USB stick storage is plug-and-play.** `install.sh` sets it up by default (`--no-usb-storage` opts out); print the case with the `usb_a_cutout` option (the logo then moves to the side wall). Plug in any stick and photos go to it from the next shot. If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md).
 
 ### 6.5 Image quality: averaging and RAW
 
@@ -384,7 +384,7 @@ The camera page has a green header, four tabs (**Live**, **Status**, **Settings*
 | Skipped (dark) | Photos skipped as dark since the software last started (full history in `skipped.csv`) |
 | Noise reduction | "average N frames", or "off" |
 | RAW (DNG) | "every photo" / "every Nth photo" and how many were saved since the start |
-| Disk use (estimate) | MB per day and "~N days left" |
+| Disk use (estimate) | MB per day and "about N days left" (hours under 2 days) |
 | Disk free / Saving to | Free space, and whether photos go to the **USB stick** or the **SD card** |
 | Pi clock / Pi time zone / Real-time clock | The camera's clock, whether it's NTP-synced, and whether an RTC is fitted |
 | Camera / Version / Error | Camera type, software version, last error |
@@ -397,6 +397,8 @@ The camera page has a green header, four tabs (**Live**, **Status**, **Settings*
 | **Low disk space: N MB free on the …** (yellow) | Shown below 1 GB free. Copy data off or swap the stick. |
 | **RAW is on: the SD card is full in about N days …** | Swap or empty the storage, or save DNGs less often. |
 | **USB stick missing, saving to SD** (or similar) | The stick is missing, ejected, read-only or full. Photos go to the SD card (or are skipped, if set so). Insert a stick ([7.5](#75-swapping-the-usb-stick-safely)). |
+| **USB stick nearly full** (amber banner at the top of every page) | Less than about 1 day of photos (or 5 %) left on the stick. Plug in another stick or swap it ([7.5](#75-swapping-the-usb-stick-safely)). You can dismiss it for this session. |
+| **USB stick full** / **Storage full** (red banner, ⚠ in the page title) | The stick is full. The banner says what the camera did: switched to another stick, saving to the SD card (RAW paused), or skipping photos. It can't be dismissed; it clears by itself, with a green **Resolved** notice, once there is space again. |
 | **The Pi clock is not NTP-synced, but it agrees with this phone (within 5 s).** | Fine. |
 | **The Pi clock was off by N s and has been set from this phone's clock.** | The clock was wrong (e.g. after a power cut without an RTC) and the page fixed it. Check your phone's time; note the period in your log. |
 | **Pi clock is off by N s and could not be corrected: … Photo timestamps will be wrong.** (red) | Fix before you go on ([TROUBLESHOOTING.md](TROUBLESHOOTING.md)). |
@@ -443,7 +445,9 @@ Every change is written to `events.csv` and to the next photo's sidecar, so you 
 
 ![USB stick card on the Status tab](user_guide/img/status_usb.png)
 
-The **USB stick** card on the Status tab shows the **State** (`in use (photos are saved here)`, `not inserted`, `plugged in, not mounted`, `ejecting…`, **Safe to remove**), the label, size and free space, photos and **Days left (stick)**, and the same for the SD card.
+**Plug in any USB stick:** exFAT is recommended (readable on Windows and macOS), FAT32, NTFS and ext4 work too. **Formatting is optional** and no volume label is needed. The camera never formats a stick or touches files already on it: it only adds a `trellis-data/<camera_id>/` folder (and a `TRELLIS_CAMERA.txt` note, if there isn't one). Status then shows "USB stick detected: <label or 'unnamed'> (<size>, <fs>): saving photos here". Sticks under 1 GB, encrypted sticks and unsupported filesystems are ignored, with the reason shown in `diagnose.sh`.
+
+The **USB stick** card on the Status tab shows the **State** (`in use (photos are saved here)`, `not inserted`, `plugged in, not mounted`, `ejecting…`, **Safe to remove**), the label, size and free space, photos and **Days left (stick)**, and the same for the SD card. A red badge on the card and a banner at the top of every page warn when the stick is nearly full or full. While a banner is showing, the Live tab doesn't repeat it with its own notices; only extra detail (for example "RAW (DNG) paused" with the free-space threshold) stays. A "cannot hold the rest of the run" notice appears only when the sticks together can't hold the days still to come.
 
 > **⚠ Always tap Eject USB stick before pulling the stick out.** Pulling a stick while a photo is being written can lose that photo and corrupt the stick.
 
@@ -451,20 +455,16 @@ To swap the stick:
 
 1. On the **Status** tab, tap **Eject USB stick** and confirm. The camera finishes a photo in progress, writes everything to the stick and unmounts it.
 2. Wait until **State** says **Safe to remove**. Pull the stick out.
-3. Insert the new stick (exFAT, label `TRELLIS`). The camera mounts it and **resumes saving to it by itself** within a few seconds. No button needed.
-4. Photos taken while no stick was in went to the SD card (shown with an **SD** badge in the Gallery). Tap **Move N photos from SD to USB** to move them: each file is copied, checked (size and SHA-256) and only then deleted from the SD card. Progress shows under **Moving photos**.
+3. Insert the new stick. The camera mounts it and **resumes saving to it by itself** within a few seconds. No button needed.
+4. Photos taken while no stick was in went to the SD card (shown with an **SD** badge in the Gallery). They **move to the stick by themselves** in the background (each file is copied, checked by SHA-256 and only then deleted from the SD card; progress shows under **Moving photos**). Scheduled photos keep priority. You can also tap **Move N photos from SD to USB**. If the stick doesn't have room for all of them plus about a day of new photos, the oldest are moved and the rest wait on the SD card (Status says so).
 
-If you ejected by mistake and the stick is still in, tap **Mount USB stick**.
+An ejected stick that stays plugged in is not used again until you re-plug it; if you ejected by mistake, tap **Mount USB stick**.
 
-**Preparing a new stick.** Use a new or empty stick. On Windows, in File Explorer right-click the stick → **Format…** → File system **exFAT**, Volume label **TRELLIS**, **Quick Format** → **Start**. Or in an administrator PowerShell (replace `E` with the stick's drive letter, and double-check it: this erases the drive):
+**Several sticks.** You can plug in more than one stick (e.g. through both USB ports). Photos go to the stick with the **most free space**; it stays in use until it is removed, fails, is ejected or is full, and then the stick with the next-most free space takes over at once. A bigger stick plugged in later doesn't take over mid-run. The Status card lists every stick with its free space (★ = in use) and its own **Eject** button, plus **Days left (all sticks)**. The SD card is used only when no stick is usable.
 
-```powershell
-Format-Volume -DriveLetter E -FileSystem exFAT -NewFileSystemLabel TRELLIS
-```
+**Formatting a stick (optional).** To start from an empty stick, on Windows right-click the stick in File Explorer → **Format…** → File system **exFAT** → **Quick Format** → **Start** (this erases it). A volume label such as `TRELLIS` is only a lab convention for recognising your sticks; the camera doesn't need it. Label the stick physically with the camera ID and the date range.
 
-The camera writes a `TRELLIS_CAMERA.txt` marker file the first time it uses the stick. Label the stick physically with the camera ID and the date range.
-
-**If the stick is missing:** by default photos fall back to the SD card, with a yellow warning, and RAW stops first if the card gets full. In **Settings → USB stick storage** you can instead skip photos while no stick is in (each skipped slot is logged as `no_storage` in `skipped.csv`), and mark the stick as required (a missing stick then shows as a red error).
+**If no stick is usable:** by default photos fall back to the SD card, with a yellow warning, and RAW stops first if the card gets full. In **Settings → USB stick storage** you can instead skip photos while no stick is in (each skipped slot is logged as `no_storage` in `skipped.csv`), mark the stick as required (a missing stick then shows as a red error), and switch the automatic move from the SD card off.
 
 ### 7.6 What dark-skip does
 
@@ -522,9 +522,10 @@ Settings are stored in `~/trellis/config.yaml` on the camera. Most can be change
 | **Noise reduction & RAW** — Noise reduction: average N frames | 1 (off) | 1, 2, 4, 8, 16 | 4 (or 8) for still plants, with exposure locked. A warning appears if exposure is on auto. |
 | Save RAW (DNG) as well | off | on / off | On for colour work and long runs, if storage allows ([6.4](#64-storage-how-long-will-it-last)). |
 | Save a DNG on every Nth photo (1 = every photo) | 1 | ≥ 1 | 6 to save space. |
-| **USB stick storage** — Save photos to the USB stick (label TRELLIS) | off (on after `install.sh --usb-storage`) | on / off | On for removable storage. |
+| **USB stick storage** — Save photos to a USB stick when one is plugged in | on | on / off | Keep on. |
 | When the stick is missing / ejected / full | save to the SD card (default) | save to the SD card / skip the photo (logged as no_storage) | "skip" protects the SD card in very long runs with RAW. |
 | Stick required: show a missing stick as an error | off | on / off | On if a missing stick must never go unnoticed. |
+| Move photos from the SD card to a stick automatically | on | on / off | Keep on. |
 
 **Copy settings to another camera.** **Export settings** (or **JSON**) downloads the camera and schedule settings; on another camera, choose the file under "Import a settings file". The camera ID, storage and network settings are not copied. The import is logged.
 
@@ -561,7 +562,9 @@ sudo systemctl restart trellis-cam
 | `camera.resolution` | `[4608, 2592]` | Photo size. The HQ Camera uses `[4056, 3040]`. |
 | `storage.min_free_mb` | `500` | Reserve: below it, photos stop with an error. |
 | `storage.raw_reserve_mb` | `2048` | Extra reserve for RAW: DNGs stop first when space runs low. |
-| `storage.usb.label` / `storage.usb.mount_point` | `TRELLIS` / `/media/trellis-usb` | The stick's volume label and where it is mounted |
+| `storage.usb.label` / `storage.usb.mount_point` | `any` / `/media/trellis-usb` | `any` uses any stick; a volume label (e.g. `TRELLIS`) restricts the camera to sticks with that label. Sticks are mounted under the mount point, one folder per stick. |
+| `storage.usb.auto_migrate` / `storage.usb.migrate_reserve_mb` | `true` / `2048` | Move SD-card photos to a stick automatically, keeping at least this much (or about a day of photos, whichever is larger) free on the stick |
+| `storage.usb.prefer_new_larger` | `false` | `true`: switch to a newly plugged stick with more free space instead of staying on the current one |
 | `storage.usb.sd_reserve_mb` | `2048` | Extra space kept free on the SD card while falling back to it |
 | `storage.thumbnail_width` | `480` | Gallery thumbnail width |
 | `live.width` / `live.height` | `1280` / `720` | Live-view size |
@@ -610,7 +613,7 @@ scp -r <username>@10.42.0.1:trellis-data D:\plantcam\exp-07_trellis-01
 scp <username>@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
 ```
 
-If `D:\plantcam\exp-07_trellis-01` doesn't exist yet, it becomes the copy of `trellis-data`; if it does, a `trellis-data` subfolder is created inside it. A stick that is still in the camera can be copied the same way from `/media/trellis-usb/trellis-data/<camera_id>`. On the lab network use `<username>@<hostname>.local` instead of `10.42.0.1`.
+If `D:\plantcam\exp-07_trellis-01` doesn't exist yet, it becomes the copy of `trellis-data`; if it does, a `trellis-data` subfolder is created inside it. A stick that is still in the camera can be copied the same way from `/media/trellis-usb/<UUID>/trellis-data/<camera_id>`. On the lab network use `<username>@<hostname>.local` instead of `10.42.0.1`.
 
 ### 9.4 Taking out the microSD card
 
@@ -723,9 +726,12 @@ A `captures.csv` started by an older software version keeps its original columns
 | `focus_drift` | Sharpness dropped: check the camera hasn't moved or fogged |
 | `clock_set` | The page set the clock from a phone (old and new time) |
 | `setup` | One per setup wizard step (step, result, values) |
-| `usb_ready`, `usb_lost`, `usb_unavailable`, `usb_removed` | Stick mounted / lost / not available at start / removed |
+| `usb_detected`, `usb_selected`, `usb_switched` | New stick plugged in / stick chosen (all candidates and their free space) / switched to another stick (from, to, reason) |
+| `usb_ready`, `usb_lost`, `usb_unavailable`, `usb_removed` | Stick in use / lost / not available at start / removed |
 | `usb_eject`, `usb_eject_failed`, `usb_io_error` | **Eject USB stick**, or a write error on the stick |
-| `usb_migration_start`, `usb_migration_done` | **Move photos from SD to USB** |
+| `usb_migrate_start`, `usb_migrate_done`, `usb_migrate_partial`, `usb_migrate_failed` | Photos moved from the SD card to a stick (automatic or the button); `partial` = not all fit |
+| `usb_nearly_full`, `usb_full`, `all_full`, `usb_full_resolved` | Storage alerts (once per episode) and their end |
+| `capture_delayed` | A photo waited more than 1 s (e.g. for a move in progress) |
 | `calibration_session_start`, `calibration_session` | Measurement-calibration session started / finished |
 
 Gaps that are **not** in these files: outside the active hours, no power, the reserve reached (shown as an error), and slots more than 60 s late after a clock jump.
@@ -1003,7 +1009,7 @@ This keeps the old data on the card as an extra copy until you need the space. T
 ### 13.2 microSD card and USB stick
 
 - **microSD:** use a high-endurance card. Replace it after repeated save errors, a failed start or corrupted files; as a precaution after about a year of continuous use. A replacement must be prepared with the software ([BUILD.md](BUILD.md), sections 4–5).
-- **USB stick:** use one stick per experiment and keep it as the raw-data archive until it's copied twice. Replace a stick that showed `usb_io_error` events or a "read-only" state. Format it exFAT, label `TRELLIS` ([7.5](#75-swapping-the-usb-stick-safely)).
+- **USB stick:** use one stick per experiment and keep it as the raw-data archive until it's copied twice. Replace a stick that showed `usb_io_error` events or a "read-only" state. exFAT is recommended ([7.5](#75-swapping-the-usb-stick-safely)).
 
 ### 13.3 Updating the software
 
@@ -1011,12 +1017,12 @@ Updates need internet, so the camera must be on the lab network (hotspot off) or
 
 1. Connect over SSH ([4.5](#45-from-a-laptop-and-ssh)) and note the hotspot name: `sudo /opt/trellis-cam/hotspot.sh status`
 2. Switch the hotspot off (this drops your connection): `sudo /opt/trellis-cam/hotspot.sh down`
-3. Reconnect with `ssh <username>@<hostname>.local` on the lab network, then **re-run the installer** with the same options as the first installation (add `--usb-storage` if the camera uses a stick, `--no-ble` if Bluetooth was skipped):
+3. Reconnect with `ssh <username>@<hostname>.local` on the lab network, then **re-run the installer** with the same options as the first installation (add `--no-usb-storage` or `--no-ble` if you used them):
 
    ```bash
    cd ~/trellis-plant-cam
    git pull
-   sudo bash device/install.sh --usb-storage
+   sudo bash device/install.sh
    ```
 
    The installer never overwrites `~/trellis/config.yaml` or the Bluetooth PIN.
@@ -1063,7 +1069,8 @@ The full, symptom-first guide is [TROUBLESHOOTING.md](TROUBLESHOOTING.md). The m
 | No Trellis Wi-Fi | Wait 1–2 minutes after power-on. Switch the hotspot on over Bluetooth ([4.4](#44-turning-the-hotspot-on-with-bluetooth)), or power-cycle the camera. Stand closer. |
 | Page won't open | Type `http://10.42.0.1` (not https). Turn off mobile data, VPN and Private DNS. Check you're still on the Trellis Wi-Fi. |
 | Photos missing | **PAUSED** → **Resume schedule**. "(outside window)" → active hours. **Skipped (dark)** rising with lights on → dark-skip thresholds ([7.6](#76-what-dark-skip-does)). |
-| "USB stick missing, saving to SD" | Insert the stick (exFAT, label `TRELLIS`). If it's in: **Mount USB stick**; else reformat it. |
+| "USB stick missing, saving to SD" | Insert a stick (any stick; exFAT recommended). If it's in: **Mount USB stick**; `diagnose.sh` says why a stick isn't used. |
+| "USB stick full" (red banner) | Plug in another stick or swap it; waiting SD photos move to it by themselves. |
 | Stick "mounted but not used" / read-only | The stick is full, has errors or the wrong file system. Eject, check it on a PC, reformat or replace. |
 | Wrong time | Open the page from a phone with the right time; note the affected period. |
 | Blurry photos | **Focus check**; re-lock focus; clean the lens; check for fog and for `focus_drift` events. |
@@ -1132,7 +1139,9 @@ It also writes a **support bundle**, `trellis-diag-<hostname>-<UTC timestamp>.ta
 
 **Why isn't the analysis done on the camera?** The Pi only captures. Segmenting plants (SAM 3.1), calibrating lenses and rendering 4K video need far more computing power (a GPU) than the Pi has, and doing it on the camera could delay or disturb photos. Keeping the camera simple also keeps the raw data untouched: every analysis can be redone later, with better tools.
 
-**Why did a photo go to the SD card when I use a USB stick?** The stick was missing, ejected, read-only or full at that moment. The photo has an **SD** badge in the Gallery; move it with **Move N photos from SD to USB**.
+**Why did a photo go to the SD card when I use a USB stick?** No stick was usable at that moment (missing, ejected, read-only or full). The photo has an **SD** badge in the Gallery; it moves to a stick by itself once one has room (or tap **Move N photos from SD to USB**).
+
+**Does the stick need a special name or format?** No. Any USB stick works; exFAT is recommended, formatting is optional. Existing files on it are left alone.
 
 **Can I pull the USB stick without ejecting?** Don't. Always tap **Eject USB stick** and wait for **Safe to remove**.
 

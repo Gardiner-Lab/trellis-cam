@@ -28,6 +28,9 @@
   #msg { min-height:1.4em; margin:.6rem 0 0; }
   .err { color:var(--err); } .muted { opacity:.7; font-size:.9rem; }
   label.inline { display:flex; gap:.4rem; align-items:center; margin-top:.5rem; font-size:.95rem; }
+  .alert { border-radius:12px; padding:.8rem 1rem; margin-bottom:1rem; color:#fff; font-weight:600; }
+  .alert.warn { background:var(--warn); } .alert.crit { background:var(--err); }
+  .alert small { display:block; font-weight:400; opacity:.85; margin-top:.2rem; }
 </style>
 </head>
 <body>
@@ -49,6 +52,8 @@
     </div>
     <p id="devname" class="muted"></p>
   </div>
+
+  <div id="alert" class="alert" role="alert" hidden><span id="alerttext"></span><small id="alertmore"></small></div>
 
   <div class="card">
     <div class="row"><span>Hotspot:</span> <span id="state">-</span>
@@ -96,7 +101,41 @@ function showState(s) {
   const el = $("state");
   el.textContent = s; el.className = /^(on|off|starting|stopping|unknown)$/.test(s) ? s : "";
 }
+// --- alert-text begin (pure; unit-tested with node from tests/test_ble_logic.py)
+// Expand the compact BLE "alert" ("!:USB full>SD 3d RAW off") into the web UI's wording.
+function describeAlert(a) {
+  if (typeof a !== "string" || a.length < 3 || a[1] !== ":") return null;
+  const critical = a[0] === "!";
+  let t = a.slice(2);
+  const left = (n, u) => "about " + n + (u === "d" ? (n === "1" ? " day" : " days") : (n === "1" ? " hour" : " hours")) + " left";
+  t = t.replace(/^all full, skipping$/, "All storage is full: photos are NOT being saved")
+       .replace(/^USB ~(\d+)([dh]) left$/, (m, n, u) => "USB stick nearly full: " + left(n, u))
+       .replace(/^SD ~(\d+)([dh]) left$/, (m, n, u) => "SD card nearly full: " + left(n, u))
+       .replace(/^USB full>next stick$/, "USB stick full: switched to the next stick")
+       .replace(/^SD reserve, skipping$/, "SD card is down to its reserve: photos are NOT being saved")
+       .replace(/^SD full, skipping$/, "SD card full: photos are NOT being saved")
+       .replace(/^SD at reserve$/,"SD card is down to its reserve")
+       .replace(/^RAW paused, low space$/, "RAW (DNG) paused: low free space; JPEGs continue")
+       .replace(/^USB full>SD(?: (\d+)([dh]))?( RAW off)?$/, (m, n, u, raw) =>
+          "USB stick full: saving to the SD card" + (n ? " (" + left(n, u) + ")" : "") + (raw ? ", RAW (DNG) paused" : ""))
+       .replace(/^USB ([^>,]+)>SD$/, "USB stick $1, saving to SD")
+       .replace(/^USB ([^>,]+), skipping$/, "USB stick $1: photos are NOT being saved")
+       .replace(/^USB (.+) \(required\)$/, "USB stick required but $1")
+       .replace(/^(USB|SD) (nearly )?full$/, (m, d, nearly) => (d === "USB" ? "USB stick " : "SD card ") + (nearly ? "nearly " : "") + "full");
+  return { critical: critical, text: t, raw: a };
+}
+// --- alert-text end
+function showAlert(obj) {
+  const box = $("alert"), a = obj ? describeAlert(obj.alert) : null;
+  if (!a) { box.hidden = true; return; }
+  box.className = "alert " + (a.critical ? "crit" : "warn");
+  $("alerttext").textContent = (a.critical ? "Storage problem: " : "Storage warning: ") + a.text;
+  const n = obj.alerts > 1 ? " (+" + (obj.alerts - 1) + " more - see the camera page)" : "";
+  $("alertmore").textContent = a.raw + n;
+  box.hidden = false;
+}
 function showStatus(obj) {
+  showAlert(obj);
   const dl = $("details"); dl.textContent = "";
   const rows = [["Wi-Fi name", obj.ssid], ["Address", obj.ip ? "http://" + obj.ip + "/" : null],
     ["Phones connected", obj.clients], ["Captures", obj.captures],
@@ -140,7 +179,7 @@ async function connect() {
         optionalServices: [SVC],
       });
       device.addEventListener("gattserverdisconnected", () => {
-        chHot = chStatus = chResult = null; setConnected(false); showState("-"); msg("Disconnected.");
+        chHot = chStatus = chResult = null; setConnected(false); showState("-"); showAlert(null); msg("Disconnected.");
       });
     }
     msg("Connecting...");

@@ -1,10 +1,10 @@
-# Trellis Cam: mount the USB photo stick (label + mount point from /etc/trellis/usb.conf).
-# Installed by install.sh --usb-storage as /etc/systemd/system/trellis-usb-mount.service.
-# Started once at boot and, through the udev rule 99-trellis-usb.rules, every time a USB
-# partition with the label is plugged in. Mounting is done by a service (not by udev RUN+=)
+# Trellis Cam: mount every eligible USB stick at /media/trellis-usb/<UUID> (settings from
+# /etc/trellis/usb.conf). Installed by install.sh as /etc/systemd/system/trellis-usb-mount.service.
+# Started once at boot and, through the udev rule 99-trellis-usb.rules, every time a USB partition
+# with a supported filesystem is plugged in. Mounting is done by a service (not by udev RUN+=)
 # because systemd-udevd runs in its own mount namespace on Bookworm (PrivateMounts=yes), so a
 # mount made from a udev rule would be invisible to everything else, and udev kills slow jobs.
-# Boot never waits for the stick: there is no /etc/fstab entry, this unit is not part of
+# Boot never waits for a stick: there is no /etc/fstab entry, this unit is not part of
 # local-fs.target, and the helper gives up after ~5 s ("exit 3" = no stick = success).
 [Unit]
 Description=Trellis Cam USB photo stick mount
@@ -16,8 +16,8 @@ ConditionPathExists=/etc/trellis/usb.conf
 Type=oneshot
 ExecStart=/usr/local/sbin/trellis-usb mount
 SuccessExitStatus=3
-# fsck.exfat of a large dirty stick can take a while; the camera service starts afterwards.
-TimeoutStartSec=360
+# fsck of a large dirty stick can take a while (300 s per stick); the camera service starts afterwards.
+TimeoutStartSec=660
 
 [Install]
 WantedBy=multi-user.target

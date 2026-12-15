@@ -16,6 +16,13 @@ Label sizes (see README.md):
     a4-21   63.5 x 38.1 mm  A4, 3 x 7 = 21 per sheet (Avery L7160 paper /
                         L7060 polyester, HERMA 4677 paper layout)
 
+Bio-inspired case (--layout bio; no flat face for the case label):
+    bio-strip       58 x 15 mm  lid top in front of the USB-A opening; ID, Wi-Fi
+                    name, QR (0.45 mm modules, decodes at 203 dpi); A4 sheet + QL PNG
+    bio-strip-back  10 x 58 mm  back between the mount roots, vertical text, no QR
+    hang-tag        50 x 85 mm  full information, 5 mm cable-tie hole; A4 8-up
+                    (landscape) and 2-up sheets for lamination
+
 Secrets are never printed: columns that look like a password, PSK or PIN are
 ignored with a warning, and a field whose value contains such a secret is
 dropped. The hotspot password and Bluetooth PIN belong in the lab password
@@ -321,6 +328,8 @@ class Spec:
     bar_pt: float
     border: bool = True
     note: str = ""
+    kind: str = "label"      # "label" (build_label), "strip" (build_strip) or "tag" (build_tag)
+    vertical: bool = False   # strip only: long side vertical, text reads bottom-to-top
 
 
 SPECS = {
@@ -538,6 +547,324 @@ def build_label(cam: dict, spec: Spec, color: bool = False, uid: str = "l") -> l
 
 
 # ----------------------------------------------------------------------------
+# Bio-case strip label and hang tag
+# ----------------------------------------------------------------------------
+
+# Smallest QR module (mm) that a slim layout may use. Checked by rendering the phone-page QR
+# (version 2, ECC Q, 25 modules + 4-module quiet zone) and decoding it with OpenCV's
+# QRCodeDetector at 300 dpi and at 203 dpi (thermal printers) at every sub-dot offset:
+# 0.40 to 0.508 mm decode, 0.33 to 0.36 mm fail at 203 dpi (README, "Bio case").
+QR_MIN_MODULE = 0.42
+QR_MAX_MODULE = 0.508
+
+
+def fit_qr_module(space: float, n: int | None = None, quiet: int = 4,
+                  lo: float = QR_MIN_MODULE, hi: float = QR_MAX_MODULE):
+    """Largest QR module (0.005 mm steps, <= hi) whose code + quiet zone fits in `space` mm,
+    or None if that is below `lo` (then the layout carries no QR)."""
+    n = n if n is not None else qr_matrix(PHONE_URL).shape[0]
+    mod = min(hi, int(space / (n + 2 * quiet) / 0.005 + 1e-9) * 0.005)
+    return round(mod, 3) if mod >= lo - 1e-9 else None
+
+
+def _asc(pt):
+    return pt * PT * 0.74
+
+
+def _desc(pt):
+    return pt * PT * 0.22
+
+
+def _to_vertical(items, L):
+    """Map items laid out in a landscape frame (L long x S short) onto a portrait label S x L that
+    reads bottom-to-top: (u, v) -> (v, L - u)."""
+    out = []
+    for it in items:
+        if isinstance(it, Text):
+            assert it.rot == 0
+            out.append(Text(it.y, L - it.x, it.text, it.pt, it.bold, it.mono, it.anchor, it.color, rot=-90))
+        elif isinstance(it, Rect):
+            out.append(Rect(it.y, L - it.x - it.w, it.h, it.w, it.fill, it.stroke, it.sw, it.r))
+        elif isinstance(it, Line):
+            out.append(Line(it.y1, L - it.x1, it.y2, L - it.x2, it.color, it.sw))
+        elif isinstance(it, Poly):
+            out.append(Poly([(y, L - x) for x, y in it.pts], it.fill))
+        elif isinstance(it, QR):
+            out.append(QR(it.y, L - it.x - it.size, it.module, it.matrix, it.quiet))
+        elif isinstance(it, Logo):
+            out.append(Logo(it.y, L - it.x - it.size, it.size, it.color))
+        else:
+            raise TypeError(it)
+    return out
+
+
+def strip_qr_module(spec: Spec):
+    """QR module for a strip spec, or None if the strip is too narrow for a QR that scans at 203 dpi."""
+    S = min(spec.w, spec.h)
+    return fit_qr_module(S)
+
+
+def build_strip(cam: dict, spec: Spec, color: bool = False, uid: str = "s") -> list:
+    """Slim on-case strip (bio case): camera ID + Wi-Fi name, and the phone-page QR if the strip is
+    wide enough for one that still scans at 203 dpi. Optional lines (password note, URL hint) are
+    added while they fit; everything else lives on the hang tag."""
+    L, S = (spec.h, spec.w) if spec.vertical else (spec.w, spec.h)
+    m = spec.margin
+    ink = BLACK
+    accent = GREEN_INK if color else BLACK
+    items: list = []
+    if spec.border:
+        items.append(Rect(0.35, 0.35, L - 0.7, S - 0.7, None, "#9a9a9a" if color else BLACK, 0.15,
+                          min(1.5, S / 6)))
+    x0, y0, x1, y1 = m, m, L - m, S - m
+    mod = strip_qr_module(spec)
+    if mod:
+        q = QR(0, 0, mod, qr_matrix(PHONE_URL))
+        q.x, q.y = L - q.size, (S - q.size) / 2     # the quiet zone reaches the label edge, never beyond
+        items.append(q)
+        x1 = q.x                                     # text stays out of the quiet zone
+    width = x1 - x0
+    try:
+        _, id_cap = _fit([cam["camera_id"]], width, spec.id_pt_max, True, min_pt=MIN_PT, exact=True)
+    except LabelError as e:
+        raise LabelError(f"{cam['camera_id']} [{spec.name}]: camera ID {e}") from None
+    ssid = cam["hotspot_ssid"]
+    wifi_alts = [[("Wi-Fi ", True, False), (ssid, True, True)], [(ssid, True, True)]]
+    wifi_pt = spec.body_pt + 1.5
+    while wifi_pt > MIN_PT and not any(runs_width(r, wifi_pt) <= width for r in wifi_alts):
+        wifi_pt = max(MIN_PT, wifi_pt - 0.25)
+    wifi = next((r for r in wifi_alts if runs_width(r, wifi_pt) <= width), None)
+    if wifi is None:
+        raise LabelError(f"{cam['camera_id']} [{spec.name}]: Wi-Fi name '{ssid}' does not fit "
+                         f"{width:.1f} mm even at {MIN_PT:g} pt. Use a shorter name or a larger strip.")
+    pt = spec.body_pt
+    optional = [[[("Password: see lab password store", False, False)],
+                 [("Password: lab password store", False, False)],
+                 [("Password: lab store", False, False)]]]
+    if mod:
+        optional.append([[("Join Wi-Fi, scan or open ", False, False), ("10.42.0.1", True, False)],
+                         [("Join Wi-Fi, scan · ", False, False), ("10.42.0.1", True, False)]])
+    else:
+        optional.append([[("On its Wi-Fi open ", False, False), ("http://10.42.0.1", True, False)],
+                         [("Phone page ", False, False), ("10.42.0.1", True, False)]])
+    optional = [[r for r in alts if runs_width(r, pt) <= width] for alts in optional]
+    optional = [alts for alts in optional if alts]
+    gap = 0.35
+
+    def block_h(id_pt, k):
+        h = _asc(id_pt) + _desc(id_pt) + gap + _asc(wifi_pt) + _desc(wifi_pt)
+        return h + k * (gap + _asc(pt) + _desc(pt))
+
+    avail = y1 - y0
+    id_pt, k = None, 0
+    for k in range(len(optional), -1, -1):     # keep as many optional lines as fit, ID >= id_pt_min
+        p = id_cap
+        while p > spec.id_pt_min and block_h(p, k) > avail:
+            p = max(spec.id_pt_min, p - 0.25)
+        if block_h(p, k) <= avail:
+            id_pt = p
+            break
+    if id_pt is None:
+        p = min(id_cap, spec.id_pt_min)
+        while p > MIN_PT and block_h(p, 0) > avail:
+            p = max(MIN_PT, p - 0.25)
+        if block_h(p, 0) > avail:
+            raise LabelError(f"{cam['camera_id']} [{spec.name}]: strip {_f(spec.w)} x {_f(spec.h)} mm is too "
+                             "small for the camera ID and Wi-Fi name")
+        id_pt, k = p, 0
+    if id_pt < 9.0:
+        warn(f"{cam['camera_id']} [{spec.name}]: camera ID printed at {id_pt:g} pt; "
+             "a shorter ID or a larger strip reads better")
+    # spread spare height between the lines (at most 0.8 mm per gap), centred vertically
+    spare = avail - block_h(id_pt, k)
+    g2 = gap + min(0.8, spare / (k + 2))
+    y = y0 + (spare - (g2 - gap) * (k + 1)) / 2 + _asc(id_pt)
+    # logo before the camera ID, when it still fits at full size (landscape strips only)
+    lsize = _asc(id_pt) * 1.25
+    id_w = text_w(cam["camera_id"], id_pt, True)
+    logo = id_w + lsize + 0.7 <= width
+    # a vertical strip has length to spare: centre the text block along it
+    block_w = max([id_w + (lsize + 0.7 if logo else 0), runs_width(wifi, wifi_pt)]
+                  + [runs_width(alts[0], pt) for alts in optional[:k]])
+    bx = x0 + (max(0.0, width - block_w) / 2 if spec.vertical else 0.0)
+    bw = width - (bx - x0)
+    tx = bx
+    if logo:
+        items.append(Logo(bx, y - _asc(id_pt) - (lsize - _asc(id_pt)) / 2, lsize, color))
+        tx = bx + lsize + 0.7
+    items.append(Text(tx, y, cam["camera_id"], id_pt, True, color=accent if color else ink))
+    y += _desc(id_pt) + g2 + _asc(wifi_pt)
+    items += _runs(bx, y, wifi, wifi_pt, ink, bw)
+    y += _desc(wifi_pt)
+    for alts in optional[:k]:
+        y += g2 + _asc(pt)
+        items += _runs(bx, y, alts[0], pt, ink, bw)
+        y += _desc(pt)
+    if spec.vertical:
+        items = _to_vertical(items, L)
+    return [Group(0, 0, items, uid)]
+
+
+def build_tag(cam: dict, spec: Spec, color: bool = False, uid: str = "t") -> list:
+    """Hang tag (portrait, ~50 x 85 mm) with a cable-tie hole at the top: everything the case label
+    carries, plus the setup-wizard hint, write-in lines and the handling notes."""
+    W, H, m = spec.w, spec.h, spec.margin
+    ink = BLACK
+    accent = GREEN_INK if color else BLACK
+    bar_fill = GREEN_DARK if color else BLACK
+    items: list = []
+    tag = cam["camera_id"]
+    if spec.border:
+        items.append(Rect(0.35, 0.35, W - 0.7, H - 0.7, None, "#9a9a9a" if color else BLACK, 0.15, 3.0))
+    x0, x1 = m, W - m
+    width = x1 - x0
+    # ---- cable-tie hole: Ø5 punch mark, centred, with a Ø8 paper-cut ring -----
+    hx, hy, hd = W / 2, TAG_HOLE_Y, TAG_HOLE_D
+    items.append(Rect(hx - 4.0, hy - 4.0, 8.0, 8.0, None, "#9a9a9a" if color else BLACK, 0.12, 4.0))
+    items.append(Rect(hx - hd / 2, hy - hd / 2, hd, hd, None, BLACK, 0.25, hd / 2))
+    items.append(Line(hx - 1.0, hy, hx + 1.0, hy, BLACK, 0.12))
+    items.append(Line(hx, hy - 1.0, hx, hy + 1.0, BLACK, 0.12))
+    y = hy + 4.0 + 1.2
+    # ---- header: logo + name --------------------------------------------------
+    t_pt = spec.title_pt
+    lsize = t_pt * PT * 1.6
+    items.append(Logo(x0, y, lsize, color))
+    items.append(Text(x0 + lsize + 0.8, y + lsize * 0.5 + t_pt * PT * 0.36, "Trellis Cam", t_pt, True, color=accent))
+    y += lsize + 0.4
+    # ---- camera ID ------------------------------------------------------------
+    try:
+        cid, id_pt = _fit([cam["camera_id"]], width, spec.id_pt_max, True, min_pt=MIN_PT, exact=True)
+    except LabelError as e:
+        raise LabelError(f"{tag} [{spec.name}]: camera ID {e}") from None
+    y += _asc(id_pt) + 0.3
+    items.append(Text(x0, y, cid, id_pt, True, color=ink))
+    y += _desc(id_pt) + 0.6
+    # ---- Wi-Fi + password note ---------------------------------------------------
+    wpt = spec.body_pt + 1.5
+    alts = [[("Wi-Fi ", True, False), (cam["hotspot_ssid"], True, True)], [(cam["hotspot_ssid"], True, True)]]
+    chosen = next((r for r in alts if runs_width(r, wpt) <= width), alts[-1])
+    y += _asc(wpt)
+    try:
+        items += _runs(x0, y, chosen, wpt, ink, width)
+    except LabelError as e:
+        raise LabelError(f"{tag} [{spec.name}]: {e}") from None
+    y += _desc(wpt) + 0.9
+    pt = spec.body_pt
+    lh = pt * PT * 1.22
+    t, p = _fit(["Password: see lab password store", "Password: lab password store"], width, pt + 0.5)
+    y += _asc(p)
+    items.append(Text(x0, y, t, p, False, color=ink))
+    y += _desc(p) + 0.25
+    # ---- QR + steps ------------------------------------------------------------------
+    q = QR(0, 0, spec.module, qr_matrix(PHONE_URL))
+    q.x = max(0.5, x0 - 3 * q.module)
+    q.y = y                                     # white quiet-zone box starts below the text
+    items.append(q)
+    cx = q.x + q.size - 2.5 * q.module          # right column starts inside the quiet zone (>= 1.5 modules clear)
+    cw = x1 - cx
+    steps = [
+        (["1  Join the Wi-Fi"], True),
+        (["2  Scan, or open"], True),
+        (["   10.42.0.1"], "mono"),
+        (["First start:", "Setup:"], True),
+        (["setup wizard at"], False),
+        (["   10.42.0.1/setup", "10.42.0.1/setup"], "mono"),
+    ]
+    sy = q.y + 2.6 * q.module + _asc(pt)
+    for opts, style in steps:
+        mono = style == "mono"
+        bold = style is True or mono
+        o, sp = _fit(opts, cw, pt, bold, mono, exact=False)
+        items.append(Text(cx, sy, o, sp, bold, mono, color=ink))
+        sy += lh
+    y = max(q.y + q.size - 2.0 * q.module, sy - lh + _desc(pt)) + 0.6
+    # ---- fixed lines ------------------------------------------------------------------
+    lines = []
+    if cam["ble"] and cam.get("ble_name"):
+        lines.append([[("Bluetooth ", True, False), (cam["ble_name"], False, True)],
+                      [("BT ", True, False), (cam["ble_name"], False, True)]])
+    lines.append([[("Power ", True, False)] + _power_runs()])
+    lines.append([[("Safe shutdown: ", True, False), ("press button through pin hole", False, False)],
+                  [("Shutdown: ", True, False), ("press button in pin hole", False, False)]])
+    for alts in lines:
+        y += _asc(pt)
+        chosen = next((r for r in alts if runs_width(r, pt) <= width), alts[-1])
+        try:
+            items += _runs(x0, y, chosen, pt, ink, width)
+        except LabelError as e:
+            raise LabelError(f"{tag} [{spec.name}]: {e}") from None
+        y += _desc(pt) + 0.55
+    # ---- handling bar (bottom) -----------------------------------------------------------
+    bar_lines = [
+        (["DO NOT COVER VENTS", "KEEP VENTS CLEAR"], True),
+        (["Shut down before unplugging", "Shut down first"], False),
+        (["Mount: finger-tight + ¼ turn, no pliers", "Mount: finger-tight + ¼ turn"], False),
+    ]
+    bpt = spec.bar_pt
+    bar_h = len(bar_lines) * bpt * PT * 1.2 + 1.4
+    by = H - m - bar_h
+    items.append(Rect(x0, by, width, bar_h, bar_fill, None, 0, 0.8))
+    bb = by + 0.7 + _asc(bpt) + 0.15
+    for opts, bold in bar_lines:
+        o, p = _fit(opts, width - 2.0, bpt, bold)
+        items.append(Text(W / 2, bb, o, p, bold, anchor="middle", color=WHITE))
+        bb += bpt * PT * 1.2
+    # ---- write-in lines (pre-filled from the CSV when given) ------------------------------
+    fields = [("Experiment", cam.get("experiment", "")), ("Location", cam.get("location", "")),
+              ("Lab", cam.get("owner", "")), ("Installed", cam.get("install_date", "")), ("Notes", "")]
+    wpt_ = pt + 0.5
+    top = y + 0.4
+    for row in (4.3, 4.1, 3.9, 3.7):            # handwriting pitch: keep 4 rows (Lab + Installed shared) if possible
+        rows_fit = int((by - 0.8 - top) // row)
+        if rows_fit >= 4:
+            break
+    if rows_fit < 3:
+        raise LabelError(f"{tag} [{spec.name}]: tag {_f(W)} x {_f(H)} mm is too short for the write-in lines")
+    # Lab + Installed share a row when space is short
+    if rows_fit < len(fields):
+        fields = fields[:2] + [("Lab+Installed", "")] + fields[4:]
+    extra = max(0, rows_fit - len(fields))
+    fields += [("", "")] * min(extra, 1)        # one more blank Notes line if there is room
+    yy = top
+    for name, val in fields[:rows_fit]:
+        base = yy + row - 0.9
+        if name == "Lab+Installed":
+            inst = cam.get("install_date", "")
+            half = x1 - (text_w("Installed", wpt_, True) + 1.0 + max(16.0, text_w(inst, wpt_)))
+            for (n2, v2, a, b) in (("Lab", cam.get("owner", ""), x0, half - 1.5),
+                                   ("Installed", cam.get("install_date", ""), half, x1)):
+                items += _write_in(a, b, base, n2, v2, wpt_, ink)
+        else:
+            items += _write_in(x0, x1, base, name, val, wpt_, ink)
+        yy += row
+    return [Group(0, 0, items, uid)]
+
+
+def _write_in(xa, xb, base, name, val, pt, ink):
+    out = []
+    lx = xa
+    if name:
+        t = Text(xa, base, name, pt, True, color=ink)
+        out.append(t)
+        lx = xa + t.width + 1.0
+    if val:
+        o, p = _fit([val], xb - lx, pt, False)
+        out.append(Text(lx, base, o, p, False, color=ink))
+    else:
+        out.append(Line(lx, base + 0.5, xb, base + 0.5, "#777777", 0.15))
+    return out
+
+
+def build_any(cam: dict, spec: Spec, color: bool = False, uid: str = "l") -> list:
+    """Display list for any layout: case/ql62/a4-21 labels, bio strips, hang tags."""
+    if spec.kind == "strip":
+        return build_strip(cam, spec, color, uid)
+    if spec.kind == "tag":
+        return build_tag(cam, spec, color, uid)
+    return build_label(cam, spec, color, uid)
+
+
+# ----------------------------------------------------------------------------
 # Renderers
 # ----------------------------------------------------------------------------
 
@@ -714,6 +1041,9 @@ class Grid:
     title: str
     cut_marks: bool = True
     outlines: bool = False
+    page: tuple = (210.0, 297.0)   # page size in mm (A4 portrait; the 8-up tag sheet is A4 landscape)
+    head_y: float | None = None    # header baseline (default min(10, top - 3.5))
+    ruler_y: float | None = None   # ruler position (default below the grid)
 
 
 GRIDS = {
@@ -745,12 +1075,12 @@ def cut_marks(x, y, w, h, gap=1.0, ln=3.0) -> list:
     return out
 
 
-def case_grid(w: float, h: float, gutter: float = 5.0) -> Grid:
+def case_grid(w: float, h: float, gutter: float = 5.0, title: str | None = None) -> Grid:
     """A4 grid with cut marks for a case label of w x h mm (any size, see set_case_size)."""
     cols = max(1, int((A4[0] - 20 + gutter) // (w + gutter)))
     rows = max(1, int((A4[1] - 22 - 25 + gutter) // (h + gutter)))
     return Grid(cols, rows, (A4[0] - (cols * w + (cols - 1) * gutter)) / 2, 22.0, w + gutter, h + gutter,
-                f"Trellis Cam case labels {_f(w)} x {_f(h)} mm (lid top). Cut along the marks.")
+                title or f"Trellis Cam case labels {_f(w)} x {_f(h)} mm (lid top). Cut along the marks.")
 
 
 CASE_DEFAULT = (58.0, 31.0)   # classic Pi 5 case lid top 35.6 x 66 mm (fold200: 47.55 x 66)
@@ -771,8 +1101,109 @@ def set_case_size(w: float, h: float) -> None:
 GRIDS["case"] = case_grid(*CASE_DEFAULT)
 
 
-def sheet_pages(cams, size, color=False, skip=0, copies=1) -> list[list]:
-    spec, g = SPECS[size], GRIDS[size]
+# ---- bio case: slim strips + hang tag ------------------------------------------------
+# Exactly flat faces of the bio lid (W x H as you look at the face, no edge margin), from the case
+# integration (hardware/case/README.md, "Label space on the prototype lid", usb_a_cutout = true).
+BIO_FACES = {
+    "lid-top": (63.8, 18.1),   # strip in front of the USB-A opening, long side across the case width
+    "back": (13.4, 62.4),      # between the mount-pad roots, long side vertical (moves with mount_hole_h)
+    "usb-side": (20.5, 1.3),   # vein texture: no label
+    "gpio-side": (29.3, 7.2),  # beside the side logo badge: too small
+}
+FACE_MARGIN = 1.5              # minimum gap between a label edge and the edge of its flat face
+
+
+def label_for_face(face_w: float, face_h: float, margin: float = FACE_MARGIN, step: float = 0.5):
+    """Largest label (step-mm grid) that leaves `margin` mm of flat face on every side."""
+    f = lambda v: int((v - 2 * margin) / step + 1e-9) * step  # noqa: E731
+    return f(face_w), f(face_h)
+
+
+STRIP_DEFAULT = (58.0, 15.0)        # lid top 63.8 x 18.1 -> 2.9 / 1.55 mm margins; 58 fits Brother QL 62 mm tape
+BACK_STRIP_DEFAULT = (10.0, 58.0)   # back 13.4 x 62.4 -> 1.7 / 2.2 mm margins (no room for a QR)
+TAG_DEFAULT = (50.0, 85.0)
+TAG_HOLE_D = 5.0                    # cable-tie hole, mm
+TAG_HOLE_Y = 6.0                    # hole centre below the tag's top edge, mm
+STRIP_MIN = (30.0, 7.0)             # short side >= 7 mm: camera ID + Wi-Fi name at >= 6 pt
+TAG_MIN = (45.0, 80.0)              # below 80 mm the write-in lines no longer fit
+
+LAYOUTS = {}                        # bio strips + hang tag (kept out of SPECS: the classic sizes stay as they are)
+
+
+def _strip_spec(name, w, h):
+    vertical = h > w
+    S = min(w, h)
+    return Spec(name, float(w), float(h), 0.8 if S < 12 else 1.0, 0.0,
+                13.0 if S >= 12 else 10.5, 10.0 if S >= 12 else 8.5, 6.0, 0.0, 0.0,
+                kind="strip", vertical=vertical)
+
+
+def set_strip_size(w: float, h: float, name: str = "bio-strip") -> None:
+    """Change a strip size in mm (W x H as stuck on the face; H > W makes it vertical).
+    Use label_for_face() to derive it from a measured flat face."""
+    w, h = float(w), float(h)
+    if min(w, h) < STRIP_MIN[1] or max(w, h) < STRIP_MIN[0]:
+        raise LabelError(f"strip {_f(w)} x {_f(h)} mm is too small (minimum {_f(STRIP_MIN[0])} x {_f(STRIP_MIN[1])} mm)")
+    LAYOUTS[name] = _strip_spec(name, w, h)
+    title = (f"Trellis Cam bio-case strip {_f(w)} x {_f(h)} mm "
+             f"({'back, between the mount roots' if h > w else 'lid top, in front of the USB opening'}). "
+             "Cut along the marks.")
+    GRIDS[name] = case_grid(w, h, title=title)
+
+
+def set_tag_size(w: float, h: float) -> None:
+    """Change the hang-tag size in mm (portrait). Minimum 45 x 80."""
+    w, h = float(w), float(h)
+    if w < TAG_MIN[0] or h < TAG_MIN[1]:
+        raise LabelError(f"hang tag {_f(w)} x {_f(h)} mm is too small (minimum {_f(TAG_MIN[0])} x {_f(TAG_MIN[1])} mm)")
+    LAYOUTS["hang-tag"] = Spec("hang-tag", w, h, 3.0, 9.0, 16.0, 10.0, 6.0, 0.6, 6.0, kind="tag")
+    # 8-up: A4 landscape, 4 x 2, 6 mm gutters (3 mm sealed laminate border per tag when cut in the middle)
+    gut, top = 6.0, 17.0
+    cols = max(1, min(4, int((297.0 - 20 + gut) // (w + gut))))       # 8-up = 4 x 2 at the default size
+    rows = max(1, min(2, int((210.0 - top - 16 + gut) // (h + gut))))
+    GRIDS["hang-tag-8up"] = Grid(cols, rows, (297.0 - (cols * w + (cols - 1) * gut)) / 2, top, w + gut, h + gut,
+                                 f"Trellis Cam hang tags {_f(w)} x {_f(h)} mm, {cols * rows}-up. Cut on the marks, "
+                                 "laminate, cut 3 mm outside the tag, punch the hole.",
+                                 page=(297.0, 210.0), head_y=8.0,
+                                 ruler_y=min(210.0 - 11.0, top + rows * (h + gut) - gut + 5.5))
+    # 2-up: A4 portrait, two tags side by side (one camera + a spare, or two cameras)
+    gut2 = 10.0
+    GRIDS["hang-tag-2up"] = Grid(2, 1, (210.0 - (2 * w + gut2)) / 2, 22.0, w + gut2, h + gut2,
+                                 f"Trellis Cam hang tags {_f(w)} x {_f(h)} mm, 2-up. Cut on the marks, "
+                                 "laminate, punch the hole.")
+
+
+set_strip_size(*STRIP_DEFAULT, name="bio-strip")
+set_strip_size(*BACK_STRIP_DEFAULT, name="bio-strip-back")
+set_tag_size(*TAG_DEFAULT)
+
+# Sheets written per layout (layouts not listed use GRIDS[size] if there is one)
+SHEETS = {"hang-tag": ["hang-tag-8up", "hang-tag-2up"]}
+
+# --layout presets -> sizes
+LAYOUT_PRESETS = {
+    "classic": ["case", "ql62", "a4-21"],
+    "bio": ["bio-strip", "hang-tag"],
+    "bio-strip": ["bio-strip"],
+    "bio-strip-back": ["bio-strip-back"],
+    "hang-tag": ["hang-tag"],
+    "all": ["case", "ql62", "a4-21", "bio-strip", "bio-strip-back", "hang-tag"],
+}
+
+
+def spec_of(size: str) -> Spec:
+    if size in SPECS:
+        return SPECS[size]
+    if size in LAYOUTS:
+        return LAYOUTS[size]
+    raise KeyError(size)
+
+
+def sheet_pages(cams, size, color=False, skip=0, copies=1, grid: str | None = None) -> list[list]:
+    """Print-sheet pages for one label size. `grid` picks a sheet other than GRIDS[size]
+    (e.g. "hang-tag-2up" for size "hang-tag")."""
+    spec, g = spec_of(size), GRIDS[grid or size]
+    pw, ph = g.page
     per = g.cols * g.rows
     seq = [c for c in cams for _ in range(copies)]
     slots = [None] * skip + seq
@@ -784,18 +1215,20 @@ def sheet_pages(cams, size, color=False, skip=0, copies=1) -> list[list]:
                 continue
             r, c = divmod(i, g.cols)
             x, y = g.left + c * g.pitch_x, g.top + r * g.pitch_y
-            lab = build_label(cam, spec, color, uid=f"p{len(pages)}s{i}")[0]
+            lab = build_any(cam, spec, color, uid=f"p{len(pages)}s{i}")[0]
             lab.x, lab.y = x, y
             items.append(lab)
             if g.cut_marks:
                 items += cut_marks(x, y, spec.w, spec.h)
         # header text + ruler in the margins
-        items.append(Text(g.left, min(10.0, g.top - 3.5), g.title, 7, True))
-        items.append(Text(g.left, min(10.0, g.top - 3.5) + 3.2,
+        hx = min(g.left, 15.0)
+        hy = g.head_y if g.head_y is not None else min(10.0, g.top - 3.5)
+        items.append(Text(hx, hy, g.title, 7, True))
+        items.append(Text(hx, hy + 3.2,
                           "Print at 100 % / Actual size (not 'Fit to page'). The ruler below must measure 100 mm.",
                           6.5))
         ry = g.top + g.rows * g.pitch_y + 2.5
-        ry = min(ry, A4[1] - 12.5)
+        ry = min(ry, ph - 12.5) if g.ruler_y is None else g.ruler_y
         items += ruler(55, ry)
         items.append(Text(20, ry + 3.2, "1:1 check", 6.5, True))
         pages.append(items)
@@ -816,8 +1249,12 @@ def safe_name(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s) or "camera"
 
 
+QL_DOTS = 696          # Brother QL, 62 mm tape: printable dots across at 300 dpi (58.93 mm)
+QL_MIN_LEN = 12.7      # shortest label the QL cuts on continuous tape, mm
+
+
 def generate(cams, outdir, sizes=("case", "ql62", "a4-21"), color=False, dpi=300, pdf_dpi=600,
-             skip=0, copies=1) -> dict:
+             skip=0, copies=1, tag_sheets=("hang-tag-8up", "hang-tag-2up")) -> dict:
     """Write per-label SVG/PNG and print sheets. Returns {kind: [paths]}."""
     outdir = Path(outdir)
     (outdir / "labels").mkdir(parents=True, exist_ok=True)
@@ -826,9 +1263,9 @@ def generate(cams, outdir, sizes=("case", "ql62", "a4-21"), color=False, dpi=300
     for col in variants:
         suf = "_color" if col else ""
         for size in sizes:
-            spec = SPECS[size]
+            spec = spec_of(size)
             for i, cam in enumerate(cams):
-                items = build_label(cam, spec, col, uid=f"c{i}")
+                items = build_any(cam, spec, col, uid=f"c{i}")
                 base = outdir / "labels" / f"{safe_name(cam['camera_id'])}_{size}{suf}"
                 base.with_suffix(".svg").write_text(to_svg(items, spec.w, spec.h,
                                                            f"Trellis Cam {cam['camera_id']}"), encoding="utf-8")
@@ -842,19 +1279,32 @@ def generate(cams, outdir, sizes=("case", "ql62", "a4-21"), color=False, dpi=300
                     l = (ql.width - 696) // 2
                     ql.crop((l, 0, l + 696, ql.height)).convert("1", dither=Image.Dither.NONE).save(
                         outdir / "labels" / f"{safe_name(cam['camera_id'])}_ql62_696px.png", dpi=(300, 300))
-            if size in GRIDS:
-                pages = sheet_pages(cams, size, col, skip, copies)
-                imgs_hi = [render_png(p, *A4, pdf_dpi if not col else dpi) for p in pages]
-                pdf = outdir / f"sheet_{size}{suf}.pdf"
+                if (spec.kind == "strip" and not col and not spec.vertical
+                        and spec.w <= QL_DOTS / 300 * 25.4 and spec.h >= QL_MIN_LEN):
+                    # strip across Brother QL 62 mm tape: 696-dot wide 1-bit PNG, strip centred
+                    strip = render_png(items, spec.w, spec.h, 300).convert("1", dither=Image.Dither.NONE)
+                    tape = Image.new("1", (QL_DOTS, strip.height), 1)
+                    tape.paste(strip, ((QL_DOTS - strip.width) // 2, 0))
+                    p = outdir / "labels" / f"{safe_name(cam['camera_id'])}_{size}_ql62_696px.png"
+                    tape.save(p, dpi=(300, 300))
+                    written["png"].append(p)
+            keys = SHEETS.get(size, [size] if size in GRIDS else [])
+            if size == "hang-tag":
+                keys = [k for k in keys if k in tag_sheets]
+            for key in keys:
+                page = GRIDS[key].page
+                pages = sheet_pages(cams, size, col, skip, copies, grid=key)
+                imgs_hi = [render_png(p, *page, pdf_dpi if not col else dpi) for p in pages]
+                pdf = outdir / f"sheet_{key}{suf}.pdf"
                 save_pdf(imgs_hi, pdf, pdf_dpi if not col else dpi, mono=not col)
                 written["pdf"].append(pdf)
                 for n, p in enumerate(pages, 1):
-                    png = outdir / f"sheet_{size}{suf}_p{n}.png"
-                    render_png(p, *A4, dpi).save(png, dpi=(dpi, dpi))
+                    png = outdir / f"sheet_{key}{suf}_p{n}.png"
+                    render_png(p, *page, dpi).save(png, dpi=(dpi, dpi))
                     written["sheet_png"].append(png)
-                    (outdir / f"sheet_{size}{suf}_p{n}.svg").write_text(to_svg(p, *A4, f"Trellis Cam {size} sheet"),
-                                                                       encoding="utf-8")
-            elif size == "ql62":
+                    (outdir / f"sheet_{key}{suf}_p{n}.svg").write_text(to_svg(p, *page, f"Trellis Cam {key} sheet"),
+                                                                      encoding="utf-8")
+            if size == "ql62":
                 spec = SPECS[size]
                 imgs = [render_png(build_label(c, spec, col), spec.w, spec.h, pdf_dpi if not col else dpi)
                         for c in cams for _ in range(copies)]
@@ -868,7 +1318,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input", help="cameras CSV or YAML (see cameras.example.csv)")
     ap.add_argument("-o", "--out", default="labels_out", help="output folder")
-    ap.add_argument("--sizes", default="case,ql62,a4-21", help="comma list of: " + ", ".join(SPECS))
+    ap.add_argument("--sizes", default=None,
+                    help="comma list of: " + ", ".join(list(SPECS) + list(LAYOUTS)) + " (default case,ql62,a4-21)")
+    ap.add_argument("--layout", default=None,
+                    help="preset(s), comma list: " + ", ".join(f"{k} ({'+'.join(v)})" for k, v in LAYOUT_PRESETS.items())
+                    + ". bio = slim strip + hang tag for the bio-inspired case. Combines with --sizes.")
     ap.add_argument("--color", action="store_true", help="also write colour versions (*_color)")
     ap.add_argument("--dpi", type=int, default=300, help="PNG resolution (default 300)")
     ap.add_argument("--pdf-dpi", type=int, default=600, help="monochrome PDF resolution (default 600)")
@@ -876,17 +1330,46 @@ def main(argv=None):
     ap.add_argument("--copies", type=int, default=1, help="labels per camera")
     ap.add_argument("--case-size", default=None, metavar="WxH",
                     help="case label size in mm (default 58x31, the classic Pi 5 lid top)")
+    ap.add_argument("--strip-size", default=None, metavar="WxH",
+                    help="bio-strip size in mm (default 58x15, bio lid top)")
+    ap.add_argument("--back-strip-size", default=None, metavar="WxH",
+                    help="bio-strip-back size in mm (default 10x58, bio back between the mount roots)")
+    ap.add_argument("--tag-size", default=None, metavar="WxH", help="hang-tag size in mm (default 50x85)")
+    ap.add_argument("--tag-sheets", default="8,2", help="hang-tag A4 sheets to write: 8 (8-up), 2 (2-up) or 8,2")
     a = ap.parse_args(argv)
-    sizes = [s.strip() for s in a.sizes.split(",") if s.strip()]
-    if a.case_size:
-        m = re.fullmatch(r"\s*([\d.]+)\s*[xX*]\s*([\d.]+)\s*", a.case_size)
+    sizes = []
+    if a.layout:
+        for name in (s.strip() for s in a.layout.split(",") if s.strip()):
+            if name not in LAYOUT_PRESETS:
+                ap.error(f"unknown layout '{name}' (choose from {', '.join(LAYOUT_PRESETS)})")
+            sizes += LAYOUT_PRESETS[name]
+    if a.sizes is not None or not a.layout:
+        sizes += [s.strip() for s in (a.sizes or "case,ql62,a4-21").split(",") if s.strip()]
+    sizes = list(dict.fromkeys(sizes))
+
+    def wxh(opt, val):
+        m = re.fullmatch(r"\s*([\d.]+)\s*[xX*]\s*([\d.]+)\s*", val)
         if not m:
-            ap.error("--case-size must look like 58x31")
-        try:
-            set_case_size(float(m.group(1)), float(m.group(2)))
-        except LabelError as e:
-            ap.error(str(e))
-    bad = [s for s in sizes if s not in SPECS]
+            ap.error(f"{opt} must look like WxH in mm, e.g. 58x31")
+        return float(m.group(1)), float(m.group(2))
+
+    try:
+        if a.case_size:
+            set_case_size(*wxh("--case-size", a.case_size))
+        if a.strip_size:
+            set_strip_size(*wxh("--strip-size", a.strip_size), name="bio-strip")
+        if a.back_strip_size:
+            set_strip_size(*wxh("--back-strip-size", a.back_strip_size), name="bio-strip-back")
+        if a.tag_size:
+            set_tag_size(*wxh("--tag-size", a.tag_size))
+    except LabelError as e:
+        ap.error(str(e))
+    tag_sheets = []
+    for t in (s.strip() for s in a.tag_sheets.split(",") if s.strip()):
+        if t not in ("8", "2"):
+            ap.error("--tag-sheets takes 8, 2 or 8,2")
+        tag_sheets.append(f"hang-tag-{t}up")
+    bad = [s for s in sizes if s not in SPECS and s not in LAYOUTS]
     if bad:
         ap.error(f"unknown size(s): {bad}")
     warnings.simplefilter("always", LabelWarning)
@@ -894,7 +1377,7 @@ def main(argv=None):
         cams = load_cameras(a.input)
         if not cams:
             ap.error("no cameras in input")
-        w = generate(cams, a.out, sizes, a.color, a.dpi, a.pdf_dpi, a.skip, a.copies)
+        w = generate(cams, a.out, sizes, a.color, a.dpi, a.pdf_dpi, a.skip, a.copies, tag_sheets)
     except (LabelError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

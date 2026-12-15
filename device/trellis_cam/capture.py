@@ -9,16 +9,19 @@ Storage layout (the desktop renderer relies on it)::
     <data_dir>/skipped.csv      (scheduled slots skipped because the scene was dark)
     <data_dir>/events.csv       (calibrations, settings changes, pause/resume, clock sets, restarts)
 
-With ``storage.usb.enabled`` the same layout lives on the USB stick at
-``<mount_point>/trellis-data/<camera_id>/`` and is used whenever the stick is mounted and
-writable; ``data_dir`` (SD card) is the fallback. Each medium keeps its own CSVs next to its
-photos; "Move photos from SD to USB" (migrate_to_usb) moves photos + their CSV rows.
+With ``storage.usb.enabled`` (the default) the same layout lives on the active USB stick at
+``<mount_point>/<stick key>/trellis-data/<camera_id>/``: any stick is used (no label needed), the one
+with the most free space becomes active and stays active until it is removed, fails, is ejected or
+full; ``data_dir`` (SD card) is the fallback. Each medium keeps its own CSVs next to its photos;
+photos on the SD card are moved to a stick (with their CSV rows) automatically
+(``storage.usb.auto_migrate``) or with "Move photos from SD to USB" (migrate_to_usb).
 """
 
 from __future__ import annotations
 
 import copy
 import csv
+import errno
 import json
 import logging
 import math
@@ -98,6 +101,13 @@ TMP_RAW_NAME = ".capture-tmp.dng"  # must end in .dng (the DNG writer appends .d
 USB_POLL_S = 5.0  # USB stick state is re-probed this often (also by the usb-monitor thread)
 USB_MOUNT_RETRY_S = 30.0  # min. seconds between mount / cleanup attempts of the root helper
 MIGRATE_BATCH = 25  # photos per CSV commit while moving photos from the SD card to the stick
+MIGRATE_THROTTLE_S = 0.02  # pause between migrated photos (low priority next to captures)
+CAPTURE_DELAY_LOG_S = 1.0  # a capture that waited longer than this for the camera lock is logged
+ENOSPC_CLEAR_MB = 100.0  # a stick that hit "no space left" is used again once this much more is free
+NEARLY_FULL_DAYS = 1.0  # storage alert usb_nearly_full: less than this many days of capture left ...
+NEARLY_FULL_PCT = 5.0  # ... or less than this % free on the active stick
+ALERT_EVENT_CODES = ("usb_full", "usb_nearly_full", "all_full")  # logged to events.csv once per episode
+USB_USED_MARKER = ".usb-used"  # in data_dir: a stick has been used by this camera (see _usb_expected)
 CSV_REL_RE = re.compile(r"^\d{4}-\d{2}-\d{2}/[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.jpg$")
 
 EXPOSURE_MODES = ("auto", "manual")
@@ -319,6 +329,8 @@ def validate_config(cfg: dict, mem_mb=None) -> dict:
     st["raw_reserve_mb"] = _num("storage.raw_reserve_mb", st.get("raw_reserve_mb"), minimum=0)
     usb_storage.validate_usb_config(st.get("usb"), _bool, _choice)
     st["usb"]["sd_reserve_mb"] = _num("storage.usb.sd_reserve_mb", st["usb"].get("sd_reserve_mb"), minimum=0)
+    st["usb"]["migrate_reserve_mb"] = _num("storage.usb.migrate_reserve_mb", st["usb"].get("migrate_reserve_mb"),
+                                           minimum=0)
     st["thumbnail_width"] = _num("storage.thumbnail_width", st.get("thumbnail_width"), integer=True,
                                  minimum=32, maximum=4096)
 
@@ -531,6 +543,35 @@ def active_fraction(active_hours) -> float:
     return 1.0 if minutes == 0 else minutes / 1440.0
 
 
+def _lower_thread_priority() -> None:
+    """Best effort: nice 10 + idle I/O class for the calling thread (Linux; no-op elsewhere)."""
+    if os.name != "posix":
+        return
+    tid = threading.get_native_id()
+    try:
+        os.setpriority(os.PRIO_PROCESS, tid, 10)
+    except (OSError, AttributeError):
+        pass
+    try:
+        subprocess.run(["ionice", "-c", "3", "-p", str(tid)], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def remaining_run_days(cfg: dict, now=None):
+    """Days of the planned run still to come: experiment.planned_days minus the days since
+    experiment.start_utc (else setup_utc); the whole run if it has not started. None: no plan."""
+    exp = cfg.get("experiment") or {}
+    planned = exp.get("planned_days")
+    if not isinstance(planned, (int, float)) or isinstance(planned, bool) or planned <= 0:
+        return None
+    start = _parse_utc(exp.get("start_utc")) or _parse_utc(exp.get("setup_utc"))
+    now = time.time() if now is None else now
+    if start is None or start > now:
+        return float(planned)
+    return max(0.0, float(planned) - (now - start) / 86400.0)
+
+
 def storage_estimate(cfg: dict, free_mb=None, jpeg_mb=None, min_free_mb=None) -> dict:
     """Upper-bound disk use per day (no dark skips assumed, RAW included when enabled) and days
     until the free-space floor (``min_free_mb``, default storage.min_free_mb) is reached.
@@ -551,6 +592,27 @@ def storage_estimate(cfg: dict, free_mb=None, jpeg_mb=None, min_free_mb=None) ->
         usable = max(0.0, free_mb - float(floor))
         out["days_remaining"] = round(usable / per_day, 1)
     return out
+
+
+def fmt_left(days, prefix="about "):
+    """Time left for people: under 1 h "less than 1 h", under 2 days "about N h", else "about N days"
+    (the same rule as the web pages' fmtLeft and the BLE status). None for an unknown value."""
+    if not isinstance(days, (int, float)):
+        return None
+    hours = days * 24.0
+    if hours < 1:
+        return "less than 1 h"
+    if days < 2:
+        return f"{prefix}{round(hours):.0f} h"
+    return f"{prefix}{days:.0f} days"
+
+
+def _parse_utc(v):
+    try:
+        return datetime.strptime(str(v)[:19], "%Y-%m-%dT%H:%M:%S").replace(
+            tzinfo=timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return None
 
 
 def _first(md: dict, key: str, index=None):
@@ -613,14 +675,26 @@ class CaptureService:
         self._usb = {"enabled": False, "usable": False, "reason": "disabled"}
         self._usb_checked = 0.0  # monotonic time of the last probe
         self._usb_was_usable = None  # None = not probed yet
-        self._usb_mount_key = None  # (device, uuid) of the mount the write test ran on
-        self._usb_write = None  # (ok, message) of that write test
-        self._usb_io_error = None  # I/O error while capturing to the current mount
-        self._usb_ejected = None  # {"device", "label", "utc"} after a safe eject, until the stick is pulled
-        self._usb_ejecting = False
-        self._usb_marker = None
+        self._usb_active = None  # key of the stick photos go to (None = no usable stick)
+        self._usb_seen = set()  # stick keys mounted at the previous probe (prefer_new_larger)
+        self._usb_last_sticks = {}  # key -> state at the previous probe (for usb_switched "from")
+        self._usb_usable_keys = set()  # keys usable at the previous probe (auto_migrate trigger)
+        self._usb_switch_reason = None
+        self._usb_mount_keys = {}  # key -> (key, device, uuid) of the mount the write test ran on
+        self._usb_write = {}  # key -> (ok, message) of that write test
+        self._usb_io_error = {}  # key -> I/O error while capturing to that stick
+        self._usb_enospc = {}  # key -> free MB when a write failed with "no space left"
+        self._usb_ejected = {}  # key -> {"device", "uuid", "label", "utc"} after a safe eject, until pulled
+        self._usb_ejecting = set()
+        self._usb_marker = {}
         self._usb_mount_try = 0.0
         self._usb_thread = None
+        self._auto_mig_thread = None
+        self._mig_no_room_logged = False
+        self._capture_pending = 0  # captures waiting for / holding the capture lock (migration yields)
+        self._usb_used = None  # cached: has this camera ever saved to a stick? (USB_USED_MARKER)
+        self._alerts_lock = threading.Lock()
+        self._alerts_since = {}  # alert code -> UTC of the start of the current episode
         self._skipped_no_storage = 0
         self._counts_cache = {}  # medium -> (monotonic t, photo count)
         self._mig_lock = threading.Lock()
@@ -670,21 +744,24 @@ class CaptureService:
         return self._dir_for("usb" if usb.get("usable") else "sd", cfg)
 
     def _dir_for(self, medium: str, cfg=None) -> Path:
+        """SD data_dir, or (medium "usb") the folder on the ACTIVE stick."""
         cfg = cfg or self.cfg
         if medium == "usb":
-            return Path(cfg["storage"]["usb"]["mount_point"]) / usb_storage.USB_SUBDIR / cfg["camera_id"]
+            return self._stick_dir(self._usb_active, cfg)
         return config_mod.data_dir(cfg)
 
     def storage_roots(self) -> list:
-        """[(medium, Path)] the web UI serves photos from: the USB folder first (while a stick with
-        the right label is mounted, even read-only), then the SD data_dir."""
+        """[(medium, Path)] the web UI serves photos from: the folders on every mounted stick (the
+        active one first; also read-only / full ones), then the SD data_dir."""
         cfg = self.cfg
         roots = []
         usb = self._usb_state(cfg)
-        if usb.get("mounted") and usb.get("label_ok") and not usb.get("stale"):
-            d = self._dir_for("usb", cfg)
-            if d.is_dir():
-                roots.append(("usb", d))
+        sticks = sorted(usb.get("sticks") or [], key=lambda s: not s.get("active"))
+        for s in sticks:
+            if s.get("mounted") and s.get("label_ok") and not s.get("stale"):
+                d = self._stick_dir(s["key"], cfg)
+                if d.is_dir():
+                    roots.append(("usb", d))
         roots.append(("sd", self._dir_for("sd", cfg)))
         return roots
 
@@ -715,7 +792,7 @@ class CaptureService:
             thread.join(timeout=30)
         self._thread = None
         self._mig_cancel.set()
-        for t in (self._mig_thread, self._usb_thread):
+        for t in (self._auto_mig_thread, self._mig_thread, self._usb_thread):
             if t is not None and t is not threading.current_thread():
                 t.join(timeout=30)
         self._usb_thread = None
@@ -746,7 +823,7 @@ class CaptureService:
         else:
             dirs = []
             for m in media:
-                if m == "usb" and not (self._usb.get("mounted") and self._usb.get("writable")
+                if m == "usb" and not (self._usb_active and self._usb.get("mounted") and self._usb.get("writable")
                                        and self._usb.get("label_ok") and not self._usb.get("stale")):
                     continue
                 d = self._dir_for(m, cfg)
@@ -865,27 +942,47 @@ class CaptureService:
             self._error = msg
 
     def capture_now(self, trigger: str = "manual") -> dict:
-        with self._capture_lock:
-            cfg = self.cfg
+        t_req = time.monotonic()
+        with self._state_lock:
+            self._capture_pending += 1  # a running migration pauses between files
+        try:
+            with self._capture_lock:
+                waited = time.monotonic() - t_req
+                if waited > CAPTURE_DELAY_LOG_S:
+                    self.log_event("capture_delayed", {"seconds": round(waited, 2), "trigger": trigger,
+                                                       "migration_running": bool(self._mig.get("running"))})
+                return self._capture_with_failover(trigger)
+        finally:
+            with self._state_lock:
+                self._capture_pending -= 1
+
+    def _capture_with_failover(self, trigger: str) -> dict:
+        cfg = self.cfg
+        target = self._select_storage(cfg)
+        if target is None:
+            return self._skip_no_storage(cfg, trigger)
+        try:
+            return self._capture_locked(cfg, target, trigger)
+        except RuntimeError as e:
+            if target["medium"] != "usb" or not isinstance(e.__cause__, OSError):
+                raise
+            # The stick failed mid-capture (pulled out, I/O error, read-only, no space left): stop
+            # using it and retry the shot once on the next stick (most free space) or the fallback.
+            exc, key = e.__cause__, target.get("key")
+            enospc = getattr(exc, "errno", None) == errno.ENOSPC
+            with self._usb_refresh_lock:
+                if enospc:
+                    self._usb_enospc[key] = _disk_free_mb(target["dir"]) or 0.0
+                else:
+                    self._usb_io_error[key] = str(exc)
+            self._refresh_usb(cfg, force=True)
             target = self._select_storage(cfg)
+            self.log_event("usb_io_error", {"error": str(exc), "enospc": enospc, "key": key, "trigger": trigger,
+                                            "retry_on": (target or {}).get("name") or "nothing (fallback: skip)",
+                                            "fallback": cfg["storage"]["usb"]["fallback"]}, media=("sd", "usb"))
             if target is None:
                 return self._skip_no_storage(cfg, trigger)
-            try:
-                return self._capture_locked(cfg, target, trigger)
-            except RuntimeError as e:
-                if target["medium"] != "usb" or not isinstance(e.__cause__, OSError):
-                    raise
-                # The stick failed mid-capture (pulled out, I/O error, remounted read-only):
-                # stop using this mount and retry the shot once on the fallback.
-                with self._usb_refresh_lock:
-                    self._usb_io_error = str(e.__cause__)
-                self._refresh_usb(cfg, force=True)
-                self.log_event("usb_io_error", {"error": str(e.__cause__), "trigger": trigger,
-                                                "fallback": cfg["storage"]["usb"]["fallback"]}, media=("sd",))
-                target = self._select_storage(cfg)
-                if target is None:
-                    return self._skip_no_storage(cfg, trigger)
-                return self._capture_locked(cfg, target, trigger)
+            return self._capture_locked(cfg, target, trigger)
 
     def _capture_locked(self, cfg: dict, target: dict, trigger: str) -> dict:
         """One capture to ``target`` (from _select_storage). Caller holds _capture_lock."""
@@ -1217,6 +1314,10 @@ class CaptureService:
         return count, last
 
     # -- USB-stick storage ------------------------------------------------------------
+    # Plug-and-play (see usb_storage.py): the helper mounts every eligible stick at
+    # <mount_point>/<key>; here we pick the ACTIVE one (most free space), keep it while it works
+    # (no hopping), fail over to the next one (most free space) on removal / failure / eject / full,
+    # and fall back to the SD card only when no stick qualifies.
     def _sd_volume(self, cfg) -> dict:
         key = str(config_mod.data_dir(cfg))
         cached = getattr(self, "_sd_volume_cache", None)
@@ -1240,74 +1341,205 @@ class CaptureService:
             return self._refresh_usb(cfg)
         return dict(self._usb)
 
+    @staticmethod
+    def _stick_brief(s: dict) -> dict:
+        return {k: s.get(k) for k in ("key", "label", "uuid", "fstype", "size_mb", "free_mb", "usable", "reason")}
+
+    def _check_stick(self, st: dict, cfg: dict) -> bool:
+        """Once-per-mount write test + marker, I/O errors, ENOSPC and the free-space floor of one
+        mounted stick. Sets st["usable"]. Returns True if this is a new mount. Caller holds the lock."""
+        key = st["key"]
+        mkey = (key, st.get("device"), st.get("uuid"))
+        new = self._usb_mount_keys.get(key) != mkey
+        if new:
+            self._usb_mount_keys[key] = mkey
+            for d in (self._usb_write, self._usb_io_error, self._usb_enospc, self._usb_marker):
+                d.pop(key, None)
+        usable = st["reason"] is None and key not in self._usb_ejecting
+        if usable and key not in self._usb_write:
+            self._usb_write[key] = usb_storage.write_test(self._stick_dir(key, cfg))
+            if self._usb_write[key][0]:
+                try:
+                    marker = usb_storage.read_marker(st["mount_point"])
+                    if marker is None and usb_storage.write_marker(st["mount_point"], cfg["camera_id"]):
+                        marker = cfg["camera_id"]
+                    self._usb_marker[key] = marker
+                except OSError as exc:  # e.g. ext4 root owned by root: harmless
+                    log.info("could not write %s on %s: %s", usb_storage.MARKER_NAME, key, exc)
+        wt = self._usb_write.get(key)
+        if usable and wt and not wt[0]:
+            usable = False
+            st["reason"] = f"write test failed: {wt[1]}"
+        if usable and self._usb_io_error.get(key):
+            usable = False
+            st["reason"] = f"I/O error: {self._usb_io_error[key]}"
+        if key in self._usb_enospc:
+            at = self._usb_enospc[key]
+            if st.get("free_mb") is not None and at is not None and st["free_mb"] > at + ENOSPC_CLEAR_MB:
+                self._usb_enospc.pop(key)  # space was freed (files deleted on a PC)
+            elif usable:
+                usable = False
+                st["reason"] = "full (no space left on the stick)"
+        if usable and st.get("free_mb") is not None and st["free_mb"] < cfg["storage"]["min_free_mb"]:
+            usable = False
+            st["reason"] = "full"
+        st["full"] = str(st.get("reason") or "").startswith("full")
+        st["usable"] = usable
+        st["marker_camera_id"] = self._usb_marker.get(key)
+        st["write_test"] = None if wt is None else ("ok" if wt[0] else wt[1])
+        return new
+
+    def _ejected_match(self, cand: dict):
+        for key, ej in self._usb_ejected.items():
+            if cand.get("path") == ej.get("device") and (not ej.get("uuid") or cand.get("uuid") == ej.get("uuid")):
+                return key
+        return None
+
     def _refresh_usb(self, cfg=None, force: bool = False, log_events: bool = True) -> dict:
-        """Probe the stick, run the once-per-mount write test, and log transitions
-        (usb_ready / usb_lost / usb_removed / usb_unavailable) to events.csv."""
+        """Probe every mounted stick, run the once-per-mount write tests, choose / keep the active
+        stick, and log transitions (usb_detected / usb_selected / usb_switched / usb_ready /
+        usb_lost / usb_removed / usb_unavailable) to events.csv."""
         cfg = cfg or self.cfg
         u = cfg["storage"]["usb"]
         events = []
+        kick_migration = False
         with self._usb_refresh_lock:
             if not u["enabled"]:
-                self._usb = {"enabled": False, "usable": False, "reason": "disabled"}
+                self._usb = {"enabled": False, "usable": False, "reason": "disabled", "sticks": [], "detected": []}
                 self._usb_was_usable = None
+                self._usb_active = None
                 self._usb_checked = time.monotonic()
                 return dict(self._usb)
-            st = usb_storage.probe(u["mount_point"], u["label"])
-            st["enabled"] = True
-            key = (st["device"], st["uuid"]) if st["mounted"] else None
-            ej = self._usb_ejected
-            if ej and not st["mounted"] and not st["device_present"]:
-                self._usb_ejected = None  # the ejected stick has been pulled out
-                events.append(("usb_removed", {"label": ej.get("label"), "ejected_utc": ej.get("utc")}, ("sd",)))
-            elif ej and st["mounted"] and not self._usb_ejecting:
-                self._usb_ejected = None  # a stick is mounted again (new stick, or "Mount" pressed)
-            if key != self._usb_mount_key:
-                self._usb_mount_key = key
-                self._usb_write = None
-                self._usb_io_error = None
-                self._usb_marker = None
-            usable = bool(st["mounted"]) and st["reason"] is None and not self._usb_ejecting
-            if usable and self._usb_write is None:
-                self._usb_write = usb_storage.write_test(self._dir_for("usb", cfg))
-                if self._usb_write[0]:
-                    try:
-                        marker = usb_storage.read_marker(u["mount_point"])
-                        if marker is None:
-                            usb_storage.write_marker(u["mount_point"], cfg["camera_id"])
-                            marker = cfg["camera_id"]
-                        self._usb_marker = marker
-                    except OSError as exc:
-                        log.warning("could not write %s: %s", usb_storage.MARKER_NAME, exc)
-            if usable and self._usb_write and not self._usb_write[0]:
-                usable = False
-                st["reason"] = f"write test failed: {self._usb_write[1]}"
-            if usable and self._usb_io_error:
-                usable = False
-                st["reason"] = f"I/O error: {self._usb_io_error}"
-            if usable and st["free_mb"] is not None and st["free_mb"] < cfg["storage"]["min_free_mb"]:
-                usable = False
-                st["reason"] = "full"
-            if not st["mounted"] and self._usb_ejected:
-                st["reason"] = "ejected"
-            st.update(usable=usable, ejected=bool(self._usb_ejected), ejecting=self._usb_ejecting,
-                      safe_to_remove=bool(self._usb_ejected) and not st["mounted"],
-                      marker_camera_id=self._usb_marker,
-                      write_test=None if self._usb_write is None else ("ok" if self._usb_write[0] else self._usb_write[1]))
-            prev = self._usb_was_usable
-            self._usb_was_usable = usable
+            mp = u["mount_point"]
+            try:
+                raw = usb_storage.list_sticks(mp)
+            except OSError:
+                raw = []
+            try:
+                cands = usb_storage.candidate_devices(u["label"], mp) or {}
+            except Exception:  # lsblk missing / odd output: detection falls back to the helper
+                log.exception("USB device detection failed")
+                cands = {}
+            sticks = []
+            for s in raw:
+                st = usb_storage.probe_stick(s, u["label"])
+                if self._check_stick(st, cfg) and not st.get("stale"):
+                    events.append(("usb_detected", {
+                        "key": st["key"], "label": st.get("label") or "unnamed", "uuid": st.get("uuid"),
+                        "fstype": st.get("fstype"), "size_mb": st.get("size_mb"), "free_mb": st.get("free_mb"),
+                        "writable": bool(st.get("writable")), "usable": st["usable"], "reason": st.get("reason"),
+                        "detected_because": st.get("detect_reason"), "read_only_reason": st.get("ro_reason"),
+                        "fsck": st.get("fsck")}, ("sd", "usb")))
+                sticks.append(st)
+            by_key = {s["key"]: s for s in sticks}
+            eligible = [c for c in (cands.get("eligible") or []) if not c.get("mounted_at")]
+            present = {(c.get("path"), c.get("uuid")) for c in (cands.get("eligible") or [])}
+            for key, ej in list(self._usb_ejected.items()):
+                if key in by_key and not by_key[key].get("stale") and key not in self._usb_ejecting:
+                    del self._usb_ejected[key]  # mounted again (re-plugged, or "Mount" pressed)
+                elif key not in by_key and not any(p == ej.get("device") for p, _ in present):
+                    del self._usb_ejected[key]  # the ejected stick has been pulled out
+                    events.append(("usb_removed", {"key": key, "label": ej.get("label"), "ejected_utc": ej.get("utc")},
+                                   ("sd",)))
+            pending = [c for c in eligible if self._ejected_match(c) is None]
+
+            # -- the active stick: keep it while it works; else the one with the most free space
+            usable = [s for s in sticks if s["usable"]]
+            prev_key = self._usb_active
+            prev = by_key.get(prev_key) if prev_key else None
+            new_key, why = (prev_key, None) if prev is not None and prev["usable"] else (None, None)
+            if new_key is None and usable:
+                best = max(usable, key=lambda s: (s.get("free_mb") or 0.0, s["key"]))
+                new_key = best["key"]
+                why = ("most free space of %d usable sticks" % len(usable)) if len(usable) > 1 else "the only usable stick"
+            elif new_key is not None and u["prefer_new_larger"]:
+                newer = [s for s in usable if s["key"] not in self._usb_seen
+                         and (s.get("free_mb") or 0.0) > (prev.get("free_mb") or 0.0)]
+                if newer:
+                    new_key = max(newer, key=lambda s: s.get("free_mb") or 0.0)["key"]
+                    why = "prefer_new_larger: a newly plugged-in stick has more free space"
+            self._usb_seen = set(by_key)
+            if new_key != prev_key:
+                self._usb_active = new_key
+                old = prev or self._usb_last_sticks.get(prev_key) or {"key": prev_key}
+                if prev_key in self._usb_ejected:
+                    from_reason = "ejected"
+                elif prev is None:
+                    from_reason = "removed"
+                elif why and why.startswith("prefer_new_larger"):
+                    from_reason = why
+                else:
+                    from_reason = prev.get("reason") or "not usable"
+                if new_key is not None:
+                    chosen = by_key[new_key]
+                    events.append(("usb_selected", {
+                        "active": new_key, "label": chosen.get("label") or "unnamed", "uuid": chosen.get("uuid"),
+                        "free_mb": chosen.get("free_mb"), "reason": why,
+                        "candidates": [self._stick_brief(s) for s in sticks]}, ("usb", "sd")))
+                    if prev_key is not None:
+                        events.append(("usb_switched", {
+                            "from": {"key": prev_key, "label": old.get("label"), "uuid": old.get("uuid")},
+                            "to": {"key": new_key, "label": chosen.get("label"), "uuid": chosen.get("uuid"),
+                                   "free_mb": chosen.get("free_mb")},
+                            "reason": from_reason}, ("usb", "sd")))
+                self._usb_switch_reason = from_reason if prev_key is not None else None
+            active = by_key.get(self._usb_active) if self._usb_active else None
+            self._usb_last_sticks = {k: dict(v) for k, v in by_key.items()}
+            usable_keys = {s["key"] for s in usable}
+            if u["auto_migrate"] and usable_keys - self._usb_usable_keys:
+                kick_migration = True
+            self._usb_usable_keys = usable_keys
+
+            # -- flattened state: the active stick (else the first mounted one) + all sticks
+            display = active or next((s for s in sticks if not s.get("stale")), None) or (sticks[0] if sticks else None)
+            st = dict(display) if display else {
+                "key": None, "mount_point": mp, "mounted": False, "writable": False, "read_only": False,
+                "device": None, "fstype": None, "label": None, "uuid": None, "label_ok": False,
+                "size_mb": None, "free_mb": None, "stale": False, "marker_camera_id": None, "write_test": None}
+            is_usable = active is not None and not self._usb_ejecting.intersection({active["key"]})
+            if is_usable:
+                st["reason"] = None
+            elif display is None:
+                st["reason"] = ("ejected" if self._usb_ejected and not pending
+                                else "detected, mounting..." if pending else "missing")
+            if self._usb_active and self._usb_active in self._usb_ejecting:
+                st["reason"] = "ejecting"
+            mounted_keys = set(by_key)
+            st.update(
+                enabled=True, usable=is_usable, active_key=self._usb_active if is_usable else None,
+                chosen_because=self._usb_choice_reason(active, why),
+                sticks=[dict(s, active=(s["key"] == self._usb_active and is_usable)) for s in sticks],
+                detected=[{"path": c.get("path"), "label": c.get("label"), "uuid": c.get("uuid"),
+                           "fstype": c.get("fstype"), "size_mb": round((c.get("size") or 0) / 1048576, 1),
+                           "read_only_reason": c.get("ro_reason")} for c in pending],
+                excluded=list(cands.get("excluded") or []),
+                device_present=bool(sticks) or bool(pending),
+                ejected=bool(self._usb_ejected), ejecting=bool(self._usb_ejecting),
+                safe_to_remove=any(k not in mounted_keys for k in self._usb_ejected),
+                stale=bool(display and display.get("stale")),
+                switch_reason=self._usb_switch_reason)
+            if why:
+                self._usb_why = why
+            prev_usable = self._usb_was_usable
+            self._usb_was_usable = is_usable
             self._usb = st
             self._usb_checked = time.monotonic()
-            base = {"label": st["label"], "uuid": st["uuid"], "device": st["device"], "reason": st["reason"]}
-            if prev is not True and usable:
-                events.append(("usb_ready", dict(base, fstype=st["fstype"], size_mb=st["size_mb"], free_mb=st["free_mb"],
-                                                 resumed=prev is False, marker_camera_id=self._usb_marker), ("usb", "sd")))
-            elif prev is True and not usable and st["reason"] != "ejected":
+            base = {"key": st.get("key"), "label": st.get("label"), "uuid": st.get("uuid"), "device": st.get("device"),
+                    "reason": st["reason"]}
+            if is_usable:
+                self._mark_usb_used(cfg)
+            if prev_usable is not True and is_usable:
+                events.append(("usb_ready", dict(
+                    base, label=st.get("label") or "unnamed", fstype=st.get("fstype"), size_mb=st.get("size_mb"),
+                    free_mb=st.get("free_mb"), chosen_because=st["chosen_because"], resumed=prev_usable is False,
+                    marker_camera_id=st.get("marker_camera_id")), ("usb", "sd")))
+            elif prev_usable is True and not is_usable and st["reason"] not in ("ejected", "ejecting"):
                 with self._state_lock:
                     last = (self._last or {}).get("path")
                 events.append(("usb_lost", dict(base, fallback=u["fallback"], last_frame=last), ("sd",)))
-            elif prev is None and not usable:
+            elif prev_usable is None and not is_usable and (sticks or pending or self._usb_expected(cfg)):
                 events.append(("usb_unavailable", dict(base, fallback=u["fallback"]), ("sd",)))
-            changed = prev is not None and prev != usable
+            changed = (prev_usable is not None and prev_usable != is_usable) or any(e[0] == "usb_switched" for e in events)
         if changed:
             self._counts_cache.clear()
         if log_events:
@@ -1315,23 +1547,65 @@ class CaptureService:
                 if event == "usb_ready":
                     details["pending_sd_photos"] = self._photo_count("sd", cfg)
                 self.log_event(event, details, media=media)
+            if kick_migration:
+                self._kick_auto_migration()
         return dict(st)
 
+    def _usb_expected(self, cfg) -> bool:
+        """Is a missing stick worth a warning (and the SD reserve)? Only once a stick has been used by
+        this camera (remembered in data_dir/.usb-used, also across restarts), or with required: true /
+        fallback: skip. A camera that never had a stick behaves exactly like an SD-only camera."""
+        u = cfg["storage"]["usb"]
+        if u["required"] or u["fallback"] == "skip":
+            return True
+        if self._usb_used is None:
+            self._usb_used = (config_mod.data_dir(cfg) / USB_USED_MARKER).exists()
+        return self._usb_used
+
+    def _mark_usb_used(self, cfg) -> None:
+        if self._usb_used:
+            return
+        self._usb_used = True
+        try:
+            d = config_mod.data_dir(cfg)
+            d.mkdir(parents=True, exist_ok=True)
+            (d / USB_USED_MARKER).write_text("A USB stick has been used by this camera: a missing stick is a "
+                                             "warning from now on.\n", encoding="utf-8")
+        except OSError:
+            log.warning("could not write %s", USB_USED_MARKER)
+
+    def _usb_choice_reason(self, active, why) -> str:
+        if not active:
+            return None
+        parts = [why or getattr(self, "_usb_why", None) or "kept: still working",
+                 active.get("detect_reason") or f"USB stick, {active.get('fstype')}"]
+        return "; ".join(p for p in parts if p)
+
+    def _stick_dir(self, key, cfg=None) -> Path:
+        cfg = cfg or self.cfg
+        base = Path(cfg["storage"]["usb"]["mount_point"])
+        if key:
+            base = base / key
+        return base / usb_storage.USB_SUBDIR / cfg["camera_id"]
+
     def _select_storage(self, cfg: dict):
-        """Target of the next capture: {"medium", "name", "dir", "min_free_mb", "label", "uuid",
-        "warning"}; None when the stick is unavailable and storage.usb.fallback is "skip"."""
+        """Target of the next capture: {"medium", "key", "name", "dir", "min_free_mb", "label", "uuid",
+        "warning"}; None when no stick is usable and storage.usb.fallback is "skip"."""
         st_cfg, u = cfg["storage"], cfg["storage"]["usb"]
-        sd = dict(self._sd_volume(cfg), medium="sd", name="SD card", dir=self._dir_for("sd", cfg),
+        sd = dict(self._sd_volume(cfg), medium="sd", key=None, name="SD card", dir=self._dir_for("sd", cfg),
                   min_free_mb=st_cfg["min_free_mb"], warning=None)
         if not u["enabled"]:
             return sd
         usb = self._refresh_usb(cfg)
-        if usb.get("usable"):
-            return {"medium": "usb", "name": f"USB stick {usb.get('label')}", "dir": self._dir_for("usb", cfg),
-                    "min_free_mb": st_cfg["min_free_mb"], "label": usb.get("label"), "uuid": usb.get("uuid"),
-                    "warning": None}
+        if usb.get("usable") and usb.get("active_key"):
+            key = usb["active_key"]
+            return {"medium": "usb", "key": key, "name": f"USB stick {usb.get('label') or 'unnamed'}",
+                    "dir": self._stick_dir(key, cfg), "min_free_mb": st_cfg["min_free_mb"],
+                    "label": usb.get("label"), "uuid": usb.get("uuid"), "warning": None}
         if u["fallback"] == "skip":
             return None
+        if not self._usb_expected(cfg) and not usb.get("sticks"):
+            return sd  # never had a stick: an ordinary SD-card camera
         # Falling back to the card the OS runs from: keep an extra reserve free.
         sd["min_free_mb"] = st_cfg["min_free_mb"] + u["sd_reserve_mb"]
         sd["warning"] = f"USB stick {usb.get('reason') or 'missing'}, saving to SD"
@@ -1374,26 +1648,26 @@ class CaptureService:
                 log.exception("USB monitor failed")
 
     def _usb_tick(self) -> dict:
-        """One poll: refresh the state; mount a plugged-in stick that is not mounted (unless it was
-        just ejected); clean up the dead mount of a stick pulled out without ejecting."""
+        """One poll: refresh the state and the storage alerts; run the helper's ``mount`` when a
+        supported stick is plugged in but not mounted (unless it was just ejected) or a stick was
+        pulled out without eject (``mount`` also detaches such dead mounts)."""
         cfg = self.cfg
         if not cfg["storage"]["usb"]["enabled"]:
             return self._usb_state(cfg)
         st = self._refresh_usb(cfg)
+        try:
+            self.storage_status(cfg)  # logs usb_full / usb_nearly_full episodes even with no browser open
+        except Exception:
+            log.exception("storage alerts failed")
         now = time.monotonic()
         if now - self._usb_mount_try < USB_MOUNT_RETRY_S:
             return st
-        action = None
-        if st.get("stale"):
-            action = "umount"
-        elif not st.get("mounted") and st.get("device_present") and not self._usb_ejected:
-            action = "mount"
-        if action:
+        if any(s.get("stale") for s in st.get("sticks") or []) or st.get("detected"):
             self._usb_mount_try = now
-            ok, msg = usb_storage.run_helper(action)
-            (log.info if ok else log.warning)("trellis-usb %s: %s", action, msg)
+            ok, msg = usb_storage.run_helper("mount")
+            (log.info if ok else log.warning)("trellis-usb mount: %s", msg)
             st = self._refresh_usb(cfg, force=True)
-            if ok and action == "mount":
+            if ok:
                 self._rescan()
         return st
 
@@ -1402,90 +1676,289 @@ class CaptureService:
         with self._state_lock:
             self._count, self._last = count, last
 
-    def eject_usb(self) -> dict:
-        """Safe eject: cancel a running migration, wait for an in-progress capture, log the event
-        (on the stick and the SD card), sync, unmount. Until a stick is mounted again, captures
-        follow storage.usb.fallback."""
+    def eject_usb(self, key: str = None) -> dict:
+        """Safe eject of the ACTIVE stick (or stick ``key``): cancel a running migration, wait for an
+        in-progress capture, log the event (on the stick and the SD card), sync, unmount. Photos then
+        go to the next stick with the most free space, else follow storage.usb.fallback."""
         cfg = self.cfg
         u = cfg["storage"]["usb"]
         if not u["enabled"]:
             raise ValueError("USB storage is not enabled (storage.usb.enabled)")
+        if key is not None and (not isinstance(key, str) or not usb_storage.KEY_RE.match(key)):
+            raise ValueError("bad stick key")
         self._cancel_migration()
         with self._capture_lock:  # the scheduler pauses here until the current capture is stored
             st = self._refresh_usb(cfg, force=True)
-            if not st.get("mounted"):
+            sticks = st.get("sticks") or []
+            if key is None:
+                key = st.get("active_key") or (sticks[0]["key"] if sticks else None)
+            target = next((s for s in sticks if s["key"] == key), None)
+            if target is None:
+                if key is not None and sticks:
+                    raise ValueError(f"no USB stick {key!r} is mounted")
                 return {"ok": True, "safe_to_remove": True, "message": "No USB stick is mounted - safe to remove.",
                         "usb": st}
-            usb_dir = self._dir_for("usb", cfg)
-            photos = usb_storage.list_photos(usb_dir)
+            photos = usb_storage.list_photos(self._stick_dir(key, cfg))
             last_frame = f"{photos[-1][0]}/{photos[-1][1]}.jpg" if photos else None
-            details = {"label": st.get("label"), "uuid": st.get("uuid"), "photo_count": len(photos),
-                       "last_frame": last_frame, "fallback": u["fallback"]}
+            name = target.get("label") or "unnamed"
+            details = {"key": key, "label": target.get("label"), "uuid": target.get("uuid"),
+                       "photo_count": len(photos), "last_frame": last_frame, "fallback": u["fallback"],
+                       "active": key == st.get("active_key")}
             self.log_event("usb_eject", details, media=("usb", "sd"))
             with self._usb_refresh_lock:
-                self._usb_ejecting = True
-                self._usb_ejected = {"device": st.get("device"), "label": st.get("label"),
-                                     "utc": _utc_iso(time.time()), "photo_count": len(photos), "last_frame": last_frame}
+                self._usb_ejecting.add(key)
+                self._usb_ejected[key] = {"device": target.get("device"), "uuid": target.get("uuid"),
+                                          "label": target.get("label"), "utc": _utc_iso(time.time()),
+                                          "photo_count": len(photos), "last_frame": last_frame}
             try:
                 usb_storage.sync_all()
-                ok, msg = usb_storage.run_helper("umount")
+                ok, msg = usb_storage.run_helper("umount", key)
             finally:
                 with self._usb_refresh_lock:
-                    self._usb_ejecting = False
+                    self._usb_ejecting.discard(key)
             if not ok:
                 with self._usb_refresh_lock:
-                    self._usb_ejected = None
+                    self._usb_ejected.pop(key, None)
                 self._refresh_usb(cfg, force=True)
-                self.log_event("usb_eject_failed", {"error": msg}, media=("usb", "sd"))
+                self.log_event("usb_eject_failed", {"key": key, "error": msg}, media=("usb", "sd"))
                 raise RuntimeError(f"Could not unmount the USB stick: {msg}")
             st = self._refresh_usb(cfg, force=True)
             self._counts_cache.clear()
             self._rescan()
-        fb = ("new photos are saved to the SD card" if u["fallback"] == "sd"
-              else "photos are NOT saved (fallback: skip)")
-        return {"ok": True, "safe_to_remove": not st.get("mounted"), "photo_count": len(photos),
-                "last_frame": last_frame,
-                "message": f"Safe to remove the USB stick ({len(photos)} photos on it). Until a stick is "
-                           f"inserted again {fb}.", "usb": st}
+        gone = not any(s["key"] == key for s in st.get("sticks") or [])
+        if st.get("usable"):
+            then = f"New photos go to USB stick '{st.get('label') or 'unnamed'}'."
+        elif u["fallback"] == "sd":
+            then = "Until a stick is inserted again new photos are saved to the SD card."
+        else:
+            then = "Until a stick is inserted again photos are NOT saved (fallback: skip)."
+        return {"ok": True, "safe_to_remove": gone, "key": key, "photo_count": len(photos), "last_frame": last_frame,
+                "message": f"Safe to remove USB stick '{name}' ({len(photos)} photos on it). {then}", "usb": st}
 
     def mount_usb(self) -> dict:
-        """Mount the stick again without pulling it out (after an eject), via the root helper."""
+        """Mount ejected sticks again without pulling them out, via the root helper."""
         cfg = self.cfg
         if not cfg["storage"]["usb"]["enabled"]:
             raise ValueError("USB storage is not enabled (storage.usb.enabled)")
         with self._usb_refresh_lock:
-            self._usb_ejected = None
+            self._usb_ejected.clear()
+        self._usb_mount_try = time.monotonic()
+        ok, msg = usb_storage.run_helper("mount", "all")
         st = self._refresh_usb(cfg, force=True)
-        if not st.get("mounted"):
-            self._usb_mount_try = time.monotonic()
-            ok, msg = usb_storage.run_helper("mount")
-            st = self._refresh_usb(cfg, force=True)
-            if not ok or not st.get("mounted"):
-                raise RuntimeError(f"Could not mount the USB stick: {msg}")
+        if not st.get("sticks"):
+            raise RuntimeError(f"Could not mount the USB stick: {msg}")
         self._rescan()
         return {"ok": True, "usb": st}
+
+    # -- storage alerts (Status banner, diagnose.sh, BLE) -----------------------------
+    def _storage_alerts(self, cfg, active, usb_block, sd_block, raw_warning, error=None) -> list:
+        """[{level, code, message, since, active, action, raw_paused, target?, days_left?, hours_left?}].
+
+        Codes: usb_nearly_full (warning: the active stick has < 1 day of capture left at the current
+        settings, RAW + averaging included, or < 5 % free), usb_full (critical: a stick reached
+        min_free_mb or a write failed with ENOSPC), all_full (critical: every stick full and the SD
+        card at its reserve / fallback skip), usb_required (critical), sd_reserve (critical: saving to
+        the SD card and it reached its reserve), sd_nearly_full (warning: < 1 day left on the SD
+        fallback), raw_paused (warning), usb_missing (info: no stick, saving to the SD card).
+        ``action``: what the camera does now - "switched" (to stick ``target``), "sd" or "skip"."""
+        out = []
+        if not usb_block:
+            return out
+        sticks = usb_block.get("sticks") or []
+        full = [s for s in sticks if s.get("full")]
+        pending = sd_block.get("pending_migration") or 0
+        waiting = (f" {pending} photo{'s' if pending != 1 else ''} on the SD card wait to be moved to a stick."
+                   if pending else "")
+        sd_full = (isinstance(sd_block.get("free_mb"), (int, float))
+                   and sd_block["free_mb"] < sd_block.get("min_free_mb", 0))
+        action = {"usb": None, "sd": "sd"}.get(active, "skip")  # usb_full on another stick: "switched"
+        raw_paused = bool(sd_block.get("raw_paused") if active == "sd" else usb_block.get("raw_paused") if active == "usb"
+                          else False)
+        sd_days = sd_block.get("days_remaining")
+        target = (usb_block.get("label") or "unnamed") if active == "usb" else None
+
+        def add(level, code, msg, days=None, **extra):
+            a = {"level": level, "code": code, "message": msg, "active": True, "action": action,
+                 "raw_paused": raw_paused}
+            if a["action"] is None:
+                del a["action"]
+            if target and code in ("usb_full",):
+                a["target"] = target
+            if isinstance(days, (int, float)):
+                a["days_left"] = round(days, 1)
+                a["hours_left"] = max(0, round(days * 24))
+            a.update(extra)
+            out.append(a)
+
+        if full and active != "usb" and (sd_full or active == "none"):
+            add("critical", "all_full", "All USB sticks are full and the SD card reached its reserve: photos are NOT "
+                "being saved. Plug in a stick with free space." + waiting, sd_days if active == "sd" else None)
+        elif full:
+            names = ", ".join(f"'{s.get('label') or 'unnamed'}'" for s in full)
+            if active == "usb":
+                did = f"switched to stick '{target}' ({usb_storage.fmt_size(usb_block.get('free_mb'))} free)"
+                days = usb_block.get("days_remaining")
+            elif active == "sd":
+                did = ("saving to the SD card" + (f": {fmt_left(sd_days)} left there"
+                                                  if isinstance(sd_days, (int, float)) else "")
+                       + (", RAW paused" if sd_block.get("raw_paused") else ""))
+                days = sd_days
+            else:
+                did, days = "photos are being skipped (fallback: skip)", None
+            add("critical", "usb_full", f"USB stick {names} full: {did}." + waiting, days,
+                **({"action": "switched"} if active == "usb" else {}))
+        elif active == "sd" and sd_full:
+            add("critical", "sd_reserve", "No usable USB stick and the SD card reached its reserve: photos are NOT "
+                "being saved. Plug in a USB stick." + waiting, sd_days)
+        if error and usb_block.get("required"):
+            add("critical", "usb_required", error)
+        if active == "usb" and usb_block.get("usable"):
+            days = usb_block.get("days_remaining")
+            size, free = usb_block.get("size_mb"), usb_block.get("free_mb")
+            pct = (100.0 * free / size) if isinstance(size, (int, float)) and size > 0 and free is not None else None
+            if (isinstance(days, (int, float)) and days < NEARLY_FULL_DAYS) or (pct is not None and pct < NEARLY_FULL_PCT):
+                left = f"{fmt_left(days)} left" if isinstance(days, (int, float)) else f"{pct:.0f} % free"
+                a_target = target
+                add("warning", "usb_nearly_full", f"USB stick '{a_target}' nearly full: {left}. "
+                    "Plug in another stick or swap it.", days, target=a_target)
+        if active == "sd" and not sd_full and isinstance(sd_days, (int, float)) and sd_days < NEARLY_FULL_DAYS:
+            add("warning", "sd_nearly_full", f"Saving to the SD card and it is nearly full: "
+                f"{fmt_left(sd_days)} left. Plug in a USB stick.", sd_days)
+        if raw_warning:
+            add("warning", "raw_paused", raw_warning)
+        if active == "sd" and not full and not sticks and usb_block.get("reason") in ("missing", "ejected") \
+                and self._usb_expected(cfg):
+            add("info", "usb_missing", f"No USB stick ({usb_block.get('reason')}): saving to the SD card"
+                + (f", {fmt_left(sd_days)} left there." if isinstance(sd_days, (int, float)) else "."), sd_days)
+        with self._alerts_lock:
+            now = _utc_iso(time.time())
+            for a in out:
+                a["since"] = self._alerts_since.get(a["code"]) or now
+        return out
+
+    def _track_alerts(self, alerts: list) -> None:
+        """Log each alert episode once (usb_full / usb_nearly_full / all_full) and usb_full_resolved."""
+        events = []
+        now = _utc_iso(time.time())
+        with self._alerts_lock:
+            current = {a["code"]: a for a in alerts}
+            for code, a in current.items():
+                if code not in self._alerts_since:
+                    self._alerts_since[code] = a["since"] = now
+                    if code in ALERT_EVENT_CODES:
+                        events.append((code, {"level": a["level"], "message": a["message"]}))
+            for code in list(self._alerts_since):
+                if code not in current:
+                    since = self._alerts_since.pop(code)
+                    if code in ("usb_full", "all_full"):
+                        events.append(("usb_full_resolved", {"code": code, "since": since}))
+        for event, details in events:
+            self.log_event(event, details, media=("usb", "sd"))
 
     # -- migration SD -> USB ----------------------------------------------------------
     def migration_status(self) -> dict:
         with self._mig_lock:
             return dict(self._mig)
 
-    def start_migration(self, wait: bool = False) -> dict:
-        """Move every photo from the SD data_dir to the USB stick (background thread)."""
+    def _kick_auto_migration(self) -> None:
+        """storage.usb.auto_migrate: a stick became usable - move waiting SD photos in the background."""
+        if self._stop.is_set() and self._thread is not None:
+            return
+        try:
+            if usb_storage.count_photos(self._dir_for("sd")) == 0:
+                return
+        except OSError:
+            return
+
+        def run():
+            try:
+                self.start_migration(auto=True)
+            except Exception as exc:  # no room anywhere, stick gone again, ...: next trigger retries
+                log.info("automatic move of SD photos not started: %s", exc)
+
+        t = threading.Thread(target=run, name="usb-auto-migrate", daemon=True)
+        self._auto_mig_thread = t
+        t.start()
+
+    def _migration_plan(self, cfg: dict, st: dict, items: list) -> dict:
+        """Which stick the SD photos go to and how many fit: the active stick if it has room for all
+        of them plus the reserve, else another usable stick that has; else as many as fit (oldest days
+        first) on the stick with the most free space. Reserve: min_free_mb + max(migrate_reserve_mb,
+        ~1 day of capture at the current settings)."""
+        sd = self._dir_for("sd", cfg)
+        sizes = []
+        for day, stem in items:
+            n = 0
+            for p in (sd / day / f"{stem}.jpg", sd / day / f"{stem}.dng", sd / day / f"{stem}.json",
+                      sd / THUMBS_DIR / day / f"{stem}.jpg"):
+                try:
+                    n += p.stat().st_size
+                except OSError:
+                    pass
+            sizes.append(n)
+        total = sum(sizes)
+        per_day = storage_estimate(cfg)["mb_per_day"]
+        u = cfg["storage"]["usb"]
+        reserve_mb = cfg["storage"]["min_free_mb"] + max(float(u["migrate_reserve_mb"]), float(per_day))
+        usable = [s for s in st.get("sticks") or [] if s.get("usable")]
+        active = st.get("active_key")
+        order = sorted(usable, key=lambda s: (s["key"] != active, -(s.get("free_mb") or 0.0)))
+
+        def room(s):
+            return max(0.0, ((s.get("free_mb") or 0.0) - reserve_mb) * 1048576.0)
+
+        plan = {"items": [], "total": len(items), "bytes_total": total, "reserve_mb": round(reserve_mb, 1),
+                "key": None, "partial": False}
+        for s in order:
+            if room(s) >= total:
+                plan.update(key=s["key"], items=list(items), bytes=total, free_mb=s.get("free_mb"))
+                return plan
+        if not order:
+            return plan
+        best = max(order, key=lambda s: s.get("free_mb") or 0.0)
+        cap, used, take = room(best), 0, []
+        for item, size in zip(items, sizes):  # oldest first
+            if used + size > cap:
+                break
+            used += size
+            take.append(item)
+        plan.update(key=best["key"], items=take, bytes=used, free_mb=best.get("free_mb"), partial=True)
+        return plan
+
+    def start_migration(self, wait: bool = False, auto: bool = False) -> dict:
+        """Move the photos from the SD data_dir to a USB stick (background thread): verified copy,
+        then delete from the SD card. Resumable; never overwrites a file."""
         cfg = self.cfg
         with self._mig_lock:
             if self._mig["running"]:
                 return dict(self._mig)
             if not cfg["storage"]["usb"]["enabled"]:
                 raise ValueError("USB storage is not enabled (storage.usb.enabled)")
-            st = self._refresh_usb(cfg, force=True)
-            if not st.get("usable"):
+            st = self._refresh_usb(cfg, force=True, log_events=not auto)
+            if not any(s.get("usable") for s in st.get("sticks") or []):
                 raise RuntimeError(f"USB stick not ready ({st.get('reason')})")
             items = usb_storage.list_photos(self._dir_for("sd", cfg))
-            self._mig = {"running": True, "total": len(items), "done": 0, "failed": 0, "bytes": 0, "error": None,
-                         "started_utc": _utc_iso(time.time()), "finished_utc": None, "cancelled": False}
+            if auto and not items:
+                return dict(self._mig)
+            plan = self._migration_plan(cfg, st, items)
+            if plan["key"] is None or (items and not plan["items"]):
+                msg = (f"no USB stick has room for the {len(items)} SD photos (keeping {plan['reserve_mb']:.0f} MB "
+                       "free on the stick for new photos)")
+                self._mig.update(partial={"moved": 0, "remaining": len(items), "reserve_mb": plan["reserve_mb"],
+                                          "utc": _utc_iso(time.time())})
+                if not self._mig_no_room_logged:
+                    self._mig_no_room_logged = True
+                    self.log_event("usb_migrate_partial", {"planned": 0, "total": len(items),
+                                                           "remaining": len(items), "reserve_mb": plan["reserve_mb"]},
+                                   media=("usb", "sd"))
+                raise RuntimeError(msg)
+            self._mig_no_room_logged = False
+            self._mig = {"running": True, "total": len(plan["items"]), "pending_total": len(items), "done": 0,
+                         "failed": 0, "bytes": 0, "error": None, "started_utc": _utc_iso(time.time()),
+                         "finished_utc": None, "cancelled": False, "auto": auto, "target": plan["key"],
+                         "partial": None}
             self._mig_cancel.clear()
-            t = threading.Thread(target=self._migrate, args=(cfg, items), name="usb-migrate", daemon=True)
+            t = threading.Thread(target=self._migrate, args=(cfg, plan), name="usb-migrate", daemon=True)
             self._mig_thread = t
             t.start()
         if wait:
@@ -1502,60 +1975,80 @@ class CaptureService:
         if t is not None and t.is_alive() and t is not threading.current_thread():
             t.join(timeout=300)
 
-    def _migrate(self, cfg: dict, items: list) -> None:
-        sd, usb = self._dir_for("sd", cfg), self._dir_for("usb", cfg)
-        st = self._usb_state(cfg)
-        vol = {"label": st.get("label"), "uuid": st.get("uuid")}
+    def _wait_for_capture(self) -> None:
+        """Migration yields to captures: wait while one is pending or running (scheduled shots on time)."""
+        while self._capture_pending > 0 and not self._mig_cancel.is_set() and not self._stop.is_set():
+            time.sleep(0.02)
+
+    def _migrate(self, cfg: dict, plan: dict) -> None:
+        _lower_thread_priority()
+        items, key = plan["items"], plan["key"]
+        sd, usb = self._dir_for("sd", cfg), self._stick_dir(key, cfg)
+        stick = next((s for s in self._usb.get("sticks") or [] if s["key"] == key), {})
+        vol = {"key": key, "label": stick.get("label"), "uuid": stick.get("uuid")}
+        floor = plan["reserve_mb"]
         done = failed = nbytes = 0
         error, batch = None, []
-        self.log_event("usb_migration_start", {"photos": len(items), "label": vol["label"], "uuid": vol["uuid"]},
+        t0 = time.monotonic()
+        self.log_event("usb_migrate_start", {"photos": len(items), "pending_on_sd": plan["total"],
+                                             "bytes": plan.get("bytes"), "stick": vol, "reserve_mb": floor,
+                                             "partial": plan["partial"], "auto": self._mig.get("auto")},
                        media=("usb", "sd"))
+        if plan["partial"]:
+            self.log_event("usb_migrate_partial", {"planned": len(items), "total": plan["total"],
+                                                   "remaining": plan["total"] - len(items), "stick": vol,
+                                                   "free_mb": plan.get("free_mb"), "reserve_mb": floor},
+                           media=("usb", "sd"))
         try:
-            with self._capture_lock:
-                self._commit_migration(cfg, sd, usb, [])  # finish the CSV of an interrupted earlier run
+            self._commit_migration(cfg, sd, usb, [])  # finish the CSV of an interrupted earlier run
             for day, stem in items:
                 if self._mig_cancel.is_set() or self._stop.is_set():
                     break
-                with self._capture_lock:  # one file at a time: captures wait at most one copy
-                    cur = self._refresh_usb(cfg, force=True)
-                    if not cur.get("usable"):
-                        error = f"USB stick no longer usable ({cur.get('reason')})"
-                        break
-                    need = sum(p.stat().st_size for p in (sd / day / f"{stem}{e}" for e in (".jpg", ".dng"))
-                               if p.exists()) / 1048576.0
-                    if cur.get("free_mb") is not None and cur["free_mb"] - need < cfg["storage"]["min_free_mb"] + 10:
-                        error = "USB stick full"
-                        break
-                    try:
-                        size = self._migrate_one(sd, usb, day, stem, vol)
-                    except (OSError, ValueError) as exc:
-                        failed += 1
-                        error = f"{day}/{stem}.jpg: {exc}"
-                        log.error("migration stopped: %s", error)
-                        break
-                    if size is None:
-                        continue
-                    batch.append((day, stem))
-                    done += 1
-                    nbytes += size
-                    if len(batch) >= MIGRATE_BATCH:
-                        self._commit_migration(cfg, sd, usb, batch)
-                        batch = []
+                self._wait_for_capture()
+                cur = self._usb_state(cfg)
+                s = next((x for x in cur.get("sticks") or [] if x["key"] == key), None)
+                if s is None or not (s.get("mounted") and s.get("writable")) or s.get("stale") \
+                        or key in self._usb_ejecting:
+                    error = f"USB stick no longer usable ({(s or {}).get('reason') or 'removed'})"
+                    break
+                need = sum(p.stat().st_size for p in (sd / day / f"{stem}{e}" for e in (".jpg", ".dng"))
+                           if p.exists()) / 1048576.0
+                free = _disk_free_mb(usb.parent if not usb.exists() else usb)
+                if free is not None and free - need < floor:
+                    error = "USB stick full (reserve for new photos reached)"
+                    break
+                try:
+                    size = self._migrate_one(sd, usb, day, stem, vol, self._sd_volume(cfg))
+                except (OSError, ValueError) as exc:
+                    failed += 1
+                    error = f"{day}/{stem}.jpg: {exc}"
+                    log.error("migration stopped: %s", error)
+                    break
+                if size is None:
+                    continue
+                batch.append((day, stem))
+                done += 1
+                nbytes += size
+                if len(batch) >= MIGRATE_BATCH:
+                    self._commit_migration(cfg, sd, usb, batch)
+                    batch = []
                 with self._mig_lock:
                     self._mig.update(done=done, bytes=nbytes)
+                if MIGRATE_THROTTLE_S:
+                    time.sleep(MIGRATE_THROTTLE_S)
         except Exception as exc:  # never leave the state "running"
             log.exception("migration failed")
             error = error or str(exc)
         finally:
             try:
                 if batch:
-                    with self._capture_lock:
-                        self._commit_migration(cfg, sd, usb, batch)
+                    self._commit_migration(cfg, sd, usb, batch)
             except Exception as exc:
                 log.exception("committing the migration failed")
                 error = error or f"commit failed: {exc}"
             cancelled = self._mig_cancel.is_set() and error is None and done < len(items)
-            complete = error is None and not cancelled
+            remaining = usb_storage.count_photos(sd)
+            complete = error is None and not cancelled and remaining == 0
             if complete:
                 try:  # the small logs follow the photos: merge SD skipped.csv / events.csv into the stick's
                     with self._events_lock:
@@ -1564,26 +2057,37 @@ class CaptureService:
                         usb_storage.merge_log_csv(sd / "skipped.csv", usb / "skipped.csv", SKIP_CSV_FIELDS)
                 except OSError as exc:
                     error = f"merging logs failed: {exc}"
+            partial = None
+            if remaining and error is None and not cancelled:
+                partial = {"moved": done, "remaining": remaining, "reserve_mb": floor, "utc": _utc_iso(time.time())}
             with self._mig_lock:
                 self._mig.update(running=False, done=done, failed=failed, bytes=nbytes, error=error,
-                                 cancelled=cancelled, finished_utc=_utc_iso(time.time()))
+                                 cancelled=cancelled, finished_utc=_utc_iso(time.time()), partial=partial,
+                                 remaining=remaining)
             self._counts_cache.clear()
-            self.log_event("usb_migration_done", {"moved": done, "total": len(items), "bytes": nbytes,
-                                                  "error": error, "cancelled": cancelled},
-                           media=("usb",) if complete else ("usb", "sd"))
+            details = {"count": done, "moved": done, "total": len(items), "bytes": nbytes,
+                       "duration_s": round(time.monotonic() - t0, 1), "stick": vol, "remaining_on_sd": remaining,
+                       "cancelled": cancelled, "error": error}
+            if error:
+                self.log_event("usb_migrate_failed", details, media=("usb", "sd"))
+            else:
+                self.log_event("usb_migrate_done", details, media=("usb",) if complete else ("usb", "sd"))
             try:
                 self._rescan()
             except Exception:
                 log.exception("rescan after migration failed")
 
-    def _migrate_one(self, sd: Path, usb: Path, day: str, stem: str, vol: dict):
+    def _migrate_one(self, sd: Path, usb: Path, day: str, stem: str, vol: dict, sdvol: dict = None):
         """Copy one photo (JPEG, DNG, thumbnail, sidecar + "migrated" block) to the stick, verified.
         Nothing is deleted here. Returns the bytes copied, or None if the photo is gone."""
         src = sd / day / f"{stem}.jpg"
         if not src.exists():
             return None
+        sdvol = sdvol or {}
         info = {"from": "sd", "to": "usb", "utc": _utc_iso(time.time()), "volume_label": vol.get("label"),
-                "volume_uuid": vol.get("uuid")}
+                "volume_uuid": vol.get("uuid"), "volume_key": vol.get("key"),
+                "from_volume": {"label": sdvol.get("label"), "uuid": sdvol.get("uuid")},
+                "to_volume": {"key": vol.get("key"), "label": vol.get("label"), "uuid": vol.get("uuid")}}
         r = usb_storage.copy_verified(src, usb / day / src.name)
         info.update(size=r["size"], sha256=r["sha256"])
         total = r["size"]
@@ -1654,8 +2158,9 @@ class CaptureService:
                 usb_storage.rewrite_csv(sd / "captures.csv", s_header, keep)
 
     def storage_status(self, cfg=None, jpeg_mb=None) -> dict:
-        """The ``storage`` block of /api/status: active medium, warnings, both media with free
-        space, photo counts and days-left estimates (RAW included), migration progress."""
+        """The ``storage`` block of /api/status: active medium, warnings, every stick with its free
+        space, both media with days-left estimates (RAW included), migration progress and the
+        ``alerts`` list [{level, code, message, since}] (usb_nearly_full / usb_full / all_full)."""
         cfg = cfg or self.cfg
         st_cfg, u = cfg["storage"], cfg["storage"]["usb"]
         cam = cfg["camera"]
@@ -1671,7 +2176,8 @@ class CaptureService:
                     "raw_paused": bool(raw_on and isinstance(free, (int, float)) and free < raw_floor)}
 
         sd_dir = self._dir_for("sd", cfg)
-        sd_floor = st_cfg["min_free_mb"] + (u["sd_reserve_mb"] if u["enabled"] else 0)
+        expected = u["enabled"] and (self._usb_expected(cfg) or bool(usb.get("sticks")))
+        sd_floor = st_cfg["min_free_mb"] + (u["sd_reserve_mb"] if expected else 0)
         sd_block = dict(medium(_disk_free_mb(sd_dir), sd_floor), data_dir=str(sd_dir),
                         photo_count=self._photo_count("sd", cfg), volume=self._sd_volume(cfg))
         sd_block["pending_migration"] = sd_block["photo_count"] if u["enabled"] else 0
@@ -1683,7 +2189,7 @@ class CaptureService:
             if usb.get("usable"):
                 active = "usb"
             elif u["fallback"] == "sd":
-                active, warning = "sd", f"USB stick {reason}, saving to SD"
+                active, warning = "sd", (f"USB stick {reason}, saving to SD" if expected else None)
             else:
                 active, warning = "none", f"USB stick {reason}: photos are NOT being saved (fallback: skip)"
             if u["required"] and active != "usb":
@@ -1691,30 +2197,78 @@ class CaptureService:
             usb_block = {k: usb.get(k) for k in (
                 "mounted", "usable", "writable", "read_only", "reason", "device", "device_present", "fstype", "label",
                 "uuid", "size_mb", "free_mb", "ejected", "ejecting", "safe_to_remove", "stale", "marker_camera_id",
-                "write_test")}
+                "write_test", "key", "active_key", "chosen_because", "ro_reason", "switch_reason")}
             usb_block.update(enabled=True, expected_label=u["label"], mount_point=u["mount_point"],
-                             required=u["required"], fallback=u["fallback"], photo_count=None, days_remaining=None)
+                             required=u["required"], fallback=u["fallback"], auto_migrate=u["auto_migrate"],
+                             prefer_new_larger=u["prefer_new_larger"], photo_count=None, days_remaining=None)
             if usb.get("mounted") and usb.get("label_ok") and not usb.get("stale"):
                 usb_block.update(medium(usb.get("free_mb"), st_cfg["min_free_mb"]))
-                usb_block["photo_count"] = self._photo_count("usb", cfg)
+                usb_block["photo_count"] = self._photo_count("usb", cfg) if usb.get("usable") else None
+            sticks = []
+            for s in usb.get("sticks") or []:
+                b = {k: s.get(k) for k in ("key", "label", "uuid", "fstype", "size_mb", "free_mb", "usable", "reason",
+                                           "read_only", "stale", "full", "active", "ro_reason", "detect_reason")}
+                if s.get("free_mb") is not None and not s.get("stale"):
+                    b["days_remaining"] = medium(s.get("free_mb"), st_cfg["min_free_mb"])["days_remaining"]
+                sticks.append(b)
+            usb_block["sticks"] = sticks
+            usb_block["detected"] = usb.get("detected") or []
+            usb_block["excluded"] = usb.get("excluded") or []
+            ok_sticks = [s for s in sticks if s.get("usable")]
+            if ok_sticks:
+                total_free = sum(s["free_mb"] or 0.0 for s in ok_sticks)
+                usb_block["total_free_mb"] = round(total_free, 1)
+                usb_block["days_remaining_total"] = storage_estimate(
+                    cfg, total_free, jpeg_mb, min_free_mb=st_cfg["min_free_mb"] * len(ok_sticks))["days_remaining"]
+            else:
+                usb_block["total_free_mb"] = usb_block["days_remaining_total"] = None
+            usb_block["detected_message"] = (
+                f"USB stick detected: {usb.get('label') or 'unnamed'} ({usb_storage.fmt_size(usb.get('size_mb'))}, "
+                f"{usb.get('fstype') or '?'}): saving photos here" if usb.get("usable") else None)
+            fst = usb.get("fstype") if usb.get("mounted") else None
             usb_block["fs_warning"] = (
-                f"filesystem {usb.get('fstype')}: exFAT is recommended (readable on Windows and macOS)"
-                if usb.get("mounted") and usb.get("fstype") not in usb_storage.GOOD_FSTYPES else None)
+                None if not fst or fst in usb_storage.GOOD_FSTYPES else
+                "FAT32 stick: files over 4 GB cannot be stored (fine for photos and DNGs); exFAT is recommended"
+                if fst == "vfat" else
+                f"filesystem {fst}: exFAT is recommended (readable on Windows and macOS without drivers)")
+            usb_block["capacity_warning"] = None
+            run_left = remaining_run_days(cfg)
+            d = usb_block.get("days_remaining")
+            total = usb_block.get("days_remaining_total")
+            # Only when the sticks genuinely cannot hold the REST of the run (several sticks: their total).
+            if usb.get("usable") and run_left and isinstance(d, (int, float)) and d < run_left \
+                    and not (isinstance(total, (int, float)) and total >= run_left):
+                usb_block["capacity_warning"] = (
+                    f"USB stick '{usb.get('label') or 'unnamed'}' ({usb_storage.fmt_size(usb.get('size_mb'))}) cannot "
+                    f"hold the rest of the run ({fmt_left(run_left, '')} at "
+                    f"{usb_storage.fmt_size(usb_block.get('mb_per_day'))}/day): {fmt_left(d)} left on it. "
+                    "Plug in a second stick or swap it in time.")
             marker = usb.get("marker_camera_id")
-            usb_block["marker_warning"] = (f"this stick was prepared for camera {marker!r}; photos go to its "
+            usb_block["marker_warning"] = (f"this stick was first used by camera {marker!r}; photos go to its "
                                            f"trellis-data/{cfg['camera_id']}/ folder"
                                            if marker and marker != cfg["camera_id"] else None)
         act = usb_block if active == "usb" else sd_block
+        active_name = (f"USB stick '{usb_block.get('label') or 'unnamed'}'" if active == "usb"
+                       else "SD card" if active == "sd" else None)
         raw_warning = None
         if active != "none" and act.get("raw_paused"):
-            where = "USB stick" if active == "usb" else "SD card"
+            where = active_name
             raw_warning = (f"RAW (DNG) paused: {act['free_mb']:.0f} MB free on the {where} (DNGs need more than "
                            f"{act['raw_floor_mb']:.0f} MB); JPEGs continue down to {act['min_free_mb']:.0f} MB")
+        mig = self.migration_status()
+        mig_warning = None
+        if u["enabled"] and mig.get("partial") and sd_block["pending_migration"]:
+            mig_warning = (f"{sd_block['pending_migration']} photos stay on the SD card: no USB stick has room for them "
+                           f"(keeping {mig['partial'].get('reserve_mb', 0):.0f} MB free for new photos). "
+                           "They are moved when a stick with more space is plugged in.")
+        alerts = self._storage_alerts(cfg, active, usb_block, sd_block, raw_warning, error) if u["enabled"] else []
+        self._track_alerts(alerts)
         with self._state_lock:
             no_storage = self._skipped_no_storage
             last_ns = copy.deepcopy(getattr(self, "_last_no_storage", None))
         return {
             "active": active,
+            "active_name": active_name,  # what pages say: "USB stick 'LAB-A'" / "SD card" / None (skipping)
             "active_dir": str(self._dir_for("usb" if active == "usb" else "sd", cfg)),
             "warning": warning,
             "error": error,
@@ -1722,9 +2276,11 @@ class CaptureService:
             "raw_warning": raw_warning,
             "skipped_no_storage_count": no_storage,
             "last_no_storage": last_ns,
+            "alerts": alerts,
+            "migration_warning": mig_warning,
             "usb": usb_block,
             "sd": sd_block,
-            "migration": self.migration_status(),
+            "migration": mig,
         }
 
     # -- configuration ----------------------------------------------------------

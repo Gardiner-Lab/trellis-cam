@@ -403,7 +403,8 @@ class BleDaemon:
         GLib.idle_add(self._notify, what)
 
     def _notify(self, what):
-        chrc = self.chars.get(what)
+        # "alert" (storage alert appeared / changed level / cleared) is a Status notification.
+        chrc = self.chars.get("status" if what == "alert" else what)
         if chrc is not None:
             try:
                 chrc.notify()
