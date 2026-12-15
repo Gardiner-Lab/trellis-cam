@@ -96,7 +96,8 @@ SAM 3, or `--checkpoint C:\path\to\sam3.pt` for a local file.
 python -m trellis_segment DATA_DIR [--backend sam3|color] [--prompts seedling,plant] [--score 0.4]
        [--checkpoint auto|sam3.1|sam3|FILE] [--device auto|cuda|cpu] [--tile auto|off|RxC] [--fp32]
        [--color-method exg|hsv] [--exg-threshold 0.10]
-       [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--hours HH:MM-HH:MM] [--every N] [--triggers schedule]
+       [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--date YYYY-MM-DD] [--tz ZONE]
+       [--hours HH:MM-HH:MM] [--every N] [--triggers schedule]
        [--limit N] [--min-brightness 10] [--layout tray.yaml] [--min-area-mm2 A] [--min-area PX]
        [--gate-mm G] [--gate PX] [--max-missed 12] [--crop auto|off] [--undistort auto|on|off]
        [--overlays N] [--overlay-width 1600] [--video] [--force] [--dry-run]
@@ -106,8 +107,14 @@ python -m trellis_segment heights DATA_DIR [--import CSV] [--export [CSV]] [--re
        [--photos DIR] [--list] [--save-settings] [same correction options]
 ```
 
-* `--every N`, `--start/--end`, `--hours` and `--triggers` select frames the same way as
-  `trellis_render`. Frames darker than `--min-brightness` (lights off) are recorded as skipped.
+* `DATA_DIR` is the camera's data folder: `<camera_id>_<time>Z.jpg` photos + sidecars in one flat
+  folder (current firmware) and/or in `YYYY-MM-DD/` day folders (older firmware). Only those capture
+  photos are frames; `pots/`, `timelapse/`, `_calibration/`, `_sideview/` and `_analysis/` never are.
+* `--every N`, `--start/--end`, `--date`, `--hours` and `--triggers` select frames the same way as
+  `trellis_render`. Dates are the photos' local dates from the sidecars (never a folder name);
+  photos without a sidecar local time use `--tz` (else `TRELLIS_TZ`, else the PC's time zone).
+  The old `DATA_DIR/YYYY-MM-DD` argument still works on a flat folder and means `--date YYYY-MM-DD`.
+  Frames darker than `--min-brightness` (lights off) are recorded as skipped.
 * `--limit N` segments at most N new frames, in time order, then stops; run again to continue.
 * `--overlays N` writes a QC JPEG every N frames (masks, IDs, tray grid; merged or touching plants
   are outlined in red). `--video` encodes them to `overlays.mp4` with the renderer's ffmpeg.
@@ -182,9 +189,11 @@ plants touch from the first frame.
 | file | content |
 |---|---|
 | `run.json` | tool version, backend + model + prompts + parameters, filters, timings, devices, peak VRAM, history of earlier runs; `resolution` (mm/px and its source, px per 1 cm seedling at full resolution and at the segmenter's input, SAM tile plan, crop box, effective minimum area and tracking gate, low-resolution `warning`); `undistort` |
-| `frames/<day>/<stem>.json` | per-frame results: every plant with measurements and flags (dark frames: `"skipped": "dark"`) |
-| `masks/<day>/<stem>.png` | full-resolution label image, value = plant `label` (8-bit, or 16-bit if > 255 labels); ~35 KB at 12 MP |
-| `overlays/<day>/<stem>.jpg` | optional QC overlays |
+| `frames/<stem>.json` | per-frame results: every plant with measurements and flags (dark frames: `"skipped": "dark"`) |
+| `masks/<stem>.png` | full-resolution label image, value = plant `label` (8-bit, or 16-bit if > 255 labels); ~35 KB at 12 MP |
+| `overlays/<stem>.jpg` | optional QC overlays |
+
+These paths follow the photo's path in `DATA_DIR`: photos from older firmware in `YYYY-MM-DD/` day folders get `frames/YYYY-MM-DD/<stem>.json` and so on.
 | `plants.csv` | one row per plant per frame: `timestamp_utc, timestamp_local, t, frame, plant_id, label, cell, genotype, treatment, area_px, area_mm2, bbox_x/y/w/h, centroid_x/y, mean_r/g/b, exg_mean, perimeter_px, perimeter_mm, hull_area_px, solidity, score, flags`, then the height-correction columns `height_mm, height_source, area_mm2_corrected, area_correction_factor, perimeter_mm_corrected` (empty without side-view heights), then `resolution_flag` (`ok` / `blocky` / `count_only` / `too_small`, see below) |
 | `summary.csv` | one row per plant per local day: median/max area, `rgr_per_day = ln(A_d / A_prev) / days` on daily medians, emergence, first/last seen, flagged-frame count, notes (`short_lived`), corrected area median/max, height median and source, genotype mean height |
 | `tracks.json` | plant registry: label, id, cell, first/last seen, status |
@@ -510,7 +519,7 @@ height spread. Validate with a hand-measured leaf (`docs/prototype/TEST_PLAN.md`
 1. Pick 10–20 frames across the experiment (early, middle, late, and some with touching plants).
 2. Annotate plant outlines by hand (CVAT, Labelme or GIMP layers), exported as a label or binary
    PNG at full resolution.
-3. Compare with `masks/<day>/<stem>.png`: per plant, IoU and area error. Also compare plant counts
+3. Compare with `masks/<stem>.png`: per plant, IoU and area error. Also compare plant counts
    per frame and emergence dates against a manual log. For example:
 
    ```python

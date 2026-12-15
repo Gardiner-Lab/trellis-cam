@@ -144,11 +144,24 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
         return jsonify(
             id=ds.id, n=len(r), camera_id=ds.camera_id, dark_threshold=DARK_LUMA,
             rel=[x["rel"] for x in r], t=[x["t"] for x in r], local=[x["local"] for x in r],
-            off=[x["off"] for x in r], series=series, gaps=ds.gaps, report=report, reports=reports,
+            off=[x["off"] for x in r], date=[x["date"] for x in r], days=ds.days(), series=series, gaps=ds.gaps, report=report, reports=reports,
             skipped=[{"t": k["t"], "reason": k["reason"], "brightness": k["brightness"], "lux": k["lux"]}
                      for k in ds.skipped],
             trigger=[x.get("trigger") for x in r], events=ds.events,
             luma_pending=sum(v is None for v in lumas), warm=ds.warm_state)
+
+    @app.get("/api/ds/<ds_id>/days")
+    def api_days(ds_id):
+        """Local days with frames, optionally limited to ?date=D or ?start=D1&end=D2 (inclusive);
+        ``frames`` lists the matching frame indices."""
+        ds = ds_or_404(ds_id)
+        a = request.args
+        try:
+            idx = ds.select(a.get("start") or None, a.get("end") or None, a.get("date") or None)
+        except ValueError:
+            abort(400, description="dates must be YYYY-MM-DD and start <= end")
+        keep = {ds.records[i]["date"] for i in idx}
+        return jsonify(days=[d for d in ds.days() if d["date"] in keep], frames=idx, n=len(idx))
 
     @app.get("/api/ds/<ds_id>/frame/<int:i>")
     def api_frame(ds_id, i):

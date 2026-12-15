@@ -347,6 +347,36 @@ def fake_hub(behaviour: dict):
     return hub, errors
 
 
+class SegmentLayoutTests(unittest.TestCase):
+    """Flat + legacy day-folder frames (mixed); pots/ and timelapse/ are never segmented."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="trellis_seg_layout_"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_mixed_layout_and_date_selection(self):
+        from trellis_segment.pipeline import select_frames
+        ds = self.tmp / "ds"
+        truth = make_synthetic.generate_tray(ds, 6, (400, 300), layout="mixed")  # 07:00 local + 4 h steps
+        self.assertEqual([("/" in f["file"]) for f in truth["frames"]], [True] * 3 + [False] * 3)
+        first = ds / truth["frames"][0]["file"]
+        for sub in ("pots/A1", "timelapse"):
+            (ds / sub).mkdir(parents=True)
+            shutil.copy(first, ds / sub / first.name)
+        frames = select_frames(ds)
+        self.assertEqual([f.rel for f in frames], [f["file"] for f in truth["frames"]])
+        self.assertEqual([f.rel for f in select_frames(ds, start="2026-12-02", end="2026-12-02")],
+                         [truth["frames"][5]["file"]])  # 03:00 local on the next day, a flat file
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(seg_cli.main([str(ds / "2026-12-02"), "--dry-run"]), 0)  # old day-folder argument
+            self.assertEqual(seg_cli.main([str(ds), "--date", "2026-12-01", "--dry-run"]), 0)
+        self.assertFalse((ds / "2026-12-02").exists())
+
+
 class SamWeightsTests(unittest.TestCase):
     """The gated-weights path of the sam3 backend, with a mocked hub (no network, no torch)."""
 

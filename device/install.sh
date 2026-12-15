@@ -11,6 +11,8 @@
 #   sudo bash device/install.sh --no-ble              # skip the Bluetooth hotspot toggle (device/ble)
 #   sudo bash device/install.sh --no-usb-storage       # SD card only: no USB-stick storage
 #   sudo bash device/install.sh --usb-label LABEL      # (lab option) only use sticks with this volume label
+#   sudo bash device/install.sh --pots                 # optional on-device pot identification runtime
+#   sudo bash device/install.sh --timelapse            # ffmpeg for the timelapse MP4s (timelapse.enabled)
 #                                                  # USB-stick storage is ON by default: plug in any
 #                                                  # stick (exFAT recommended, formatting optional).
 #                                                  # --usb-storage is still accepted (no-op).
@@ -47,6 +49,17 @@
 #      storage had never been installed (then "false" was just the old default, saved by the web
 #      UI); if it had been installed, an explicit enabled: false is kept. Formatting a stick is
 #      optional: sudo bash device/usb_storage.sh prepare /dev/sdX
+#   8. Optionally (--pots) the pot-identification runtime (trellis_cam/pots.py; switched on with
+#      pots.enabled in config.yaml): apt python3-opencv (classical detector), a venv
+#      /opt/trellis-cam/venv created with --system-site-packages (picamera2/libcamera stay visible)
+#      with onnxruntime from pip (aarch64 wheel; numpy pinned to the apt version so picamera2's
+#      compiled modules keep working), and ~/trellis/models/ for pots.onnx. The classical detector
+#      (trellis_cam/pots_classical.py, a vendored copy of desktop/trellis_pots/classical.py) only
+#      needs python3-opencv.
+#      Once the venv exists the service runs its python (re-runs keep it; rm -rf the venv to undo).
+#      Memory on a 1 GB Pi 5: ~100-200 MB for a nano-class model; pots.max_threads (default 2).
+#   9. Optionally (--timelapse) apt installs ffmpeg (software libx264: the Pi 5 has no hardware H.264
+#      encoder). Switch the nightly build on with timelapse.enabled in config.yaml.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -66,6 +79,8 @@ HOTSPOT=0
 RTC=0
 BLE=1
 USB_STORAGE=1
+POTS=0
+TIMELAPSE=0
 USB_LABEL=""   # empty: keep storage.usb.label from config.yaml (default "any")
 SSID=""
 PASSWORD=""
@@ -77,11 +92,13 @@ while [ $# -gt 0 ]; do
         --no-ble) BLE=0 ;;
         --usb-storage) USB_STORAGE=1 ;;   # default since plug-and-play USB storage; kept for old docs
         --no-usb-storage) USB_STORAGE=0 ;;
+        --pots) POTS=1 ;;
+        --timelapse) TIMELAPSE=1 ;;
         --usb-label) USB_LABEL="${2:?--usb-label needs a value}"; shift ;;
         --ssid) SSID="${2:?--ssid needs a value}"; shift ;;
         --password) PASSWORD="${2:?--password needs a value}"; shift ;;
         --user) TARGET_USER="${2:?--user needs a value}"; shift ;;
-        -h|--help) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,61p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
     shift
@@ -128,6 +145,25 @@ install -m 0755 "$SCRIPT_DIR/usb_storage.sh" "$APP_DIR/usb_storage.sh"
 chown -R root:root "$APP_DIR"
 chmod -R a+rX "$APP_DIR"
 
+VENV="$APP_DIR/venv"
+if [ "$POTS" = 1 ]; then
+    echo "==> Pot identification runtime (optional; enable with pots.enabled in config.yaml)"
+    apt-get install -y -q --no-install-recommends python3-opencv python3-venv python3-pip \
+        || echo "warning: could not install python3-opencv: the classical pot detector will be unavailable" >&2
+    [ -x "$VENV/bin/python3" ] || python3 -m venv --system-site-packages "$VENV"
+    NUMPY_VER="$(python3 -c 'import numpy; print(numpy.__version__)' 2>/dev/null || true)"
+    # Keep apt's numpy: picamera2 / simplejpeg are compiled against it (a pip numpy 2.x breaks them).
+    "$VENV/bin/pip" install -q --no-cache-dir "onnxruntime>=1.16" ${NUMPY_VER:+"numpy==$NUMPY_VER"} \
+        || echo "warning: onnxruntime not installed: only the classical (OpenCV) pot detector will work" >&2
+    chmod -R a+rX "$VENV"
+fi
+
+if [ "$TIMELAPSE" = 1 ]; then
+    echo "==> ffmpeg for timelapse videos (enable with timelapse.enabled in config.yaml)"
+    apt-get install -y -q --no-install-recommends ffmpeg \
+        || echo "warning: could not install ffmpeg: timelapse videos will not be built" >&2
+fi
+
 echo "==> Camera access for $TARGET_USER"
 usermod -aG video "$TARGET_USER"
 
@@ -152,6 +188,10 @@ EOF
     echo "    created (camera_id: $CAMERA_ID)"
 else
     echo "    exists, left unchanged"
+fi
+if [ "$POTS" = 1 ]; then
+    install -d -o "$TARGET_USER" -g "$USER_GROUP" "$USER_HOME/trellis/models"
+    echo "    pot model: copy pots.onnx to $USER_HOME/trellis/models/ (pots.model_path)"
 fi
 
 echo "==> Clock-setting helper + sudoers rule (web UI sets the clock from a phone)"
@@ -311,6 +351,9 @@ sed -e "s|@USER@|$TARGET_USER|g" \
     -e "s|@APPDIR@|$APP_DIR|g" \
     "$SCRIPT_DIR/systemd/trellis-cam.service" >"$UNIT_DST.tmp"
 sed -i "s|^Group=.*|Group=$USER_GROUP|" "$UNIT_DST.tmp"
+if [ -x "$VENV/bin/python3" ]; then  # --pots (now or earlier): the venv sees apt packages + onnxruntime
+    sed -i "s|^ExecStart=/usr/bin/python3 |ExecStart=$VENV/bin/python3 |" "$UNIT_DST.tmp"
+fi
 mv "$UNIT_DST.tmp" "$UNIT_DST"
 chmod 0644 "$UNIT_DST"
 systemctl daemon-reload

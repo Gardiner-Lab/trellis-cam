@@ -68,14 +68,16 @@ class TestCapture(ServiceTestCase):
         day = rec["day"]
         self.assertRegex(day, r"^\d{4}-\d{2}-\d{2}$")
 
-        jpg = self.data / day / f"{stem}.jpg"
-        sidecar = self.data / day / f"{stem}.json"
-        thumb = self.data / ".thumbs" / day / f"{stem}.jpg"
+        # flat layout: no day folders; the date/time is only in the (UTC) file name
+        jpg = self.data / f"{stem}.jpg"
+        sidecar = self.data / f"{stem}.json"
+        thumb = self.data / ".thumbs" / f"{stem}.jpg"
+        self.assertFalse((self.data / day).exists())
         self.assertTrue(jpg.is_file())
         self.assertTrue(sidecar.is_file())
         self.assertTrue(thumb.is_file())
-        self.assertEqual(rec["thumb"], f".thumbs/{day}/{stem}.jpg")
-        self.assertEqual(rec["path"], f"{day}/{stem}.jpg")
+        self.assertEqual(rec["thumb"], f".thumbs/{stem}.jpg")
+        self.assertEqual(rec["path"], f"{stem}.jpg")
 
         with Image.open(jpg) as im:
             self.assertEqual(im.format, "JPEG")
@@ -95,10 +97,14 @@ class TestCapture(ServiceTestCase):
         # file name encodes the UTC timestamp
         ts = sc["timestamp_utc"].replace("-", "").replace(":", "")
         self.assertEqual(stem, f"test-cam_{ts}")
-        # local timestamp carries an offset and the folder is the local date
+        # local timestamp carries an offset and "day" is the local date
         local = datetime.fromisoformat(sc["timestamp_local"])
         self.assertIsNotNone(local.utcoffset())
         self.assertEqual(local.strftime("%Y-%m-%d"), day)
+        self.assertIsInstance(sc["timezone"], str)
+        self.assertTrue(sc["timezone"])
+        self.assertRegex(sc["utc_offset"], r"^[+-]\d{2}:\d{2}$")
+        self.assertEqual(sc["utc_offset"], sc["timestamp_local"][-6:].replace("Z", "+00:00"))
         self.assertEqual(sc["settings"]["jpeg_quality"], 85)
         self.assertIsInstance(sc["metadata"]["ColourGains"], list)
         self.assertIn("ExposureTime", sc["metadata"])
@@ -111,7 +117,7 @@ class TestCapture(ServiceTestCase):
             rows = list(csv.reader(f))
         self.assertEqual(rows[0], CSV_FIELDS)
         self.assertEqual(len(rows), 3)
-        self.assertEqual(rows[1][2], f"{day}/{stem}.jpg")
+        self.assertEqual(rows[1][2], f"{stem}.jpg")
         self.assertEqual(rows[2][3], "schedule")
 
         st = self.service.status()
@@ -126,6 +132,26 @@ class TestCapture(ServiceTestCase):
         self.assertEqual(st["capture_count"], 1)
         self.assertEqual(st["last_capture"]["file"], rec["file"])
         self.assertEqual(st["last_capture"]["thumb"], rec["thumb"])
+
+    def test_legacy_day_folders_are_counted_and_never_moved(self):
+        # older data in a YYYY-MM-DD/ folder (local date) next to new flat photos
+        legacy = self.data / "2026-01-05"
+        legacy.mkdir(parents=True)
+        Image.new("RGB", (32, 18)).save(legacy / "test-cam_20260105T120000Z.jpg")
+        (legacy / "test-cam_20260105T120000Z.json").write_text(json.dumps({"file": "test-cam_20260105T120000Z.jpg"}))
+        other = CaptureService(self.config_path, MockCamera(), mock=True)
+        st = other.status()
+        self.assertEqual(st["capture_count"], 1)
+        self.assertEqual(st["last_capture"]["path"], "2026-01-05/test-cam_20260105T120000Z.jpg")
+        self.assertEqual(st["last_capture"]["day"], "2026-01-05")
+        self.assertEqual(st["last_capture"]["thumb"], ".thumbs/2026-01-05/test-cam_20260105T120000Z.jpg")
+        rec = other.capture_now()  # newer, flat
+        self.assertEqual(rec["path"], rec["file"])
+        third = CaptureService(self.config_path, MockCamera(), mock=True)
+        st = third.status()
+        self.assertEqual(st["capture_count"], 2)
+        self.assertEqual(st["last_capture"]["file"], rec["file"])
+        self.assertTrue((legacy / "test-cam_20260105T120000Z.jpg").is_file())  # untouched
 
     def test_low_disk_space_skips(self):
         self.service.update_config({"storage": {"min_free_mb": 10 ** 12}})
@@ -291,7 +317,7 @@ class TestCamera(ServiceTestCase):
 
 class TestSkipDark(ServiceTestCase):
     def _jpgs(self):
-        return list(self.data.glob("*/*.jpg"))
+        return list(self.data.glob("*.jpg")) + list(self.data.glob("[0-9]*-*-*/*.jpg"))  # flat + legacy
 
     def test_bright_scheduled_frame_is_kept(self):
         rec = self.service.capture_now("schedule")

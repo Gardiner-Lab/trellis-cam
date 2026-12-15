@@ -53,7 +53,7 @@ Most entries follow the same pattern: **Symptom → Likely causes (most likely f
 | Hotspot script, health check, USB helper source (installed copies) | `/opt/trellis-cam/hotspot.sh`, `/opt/trellis-cam/diagnose.sh`, `/opt/trellis-cam/usb_storage.sh` |
 | Capture service unit | `/etc/systemd/system/trellis-cam.service` (runs `python3 -m trellis_cam --config /home/<user>/trellis/config.yaml --port 80`) |
 | Configuration | `/home/<user>/trellis/config.yaml` |
-| Photos on the SD card: day folders, sidecars, `captures.csv`, `skipped.csv`, `events.csv` | `/home/<user>/trellis-data/` (or whatever `data_dir` says) |
+| Photos on the SD card (one flat folder), sidecars, `captures.csv`, `skipped.csv`, `events.csv` | `/home/<user>/trellis-data/` (or whatever `data_dir` says) |
 | Photos on a USB stick (plug-and-play, any stick) | `/media/trellis-usb/<UUID>/trellis-data/<camera_id>/` (same layout, its own CSVs) |
 | USB mount helper, its config, unit, udev rule, sudoers rule | `/usr/local/sbin/trellis-usb`, `/etc/trellis/usb.conf`, `/etc/systemd/system/trellis-usb-mount.service`, `/etc/udev/rules.d/99-trellis-usb.rules`, `/etc/sudoers.d/trellis-usb` |
 | Setup wizard report; auto-adjust state | `setup_report.json` in the data folder; `.auto_adjust_state.json` in `data_dir` (SD card) |
@@ -896,7 +896,7 @@ These limits apply to the **active medium** (the USB stick when it is in use, ot
 - Below `storage.min_free_mb` (default 500 MB) every capture is refused with **"Low disk space on SD card: N MB free (minimum 500 MB) - capture skipped"** (or `on USB stick <name>`). **Nothing is deleted automatically.**
 - While the camera **falls back** from a missing stick to the SD card, it keeps `storage.usb.sd_reserve_mb` (default 2048 MB) **more** free on the SD card, because the OS runs from it. So SD-card captures stop at 2.5 GB free in that case.
 
-**Fix:** copy the data off ([§8.1](#sd-card-windows), [§14](#usb-stick)), check the copy ([§20.3](#integrity-verify)), then delete old day folders, for example `rm -r ~/trellis-data/2026-05-0[1-9] ~/trellis-data/.thumbs/2026-05-0[1-9]`. Longer term: a USB stick, a larger card, a longer interval, active hours, a lower JPEG quality, or RAW less often. `diagnose.sh` estimates the days left (`Disk days left (RAW on)`, `Stick free space`).
+**Fix:** copy the data off ([§8.1](#sd-card-windows), [§14](#usb-stick)), check the copy ([§20.3](#integrity-verify)), then delete old photos by the date in their name, for example `rm ~/trellis-data/*_2026050[1-9]T*Z* ~/trellis-data/.thumbs/*_2026050[1-9]T*Z*` (names are in UTC; data from older firmware sits in day folders: `rm -r ~/trellis-data/2026-05-0[1-9] ~/trellis-data/.thumbs/2026-05-0[1-9]`). Longer term: a USB stick, a larger card, a longer interval, active hours, a lower JPEG quality, or RAW less often. `diagnose.sh` estimates the days left (`Disk days left (RAW on)`, `Stick free space`).
 
 <a id="duplicate-suffix"></a>
 ### 6.5 What `_2` at the end of a filename means
@@ -911,11 +911,13 @@ Files are named `<camera_id>_YYYYMMDDTHHMMSSZ.jpg` (UTC). Because the service ne
 ```
 trellis-data/                                   # SD card: ~/trellis-data
                                                 # USB stick: /media/trellis-usb/trellis-data/<camera_id>/
-  2026-05-01/                                   # folder = Pi's LOCAL date
-    trellis-01_20260501T070000Z.jpg             # name = UTC time
-    trellis-01_20260501T070000Z.json            # sidecar (section 19.5)
-    trellis-01_20260501T070000Z.dng             # RAW, if on (section 15)
-  .thumbs/2026-05-01/...                        # web-UI thumbnails
+  trellis-01_20260501T070000Z.jpg               # all photos in this one folder; name = UTC time
+  trellis-01_20260501T070000Z.json              # sidecar (section 19.5)
+  trellis-01_20260501T070000Z.dng               # RAW, if on (section 15)
+  .thumbs/trellis-01_20260501T070000Z.jpg       # web-UI thumbnails
+  pots/<pot_id>/trellis-01_20260501T070000Z.jpg # per-pot crops, if pot identification is on
+  2026-05-01/...                                # ONLY data from older firmware (day folders, local
+                                                # date); still shown and moved, never renamed
   captures.csv                                  # one row per kept photo ON THIS MEDIUM
   skipped.csv                                   # one row per skipped slot (dark / no_storage)
   events.csv                                    # calibrations, settings changes, USB events ...
@@ -924,7 +926,7 @@ trellis-data/                                   # SD card: ~/trellis-data
   _analysis/segment/...                         # desktop segmentation results (after copying)
 ```
 
-Because the folder uses the local date and the name uses UTC, a photo taken at 00:30 local time in UTC+2 sits in the `05-01` folder but has `20260430T223000Z` in its name. That's expected.
+There are no day folders: the date is only in the file name, in UTC. The Gallery and the day ZIPs group photos by the Pi's LOCAL date of that time, so a photo taken at 00:30 local time in UTC+2 is listed under 1 May although its name says `20260430T223000Z`. That's expected.
 
 Each medium keeps **its own** CSVs next to its photos. **Move photos from SD to USB** moves the photos and their CSV rows to the stick ([§14.7](#usb-migration)).
 
@@ -1015,7 +1017,7 @@ An RTC-backed clock still counts as **not NTP-synced**, so the web UI keeps chec
 <a id="timezone"></a>
 ### 7.4 Times are off by whole hours
 
-**Cause:** the Pi's **time zone** is wrong (often UTC because it wasn't set in Imager). File names are always UTC, so they're fine. But active hours, day-folder names, `timestamp_local` and the desktop tools' `--hours` use the Pi's local time. The setup wizard warns `The camera and this phone are in different time zones (UTC+1 vs UTC+2). Folder dates use the camera's zone.`
+**Cause:** the Pi's **time zone** is wrong (often UTC because it wasn't set in Imager). File names are always UTC, so they're fine. But active hours, `timestamp_local` (and with it the day the desktop tools put a photo under) and the desktop tools' `--hours` use the Pi's local time. The setup wizard warns `The camera and this phone are in different time zones (UTC+1 vs UTC+2). Folder dates use the camera's zone.`
 
 **Fix:** `sudo timedatectl set-timezone Europe/Amsterdam` (your zone; list them with `timedatectl list-timezones`), then `sudo systemctl restart trellis-cam`. Frames taken before the change keep their old local times.
 
@@ -1070,7 +1072,7 @@ Run all commands from the `desktop` folder with the main venv's Python (BUILD.md
 cd "C:\Users\<you>\Documents\trellis plant cam\desktop"
 ..\.venv\Scripts\python.exe -m trellis_render "D:\plantcam\exp-07" -o exp07.mp4 --report exp07.csv
 ```
-Point it at the folder that **contains** the day folders: `trellis-data` from the SD card, or `trellis-data\<camera_id>` from the USB stick. The renderer only reads JPEGs; DNGs are ignored.
+Point it at the folder that **contains** the photos (or, from older firmware, the day folders): `trellis-data` from the SD card, or `trellis-data\<camera_id>` from the USB stick. `pots\` and `timelapse\` in it are ignored. The renderer only reads JPEGs; DNGs are ignored.
 
 <a id="render-python"></a>
 ### 9.1 Python, venv and PowerShell problems
@@ -1181,7 +1183,7 @@ Options: `--port`, `--host`, `--allow-host`, `--no-browser`, `--no-warm`.
 |---|---|
 | `No module named flask` | Requirements not installed into this venv: `..\.venv\Scripts\python.exe -m pip install -r requirements.txt`. |
 | `error: <path> is not a directory` | Wrong library path. |
-| `... (0 dataset(s))` | A dataset is recognised by `captures.csv` or by `YYYY-MM-DD` folders with photos, up to 4 levels below the library. Point at the **parent** of your experiment folders. |
+| `... (0 dataset(s))` | A dataset is recognised by `captures.csv`, by camera photos (`<camera_id>_<time>Z.jpg`) or by `YYYY-MM-DD` folders with them, up to 4 levels below the library. Point at the **parent** of your experiment folders. |
 | Address already in use / page shows something else | Port 8090 is taken: `--port 8091`. |
 | `host not allowed` (403) from another computer | By default it only accepts `127.0.0.1` / `localhost`. To share it on a network (no authentication: anyone who can reach it can browse the data and start jobs): `--host 0.0.0.0 --allow-host <your-pc-name-or-ip>`. |
 | `cross-origin request rejected` | Open the dashboard via the URL it prints. |
@@ -1568,7 +1570,7 @@ It shows the model and size and asks you to type the device name (`sda`) to conf
 <a id="usb-full"></a>
 ### 14.4 Stick full
 
-A stick counts as **full** below `storage.min_free_mb` (default 500 MB), reason `full`, or after a write failed with "no space left on device", reason `full (no space left on the stick)` (it is used again once about 100 MB more is free). The camera switches to the next stick with the most free space at once, else falls back as in [§14.6](#usb-photos-on-sd). With RAW on, DNGs pause earlier ([§15.1](#raw-not-written)). The banner warns a day ahead ([§14.10](#usb-full-alert)); **Days left (stick)** on the Status tab and `diagnose.sh` (`Active stick`, WARN under 3 days) give warning too. **Fix:** plug in a second stick (it takes over when this one is full), or Eject, copy the data off on a PC ([§20.3](#integrity-verify)), delete old day folders from `trellis-data\<camera_id>\` on the stick or use another stick, re-insert.
+A stick counts as **full** below `storage.min_free_mb` (default 500 MB), reason `full`, or after a write failed with "no space left on device", reason `full (no space left on the stick)` (it is used again once about 100 MB more is free). The camera switches to the next stick with the most free space at once, else falls back as in [§14.6](#usb-photos-on-sd). With RAW on, DNGs pause earlier ([§15.1](#raw-not-written)). The banner warns a day ahead ([§14.10](#usb-full-alert)); **Days left (stick)** on the Status tab and `diagnose.sh` (`Active stick`, WARN under 3 days) give warning too. **Fix:** plug in a second stick (it takes over when this one is full), or Eject, copy the data off on a PC ([§20.3](#integrity-verify)), delete old photos (by the date in their names) from `trellis-data\<camera_id>\` on the stick or use another stick, re-insert.
 
 <a id="usb-repair-drive"></a>
 ### 14.5 Stick read-only, I/O errors, or the write test fails
@@ -1815,7 +1817,7 @@ Open it with **Measurement calibration** on the Status tab. It takes shots in 6 
 
 **(being finalised — verify against the device:** the code landed while this guide was written.)
 
-Copy `_calibration/<session>/` **into the dataset folder** next to the day folders and `events.csv`, then from the `desktop` folder:
+Copy `_calibration/<session>/` **into the dataset folder** next to the photos and `events.csv`, then from the `desktop` folder:
 ```powershell
 ..\.venv\Scripts\python.exe -m trellis_calib "D:\plantcam\exp-07\_calibration\<session>"
 ..\.venv\Scripts\python.exe -m trellis_calib --status "D:\plantcam\exp-07"
@@ -1973,7 +1975,7 @@ Slots that are **not** in `skipped.csv`: outside active hours, schedule paused, 
 <a id="captures-csv"></a>
 ### 19.4 `captures.csv`
 
-One row per **kept** photo on that medium: `timestamp_utc`, `timestamp_local`, `file` (`YYYY-MM-DD/<name>.jpg`), `trigger` (`schedule` or `manual`), `exposure_time_us`, `analogue_gain`, `colour_gain_r`, `colour_gain_b`, `lens_position`, `lux`, `colour_temperature`, `sensor_temperature`, `clipped_high_pct`, `storage`, `volume_label`, `volume_uuid`, `migrated_utc`, then the auto-adjust columns `wb_mode`, `exposure_mode`, `focus_mode`, `patch_r`, `patch_g`, `patch_b`, `patch_error_pct`, `asshot_neutral_r`, `asshot_neutral_b`, `sharpness_drop_pct`, `wb_referenced`, `auto_adjust_changes`. An older file keeps its original header; new columns only appear in new files.
+One row per **kept** photo on that medium: `timestamp_utc`, `timestamp_local`, `file` (`<name>.jpg`, the path relative to the data folder; `YYYY-MM-DD/<name>.jpg` for photos from older firmware), `trigger` (`schedule` or `manual`), `exposure_time_us`, `analogue_gain`, `colour_gain_r`, `colour_gain_b`, `lens_position`, `lux`, `colour_temperature`, `sensor_temperature`, `clipped_high_pct`, `storage`, `volume_label`, `volume_uuid`, `migrated_utc`, then the auto-adjust columns `wb_mode`, `exposure_mode`, `focus_mode`, `patch_r`, `patch_g`, `patch_b`, `patch_error_pct`, `asshot_neutral_r`, `asshot_neutral_b`, `sharpness_drop_pct`, `wb_referenced`, `auto_adjust_changes`. An older file keeps its original header; new columns only appear in new files.
 
 <a id="sidecar-fields"></a>
 ### 19.5 Sidecar JSON fields

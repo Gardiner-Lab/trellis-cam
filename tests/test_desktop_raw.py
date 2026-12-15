@@ -27,7 +27,7 @@ SIZE = (320, 180)
 def add_raw(data_dir: Path, every: int = 2, averaged: int = 4) -> list:
     """Device-style RAW files + averaging metadata on every ``every``-th frame. Returns DNG paths."""
     dngs = []
-    for k, jpg in enumerate(sorted(data_dir.glob("2026-*/*.jpg"))):
+    for k, jpg in enumerate(sorted(data_dir.glob("*_2026????T??????Z.jpg"))):
         side_p = jpg.with_suffix(".json")
         side = json.loads(side_p.read_text(encoding="utf-8"))
         side["metadata"] = {"ExposureTime": 10000, "AnalogueGain": 1.0, "AveragedFrames": averaged,
@@ -48,7 +48,7 @@ class RendererIgnoresDng(unittest.TestCase):
         make_synthetic.generate(self.tmp, 6, SIZE, seed=2)
         self.dngs = add_raw(self.tmp)
         # an orphan DNG without a JPEG, and an upper-case extension
-        (self.tmp / "2026-12-01" / "trellis-test_20261201T235900Z.DNG").write_bytes(b"II*\x00")
+        (self.tmp / "trellis-test_20261201T235900Z.DNG").write_bytes(b"II*\x00")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -109,7 +109,7 @@ class DashboardRaw(unittest.TestCase):
 
     def test_missing_or_unsafe_raw_file_is_ignored(self):
         ds_id = self.datasets()["camRaw"]["id"]
-        frames = sorted(self.ds.glob("2026-*/*.jpg"))
+        frames = sorted(self.ds.glob("*_2026????T??????Z.jpg"))
         side_p = frames[2].with_suffix(".json")
         side = json.loads(side_p.read_text(encoding="utf-8"))
         orig = dict(side)

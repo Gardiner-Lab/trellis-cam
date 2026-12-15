@@ -291,12 +291,14 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     <div class="card" id="days-card">
       <h2>Days</h2>
       <ul class="days" id="days"></ul>
-      <p class="small" style="margin:.6rem 0 0">Logs: <a href="/download/captures.csv">captures.csv</a> · <a href="/download/skipped.csv">skipped.csv</a> · <a href="/download/events.csv">events.csv</a> <span class="muted">(also inside every day ZIP under _meta/)</span></p>
+      <p class="small" style="margin:.6rem 0 0">Logs: <a href="/download/captures.csv">captures.csv</a> · <a href="/download/skipped.csv">skipped.csv</a> · <a href="/download/events.csv">events.csv</a> · <a href="/download/pots.csv">pots.csv</a> <span class="muted">(also inside every day ZIP under _meta/)</span></p>
+      <label class="small" style="display:flex;gap:.4rem;align-items:center;margin-top:.4rem"><input type="checkbox" id="zip-crops" checked> Include pot crops (pots/&lt;id&gt;/) in day ZIPs</label>
     </div>
     <div class="card" id="day-card" style="display:none">
       <div class="row" style="margin-bottom:.6rem"><button class="btn" id="day-back">&larr; Days</button><b class="grow" id="day-title"></b><a class="btn" id="day-zip" href="#">ZIP</a><a class="btn" id="day-zip-raw" href="#" style="display:none" title="ZIP including the RAW .dng files (large)">ZIP + RAW</a></div>
       <div class="thumbs" id="thumbs"></div>
     </div>
+    <div class="card" id="tl-card" style="display:none"></div>
   </section>
 </main>
 
@@ -315,6 +317,18 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
 
 {% raw %}
 <script src="/static/alerts.js"></script>
+<script src="/timelapse.js"></script>
+<script>
+  /* Day ZIPs: pot crops are included unless "Include pot crops" is unticked (?crops=0). */
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest("a[href*='/download/']") : null;
+    var box = document.getElementById("zip-crops");
+    if (!a || !box || box.checked || !/\.zip(\?|$)/.test(a.getAttribute("href"))) { return; }
+    e.preventDefault();
+    var h = a.getAttribute("href");
+    window.location.href = h + (h.indexOf("?") < 0 ? "?" : "&") + "crops=0";
+  });
+</script>
 <script>
 (function () {
   "use strict";

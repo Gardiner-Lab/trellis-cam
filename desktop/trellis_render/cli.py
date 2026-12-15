@@ -19,7 +19,7 @@ from . import __version__
 from .analyze import LUMA_W, analyze, bounded_map
 from .deflicker import apply_gains, compute_gains
 from .encode import EncodeError, PipeEncoder, check_support, encode_sequence
-from .frames import Frame, apply_filters, discover, parse_hours, parse_triggers
+from .frames import Frame, apply_filters, discover, parse_hours, parse_triggers, parse_tz, resolve_input
 from .interpolate import minterpolate_filter, run_rife
 
 
@@ -44,14 +44,28 @@ def _triggers(s: str) -> Tuple[str, ...]:
         raise argparse.ArgumentTypeError(str(e))
 
 
+def _tz(s: str):
+    try:
+        return parse_tz(s)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m trellis_render",
                                 description="Render a stabilised, deflickered timelapse from plant-cam photos.")
-    p.add_argument("input_dir", type=Path)
+    p.add_argument("input_dir", type=Path,
+                   help="camera data folder (flat <cam>_<ts>Z.jpg files and/or legacy YYYY-MM-DD/ day folders); "
+                        "DATA/YYYY-MM-DD still works and selects that local day")
     p.add_argument("-o", "--output", type=Path, default=Path("timelapse.mp4"))
     p.add_argument("--fps", type=float, default=30.0, help="output frame rate (default 30)")
     p.add_argument("--start", type=date.fromisoformat, help="first local date to include (YYYY-MM-DD)")
     p.add_argument("--end", type=date.fromisoformat, help="last local date to include (YYYY-MM-DD)")
+    p.add_argument("--date", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                   help="only this local date (same as --start D --end D)")
+    p.add_argument("--tz", type=_tz, metavar="ZONE",
+                   help="time zone for frames whose sidecar has no local time, e.g. Europe/Berlin or +01:00 "
+                        "(default: TRELLIS_TZ, else this computer's)")
     p.add_argument("--hours", type=parse_hours, help="local time window HH:MM-HH:MM (may wrap midnight)")
     p.add_argument("--every", type=int, default=1, help="keep every Nth frame after date/hour filters")
     p.add_argument("--triggers", type=_triggers, metavar="LIST",
@@ -212,6 +226,17 @@ def _setup_calibration(args) -> Optional[str]:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    args.input_dir, day = resolve_input(args.input_dir)  # old DATA/YYYY-MM-DD argument on a flat folder
+    if args.date and day and args.date != day:
+        print(f"error: --date {args.date} contradicts the day folder {day}", file=sys.stderr)
+        return 2
+    day = args.date or day
+    if day:
+        if (args.start and args.start != day) or (args.end and args.end != day):
+            print("error: --date (or a DATA/YYYY-MM-DD argument) can't be combined with another --start/--end",
+                  file=sys.stderr)
+            return 2
+        args.start = args.end = day
     if args.interpolate < 1 or args.every < 1 or args.fps <= 0:
         print("error: --interpolate, --every must be >= 1 and --fps > 0", file=sys.stderr)
         return 2
@@ -224,7 +249,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"error: {err}", file=sys.stderr)
         return 2
 
-    frames = discover(args.input_dir)
+    frames = discover(args.input_dir, tz=args.tz)
     selected = apply_filters(frames, args.start, args.end, args.hours, args.every, args.triggers)
     n_trig = sum(f.status == "dropped:trigger" for f in frames)
     print(f"found {len(frames)} images, {len(selected)} after date/hour/trigger/every filters"

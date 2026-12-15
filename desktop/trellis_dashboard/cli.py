@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 import webbrowser
@@ -23,8 +24,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                    help="extra Host header value to accept (DNS-rebinding protection allows only localhost)")
     p.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     p.add_argument("--no-warm", action="store_true", help="don't pre-generate thumbnails in the background")
+    p.add_argument("--tz", metavar="ZONE",
+                   help="time zone for photos whose sidecar has no local time, used to group them by day "
+                        "(e.g. Europe/Berlin or +01:00; default TRELLIS_TZ, else this computer's)")
     p.add_argument("--version", action="version", version=__version__)
     args = p.parse_args(argv)
+    if args.tz:
+        from trellis_render.frames import TZ_ENV, set_default_tz
+        try:
+            set_default_tz(args.tz)
+        except ValueError as e:
+            p.error(str(e))
+        os.environ[TZ_ENV] = args.tz  # render / segment jobs run as subprocesses
 
     if not args.library.is_dir():
         print(f"error: {args.library} is not a directory", file=sys.stderr)

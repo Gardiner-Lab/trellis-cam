@@ -167,8 +167,8 @@ class TestReferenceLoop(Base):
         self.assertLess(float(rows[-1]["patch_error_pct"]), 3)
         self.assertNotEqual(rows[-1]["asshot_neutral_r"], "")
         # the sidecar of the first photo records the gains it was taken with + the measurement
-        days = sorted(p for p in self.data.iterdir() if p.is_dir() and p.name[0].isdigit())
-        first_sc = json.loads(sorted(days[0].glob("*.json"))[0].read_text(encoding="utf-8"))
+        # flat layout: sidecars sit directly in the data folder, named by UTC time (sortable)
+        first_sc = json.loads(sorted(self.data.glob("*_*Z.json"))[0].read_text(encoding="utf-8"))
         block = first_sc["auto_adjust"]
         self.assertEqual(block["applied"]["colour_gains"], [2.0, 1.6])
         self.assertEqual(block["reference_patch"]["source"][:7] in ("builtin", "refpatc"), True)

@@ -48,6 +48,15 @@ def sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+
+def photo_rels(root) -> set:
+    """Photo paths relative to a medium dir (flat "name.jpg" + legacy "YYYY-MM-DD/name.jpg")."""
+    return {p.rel for p in usb_storage.iter_photos(root)}
+
+
+def jpgs(root) -> list:
+    return [Path(root) / p.rel for p in usb_storage.iter_photos(root)]
+
 def rows(path: Path) -> list:
     if not Path(path).exists():
         return []
@@ -271,7 +280,7 @@ class TestStorageSelection(UsbTestCase):
         rec = self.service.capture_now("manual")
         self.assertEqual(rec["stored_on"], "usb")
         self.assertTrue((self.usb_dir / rec["path"]).is_file())
-        self.assertTrue((self.usb_dir / ".thumbs" / rec["day"] / Path(rec["file"]).name).is_file())
+        self.assertTrue((self.usb_dir / ".thumbs" / Path(rec["file"]).name).is_file())
         self.assertFalse((self.sd / rec["path"]).exists())
         sc = self.sidecar(self.usb_dir, rec)
         self.assertEqual(sc["storage"], "usb")
@@ -376,7 +385,7 @@ class TestFallbackSkip(UsbTestCase):
         self.assertEqual(res["reason"], "no_storage")
         r = rows(self.sd / "skipped.csv")
         self.assertEqual([x["reason"] for x in r], ["no_storage"])
-        self.assertEqual(list(self.sd.glob("*/*.jpg")), [])
+        self.assertEqual(jpgs(self.sd), [])
         with self.assertRaises(RuntimeError):
             self.service.capture_now("manual")
         st = self.service.status()
@@ -491,8 +500,8 @@ class TestMigration(UsbTestCase):
         usb_rows = [r["file"] for r in rows(self.usb_dir / "captures.csv")]
         self.assertEqual(len(sd_rows), len(set(sd_rows)))
         self.assertEqual(len(usb_rows), len(set(usb_rows)))
-        sd_files = {f"{p.parent.name}/{p.name}" for p in self.sd.glob("????-??-??/*.jpg")}
-        usb_files = {f"{p.parent.name}/{p.name}" for p in self.usb_dir.glob("????-??-??/*.jpg")}
+        sd_files = photo_rels(self.sd)
+        usb_files = photo_rels(self.usb_dir)
         self.assertEqual(set(sd_rows), sd_files)
         self.assertEqual(set(usb_rows), usb_files)
         self.assertFalse(sd_files & usb_files)
@@ -525,7 +534,8 @@ class TestMigration(UsbTestCase):
         self.assertIn("test_marker_event", self.events(self.usb_dir))
         self.assertFalse((self.sd / "events.csv").exists() and "test_marker_event" in self.events(self.sd))
         self.assertEqual(self.service.status()["storage"]["sd"]["pending_migration"], 0)
-        # empty day folders are removed from the SD card
+        # every photo left the SD card (flat layout: no day folders to clean up)
+        self.assertEqual(jpgs(self.sd), [])
         self.assertEqual(list(self.sd.glob("????-??-??")), [])
 
     def test_interrupted_migration_is_consistent_and_resumable(self):
@@ -556,10 +566,11 @@ class TestMigration(UsbTestCase):
         recs = self.make_sd_photos(3)
         vol = {"label": "TRELLIS", "uuid": "AB12-CD34"}
         a, b = recs[0], recs[1]
-        # A: copied, then "power cut" before the CSV commit (files on both media)
-        self.service._migrate_one(self.sd, self.usb_dir, a["day"], Path(a["file"]).stem, vol)
+        # A: copied, then "power cut" before the CSV commit (files on both media). The folder
+        # argument is "" for flat photos (else a legacy day folder).
+        self.service._migrate_one(self.sd, self.usb_dir, os.path.dirname(a["path"]), Path(a["file"]).stem, vol)
         # B: copied and deleted from SD, but the CSV rows were never moved
-        self.service._migrate_one(self.sd, self.usb_dir, b["day"], Path(b["file"]).stem, vol)
+        self.service._migrate_one(self.sd, self.usb_dir, os.path.dirname(b["path"]), Path(b["file"]).stem, vol)
         for ext in (".jpg", ".dng", ".json"):
             (self.sd / b["path"].replace(".jpg", ext)).unlink()
         res = self.service.migrate_to_usb()
@@ -581,6 +592,89 @@ class TestMigration(UsbTestCase):
         self.usb.mounted = self.usb.present = False
         with self.assertRaises(RuntimeError):
             self.service.start_migration()
+
+
+class TestMigrationLayouts(UsbTestCase):
+    make_sd_photos = TestMigration.make_sd_photos
+    """Flat photos go to the stick's flat folder; legacy day-folder photos keep their day folder
+    (old files are never renamed); pot crops (<medium>/pots/<id>/<stem>.jpg) move with them."""
+
+    def test_legacy_day_folder_keeps_its_folder_and_crops_move(self):
+        from PIL import Image
+
+        recs = self.make_sd_photos(1)
+        flat_stem = Path(recs[0]["file"]).stem
+        legacy_stem = "test-cam_20260105T120000Z"
+        (self.sd / "2026-01-05").mkdir()
+        Image.new("RGB", (32, 18)).save(self.sd / "2026-01-05" / f"{legacy_stem}.jpg")
+        (self.sd / "2026-01-05" / f"{legacy_stem}.json").write_text("{}", encoding="utf-8")
+        with open(self.sd / "captures.csv", "a", newline="", encoding="utf-8") as f:
+            f.write(f"2026-01-05T12:00:00Z,,2026-01-05/{legacy_stem}.jpg,manual\n")
+        crops = [self.sd / "pots" / "A1" / f"{flat_stem}.jpg", self.sd / "pots" / "B2" / f"{flat_stem}.jpg"]
+        for c in crops:
+            c.parent.mkdir(parents=True, exist_ok=True)
+            c.write_bytes(b"crop-" + c.parent.name.encode())
+        self.assertEqual(usb_storage.list_photos(self.sd), [("2026-01-05", legacy_stem), ("", flat_stem)])
+        res = self.service.migrate_to_usb()
+        self.assertIsNone(res["error"])
+        self.assertEqual(photo_rels(self.usb_dir), {f"{flat_stem}.jpg", f"2026-01-05/{legacy_stem}.jpg"})
+        self.assertTrue((self.usb_dir / "2026-01-05" / f"{legacy_stem}.json").is_file())
+        for c in crops:
+            self.assertFalse(c.exists())
+            self.assertEqual((self.usb_dir / c.relative_to(self.sd)).read_bytes(), b"crop-" + c.parent.name.encode())
+        self.assertFalse((self.sd / "pots").exists())  # empty pot folders removed
+        self.assertFalse((self.sd / "2026-01-05").exists())  # emptied legacy folder removed
+        self.assertTrue(self.sd.is_dir())  # never the medium dir itself
+        usb_rows = {r["file"] for r in rows(self.usb_dir / "captures.csv")}
+        self.assertIn(f"2026-01-05/{legacy_stem}.jpg", usb_rows)
+        self.assertIn(f"{flat_stem}.jpg", usb_rows)
+
+
+class TestPhotoLayoutHelpers(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="trellis-layout-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_stem_utc_and_local_day(self):
+        from datetime import datetime, timedelta, timezone
+
+        ts = usb_storage.stem_utc("cam_20261202T233000Z")
+        self.assertEqual(ts, datetime(2026, 12, 2, 23, 30, tzinfo=timezone.utc).timestamp())
+        self.assertEqual(usb_storage.stem_utc("cam_20261202T233000Z_2"), ts)
+        self.assertIsNone(usb_storage.stem_utc("holiday"))
+        self.assertEqual(usb_storage.local_day("cam_20261202T233000Z"),
+                         datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d"))
+        self.assertEqual(usb_storage.local_day("cam_20261202T233000Z", timezone(timedelta(hours=2))), "2026-12-03")
+        self.assertEqual(usb_storage.local_day("cam_20261202T233000Z", timezone(timedelta(hours=-5))), "2026-12-02")
+
+    def test_iter_photos_flat_and_legacy(self):
+        for name in ("cam_20261202T080000Z.jpg", "cam_20261202T080000Z.json", "cam_20261202T080000Z.dng",
+                     "cam_20261201T235900Z_2.jpg", "stray.jpg", "notes.txt"):
+            (self.tmp / name).write_bytes(b"x")
+        (self.tmp / "2026-11-30").mkdir()
+        (self.tmp / "2026-11-30" / "cam_20261130T120000Z.jpg").write_bytes(b"x")
+        (self.tmp / "2026-11-30" / "old-name.jpg").write_bytes(b"x")  # legacy: any photo name
+        (self.tmp / ".thumbs").mkdir()
+        (self.tmp / ".thumbs" / "cam_20261202T080000Z.jpg").write_bytes(b"x")
+        (self.tmp / "pots" / "A1").mkdir(parents=True)
+        (self.tmp / "pots" / "A1" / "cam_20261202T080000Z.jpg").write_bytes(b"x")
+        ps = usb_storage.iter_photos(self.tmp)
+        rels = [p.rel for p in ps]
+        self.assertEqual(rels, ["2026-11-30/old-name.jpg", "2026-11-30/cam_20261130T120000Z.jpg",
+                                "cam_20261201T235900Z_2.jpg", "cam_20261202T080000Z.jpg"])
+        flat = ps[-1]
+        self.assertEqual((flat.folder, flat.stem, flat.has_json, flat.has_dng), ("", "cam_20261202T080000Z", True, True))
+        self.assertEqual(flat.day, usb_storage.local_day(flat.stem))
+        self.assertEqual(ps[0].day, "2026-11-30")  # legacy: the folder name
+        self.assertEqual(usb_storage.count_photos(self.tmp), 4)
+        self.assertEqual(usb_storage.list_photos(self.tmp)[0], ("2026-11-30", "old-name"))
+        self.assertEqual([p.rel for p in usb_storage.iter_photos(self.tmp, "2026-11-30")],
+                         ["2026-11-30/old-name.jpg", "2026-11-30/cam_20261130T120000Z.jpg"])
+        self.assertEqual(usb_storage.photo_rel("", "a", ".json"), "a.json")
+        self.assertEqual(usb_storage.photo_rel("2026-11-30", "a"), "2026-11-30/a.jpg")
+        self.assertEqual(usb_storage.iter_photos(self.tmp / "missing"), [])
 
 
 class TestCopyVerified(unittest.TestCase):
@@ -750,6 +844,9 @@ class TestWeb(UsbTestCase):
     @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
     def test_symlink_out_of_root_is_refused(self):  # pragma: no cover - POSIX only
         day = self.usb_rec["day"]
+        os.symlink(self.tmp / "secret.txt", self.usb_dir / "leak.jpg")  # flat
+        self.assertEqual(self.get(f"/frames/{day}/leak.jpg")[0], 404)
+        (self.usb_dir / day).mkdir(exist_ok=True)  # legacy day folder
         os.symlink(self.tmp / "secret.txt", self.usb_dir / day / "leak.jpg")
         self.assertEqual(self.get(f"/frames/{day}/leak.jpg")[0], 404)
 
@@ -1410,9 +1507,9 @@ class TestAutoMigrate(UsbTestCase):
         self.service._usb_tick()
         res = self.wait_migration()
         self.assertIsNone(res["error"])
-        moved = {f"{d}/{s}.jpg" for d, s in items[:2]}
-        self.assertEqual({f"{p.parent.name}/{p.name}" for p in self.usb_dir.glob("????-??-??/*.jpg")}, moved)
-        self.assertEqual(len(list(self.sd.glob("????-??-??/*.jpg"))), 2)  # the newest stay on the SD card
+        moved = {usb_storage.photo_rel(d, s) for d, s in items[:2]}
+        self.assertEqual(photo_rels(self.usb_dir), moved)
+        self.assertEqual(len(jpgs(self.sd)), 2)  # the newest stay on the SD card
         part = self.event_rows(self.usb_dir, "usb_migrate_partial")[-1]
         self.assertEqual((part["planned"], part["remaining"]), (2, 2))
         self.assertGreaterEqual(part["reserve_mb"], 2048)
@@ -1440,7 +1537,7 @@ class TestAutoMigrate(UsbTestCase):
             res = self.wait_migration()
         self.assertIn("Input/output error", res["error"])
         self.assertIn("usb_migrate_failed", self.events(self.sd))
-        self.assertEqual(len(list(self.sd.glob("????-??-??/*.jpg"))), 2)
+        self.assertEqual(len(jpgs(self.sd)), 2)
         self.assertEqual(list(self.usb_dir.rglob("*.part")), [])
         # re-plugged: mounted again by the poller, the move resumes and completes
         self.service._usb_tick()  # notices the stale mount
@@ -1451,8 +1548,8 @@ class TestAutoMigrate(UsbTestCase):
         self.service._usb_tick()
         res = self.wait_migration()
         self.assertIsNone(res["error"])
-        self.assertEqual(len(list(self.sd.glob("????-??-??/*.jpg"))), 0)
-        self.assertEqual(len(list(self.usb_dir.glob("????-??-??/*.jpg"))), 4)
+        self.assertEqual(len(jpgs(self.sd)), 0)
+        self.assertEqual(len(jpgs(self.usb_dir)), 4)
         self.assertEqual(len(rows(self.usb_dir / "captures.csv")), 4)
 
     def test_capture_during_migration_is_on_time(self):
@@ -1502,7 +1599,7 @@ class TestAutoMigrateTwoSticks(UsbTestCase):
         self.service._usb_tick()
         self.wait_migration()
         self.assertEqual(self.service.status()["storage"]["usb"]["active_key"], "AAAA-0001")
-        self.assertEqual(len(list(self.sd.glob("????-??-??/*.jpg"))), 2)
+        self.assertEqual(len(jpgs(self.sd)), 2)
         part = self.event_rows(self.sd, "usb_migrate_partial")[-1]
         self.assertEqual((part["planned"], part["remaining"]), (0, 2))
         self.assertIn("2 photos stay on the SD card", self.service.status()["storage"]["migration_warning"])
@@ -1515,9 +1612,9 @@ class TestAutoMigrateTwoSticks(UsbTestCase):
         self.assertIsNone(res["error"])
         self.assertEqual(res["target"], "BBBB-0002")
         self.assertEqual(self.service.status()["storage"]["usb"]["active_key"], "AAAA-0001")
-        self.assertEqual(len(list(self.sd.glob("????-??-??/*.jpg"))), 0)
-        self.assertEqual(len(list(self.stick_dir("BBBB-0002").glob("????-??-??/*.jpg"))), 2)
-        sc = json.loads(next(self.stick_dir("BBBB-0002").glob("????-??-??/*.json")).read_text(encoding="utf-8"))
+        self.assertEqual(len(jpgs(self.sd)), 0)
+        self.assertEqual(len(jpgs(self.stick_dir("BBBB-0002"))), 2)
+        sc = json.loads(next(self.stick_dir("BBBB-0002").glob("*.json")).read_text(encoding="utf-8"))
         self.assertEqual(sc["migrated"]["to_volume"]["uuid"], "BBBB-0002")
         self.assertIn("from_volume", sc["migrated"])
         self.assertEqual(self.service.capture_now("manual")["volume"]["uuid"], "AAAA-0001")

@@ -1,0 +1,22 @@
+# trellis_pots training / export / benchmark (desktop only) -- install into a SEPARATE venv
+# (.venv-train), never into the main .venv and never on the Pi. From the repo root (macOS/Linux):
+#
+#   uv venv --python 3.12 .venv-train
+#   VIRTUAL_ENV=.venv-train uv pip install -r desktop/requirements-train.txt
+#   (or: python3.12 -m venv .venv-train && .venv-train/bin/pip install -r desktop/requirements-train.txt)
+#
+# On Windows/Linux with an NVIDIA GPU install torch/torchvision from the CUDA wheel index first.
+# Tested 2026-12 on Apple M3 Ultra (MPS): torch 2.15.0, torchvision 0.29.2, onnx 1.23.2,
+# onnxruntime 1.32.0, numpy 2.x, opencv-python-headless 5.1, Pillow 13.
+# All permissive licences (BSD-3 / Apache-2.0 / MIT / HPND); no Ultralytics (AGPL-3.0).
+torch>=2.4
+torchvision>=0.19
+numpy>=1.26
+opencv-python-headless
+pillow
+pyyaml
+onnx>=1.16
+onnxruntime>=1.17
+#
+# The Pi itself needs only:  pip install "onnxruntime>=1.17"  (aarch64 wheel; numpy + Pillow from apt)
+# plus the two files desktop/trellis_pots/onnx_infer.py (and optionally bench.py) and the .onnx model.

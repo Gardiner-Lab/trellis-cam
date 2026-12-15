@@ -1,8 +1,10 @@
 """Library scanning, per-dataset frame index, thumbnails/luma cache, gaps, videos and annotations.
 
 A *library* is a directory holding one or more *datasets* (a camera's data folder as copied off the
-device: ``YYYY-MM-DD/<camera>_<ts>Z.jpg`` + sidecar JSON, ``captures.csv``, ``.thumbs/``).
-Frame discovery and timestamp resolution are delegated to :mod:`trellis_render.frames`.
+device: ``<camera>_<ts>Z.jpg`` + sidecar JSON in one flat folder, or in legacy ``YYYY-MM-DD/`` day
+folders, or both; ``captures.csv``, ``.thumbs/``, ``pots/``, ``timelapse/``).
+Frame discovery, timestamp resolution and the local date of each frame are delegated to
+:mod:`trellis_render.frames`; days are local dates of the frames, never folder names.
 """
 from __future__ import annotations
 
@@ -26,9 +28,8 @@ from PIL import Image
 
 from trellis_render.analyze import LUMA_W
 from trellis_render.encode import EncodeError, ffmpeg_exe
-from trellis_render.frames import IMAGE_EXTS, TS_RE, Frame, discover
+from trellis_render.frames import DAY_RE, NON_FRAME_DIRS, Frame, discover, is_capture_file, local_days
 
-DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CACHE_DIR = ".dashboard_cache"
 RENDERS_DIR = "renders"
 ANNOTATIONS_FILE = "annotations.json"
@@ -37,7 +38,7 @@ META_DIR = "_meta"  # day ZIPs from the camera carry captures/skipped/events.csv
 ANALYSIS_DIR = "_analysis"  # trellis_segment results (_analysis/segment/)
 SEGMENT_SUBDIR = "segment"
 SIDEVIEW_DIR = "_sideview"  # side-view height photos (trellis_segment.heights), never frames
-SKIP_DIRS = {RENDERS_DIR, CACHE_DIR, ANALYSIS_DIR, SIDEVIEW_DIR, "__pycache__"}
+SKIP_DIRS = {RENDERS_DIR, CACHE_DIR, ANALYSIS_DIR, SIDEVIEW_DIR, "__pycache__"} | NON_FRAME_DIRS
 THUMB_W = 480
 DARK_LUMA = 10.0  # same default as trellis_render --min-brightness
 MAX_SCAN_DEPTH = 4
@@ -219,11 +220,12 @@ def segment_color(label: int) -> Tuple[int, int, int]:
 
 
 def _images_in(d: Path, limit: int = 2000) -> bool:
+    """Capture photos (``<camera>_<ts>Z.jpg``) directly in ``d``."""
     try:
         for i, e in enumerate(os.scandir(d)):
             if i > limit:
                 break
-            if e.is_file() and not e.name.startswith(".") and Path(e.name).suffix.lower() in IMAGE_EXTS:
+            if e.is_file() and is_capture_file(e.name):
                 return True
     except OSError:
         pass
@@ -231,15 +233,17 @@ def _images_in(d: Path, limit: int = 2000) -> bool:
 
 
 def is_dataset_dir(d: Path) -> bool:
-    if DAY_RE.match(d.name):
-        return False  # a day folder is part of a dataset, never a dataset by itself
+    """A camera data folder: ``captures.csv``, capture photos at the top level (flat layout) or in
+    ``YYYY-MM-DD/`` day folders (legacy layout)."""
+    if DAY_RE.match(d.name) or d.name in NON_FRAME_DIRS:
+        return False  # a day folder / pots/ / timelapse/ is part of a dataset, never a dataset by itself
     if (d / "captures.csv").is_file():
         return True
     try:
         for e in os.scandir(d):
-            if e.is_dir() and DAY_RE.match(e.name) and _images_in(Path(e.path)):
+            if e.is_file() and is_capture_file(e.name):
                 return True
-            if e.is_file() and TS_RE.search(e.name) and Path(e.name).suffix.lower() in IMAGE_EXTS:
+            if e.is_dir() and DAY_RE.match(e.name) and _images_in(Path(e.path)):
                 return True
     except OSError:
         return False
@@ -451,13 +455,13 @@ class Dataset:
                 side = _read_json(f.path.with_suffix(".json")) or {}
                 md = side.get("metadata") if isinstance(side.get("metadata"), dict) else {}
                 rec = {"i": i, "rel": f.rel, "t": f.ts_utc.timestamp(),
-                       "local": f.ts_local.isoformat(timespec="seconds"),
+                       "local": f.ts_local.isoformat(timespec="seconds"), "date": f.local_date.isoformat(),
                        "off": int(f.ts_local.utcoffset().total_seconds() // 60) if f.ts_local.utcoffset() else 0,
                        "src": f.ts_source, "trigger": side.get("trigger")}
                 for key, _l, _u, mkey, scale, idx in META_SERIES:
                     rec[key] = _num(md.get(mkey), idx, scale)
                 rec["raw"] = self._raw_rel(f, side)
-                cam = side.get("camera_id")
+                cam = side.get("camera_id") or f.camera_id
                 if not cam:
                     m = re.match(r"(.+?)_\d{8}T\d{6}", f.path.stem)
                     cam = m.group(1) if m else None
@@ -493,6 +497,25 @@ class Dataset:
         if not (f.path.parent / name).is_file():
             return None
         return str(PurePosixPath(f.rel).parent / name)
+
+    # -- days (local dates, from the frames: works for flat and day-folder layouts) ---------
+
+    def days(self) -> List[dict]:
+        """[{"date": "YYYY-MM-DD", "first": i, "last": i, "n": k}]: the local days with frames."""
+        self.load()
+        return local_days(self.frames)
+
+    def select(self, start=None, end=None, date=None) -> List[int]:
+        """Indices of the frames on local dates ``start``..``end`` (inclusive; ISO strings or
+        dates), or on the single local ``date``."""
+        from datetime import date as _date
+        conv = lambda v: _date.fromisoformat(v) if isinstance(v, str) and v else (v or None)  # noqa: E731
+        start, end = (conv(date), conv(date)) if date else (conv(start), conv(end))
+        if start and end and start > end:
+            raise ValueError("start date is after end date")
+        self.load()
+        return [i for i, f in enumerate(self.frames) if (start is None or f.local_date >= start)
+                and (end is None or f.local_date <= end)]
 
     def frame(self, i: int) -> Frame:
         self.load()
@@ -679,6 +702,7 @@ class Dataset:
             "id": self.id, "name": self.name, "rel": self.rel, "camera_id": self.camera_id,
             "count": len(r),
             "first": r[0]["local"] if r else None, "last": r[-1]["local"] if r else None,
+            "n_days": len({x["date"] for x in r}),
             "first_t": r[0]["t"] if r else None, "last_t": r[-1]["t"] if r else None,
             "interval_s": self.gaps.get("interval_s"),
             "n_gaps": self.gaps.get("n_gaps", 0), "n_flagged_gaps": self.gaps.get("n_flagged", 0),

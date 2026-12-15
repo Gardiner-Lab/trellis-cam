@@ -520,12 +520,12 @@ class ProfileTests(TmpCase):
         lr = json.loads((out / "layout_resolved.json").read_text(encoding="utf-8"))
         self.assertEqual(lr["corners_source"], "tray.yaml (undistorted)")
         prof = Profile(data, {})
-        f = sorted(ds.rglob("*.jpg"))[0]
+        f = ds / truth["frames"][0]["file"]
         orig = read_image(f)
         und = calib_apply(orig, prof, steps=("undistort",))
         green = lambda im: ColorBackend(min_area_px=1).plant_mask(im) > 0  # noqa: E731
         from trellis_segment.core import read_label_png
-        lab = read_label_png(next((out / "masks").rglob("*.png")))
+        lab = read_label_png(out / "masks" / (f.stem + ".png"))
 
         def iou(a, b):
             return (a & b).sum() / max(1, (a | b).sum())
@@ -614,10 +614,11 @@ class GuardAndRegressionTests(TmpCase):
         size, count, dark = (800, 600), 10, (6,)
         cells = {"A1": {"plant_id": "WT-1", "genotype": "Col-0", "treatment": "control"},
                  "B3": {"genotype": "mutant", "treatment": "drought"}}
+        # the baseline was recorded on the legacy YYYY-MM-DD/ day-folder layout (paths in "frame")
         free = self.tmp / "free"
-        truth = make_synthetic.generate_tray(free, count, size, dark_frames=dark)
+        truth = make_synthetic.generate_tray(free, count, size, dark_frames=dark, layout="days")
         tray = self.tmp / "tray"
-        make_synthetic.generate_tray(tray, count, size, dark_frames=dark)
+        make_synthetic.generate_tray(tray, count, size, dark_frames=dark, layout="days")
         make_synthetic.write_tray_layout(tray, truth, cells)
         write_scale(tray, 0.2, size)
         for name, ds in (("free", free), ("tray", tray)):

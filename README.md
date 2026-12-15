@@ -33,6 +33,12 @@ and the lens per height. A more compact Pi Zero 2 W variant is documented as an 
   used and the next takes over when it is full or removed. Photos taken while no stick was in
   move from the SD card to a stick by themselves. **Nearly full / full** alerts appear in the web
   UI and in the Bluetooth status.
+- **Optional, on the Pi (off by default):** pot identification with stable ids (A1, A2, …) from a
+  reference layout accepted in the setup wizard: results go in each sidecar, `pots.csv` and
+  `events.csv`, plus fixed-window per-pot crops. Nightly timelapse MP4s cover the whole
+  experiment, full frame and one per pot, built from per-day segments joined without re-encoding
+  (see [USER_MANUAL §7.9](docs/USER_MANUAL.md#79-optional-pot-identification-and-timelapse-videos-on-the-camera)
+  for CPU and disk use).
 - **Desktop tools:** a stabilised, deflickered 4K timelapse renderer (optionally undistorted and
   colour-corrected with the calibration profile), a review dashboard (charts, compare, notes,
   renders, plant results, calibration page) and plant segmentation with **SAM 3.1** or a simple
@@ -95,7 +101,7 @@ JPEG-only is ~0.5–1 GB/day. See [BOM §6](hardware/BOM.md).
 device/                 runs on the Pi
   trellis_cam/          capture service, web UI, setup + calibration wizards (python3 -m trellis_cam)
   ble/                  Bluetooth hotspot toggle (BlueZ GATT)
-  install.sh            installer (--hotspot, --rtc, --no-ble, --no-usb-storage)
+  install.sh            installer (--hotspot, --rtc, --no-ble, --no-usb-storage, --pots, --timelapse)
   usb_storage.sh        USB-stick mount helper (installed as trellis-usb)
   hotspot.sh            Wi-Fi hotspot up/down/status (NetworkManager)
   diagnose.sh           health check + redacted support bundle

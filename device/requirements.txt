@@ -15,3 +15,12 @@ PyYAML>=6.0
 Pillow>=9.4
 numpy>=1.24
 # picamera2   (apt: python3-picamera2 - Raspberry Pi only)
+
+# Optional: on-device pot identification (pots.enabled; trellis_cam/pots.py). Not needed otherwise.
+# On the Pi use `sudo bash device/install.sh --pots`: apt python3-opencv, then a venv at
+# /opt/trellis-cam/venv created with --system-site-packages (keeps apt's picamera2/libcamera) and
+# `pip install onnxruntime` into it (aarch64 wheels on PyPI; no apt package). The service then runs
+# that venv's python. Memory: ~100-200 MB for a nano-class model at 640 px; pots.max_threads (default 2)
+# caps the CPU threads. Without onnxruntime the classical OpenCV detector is used (backend: auto).
+#   opencv-python-headless>=4.8   (Pi: apt python3-opencv)
+#   onnxruntime>=1.16             (Pi: pip in the --system-site-packages venv)

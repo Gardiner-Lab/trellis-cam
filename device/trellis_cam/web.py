@@ -32,6 +32,7 @@ from flask import (
 )
 
 from . import __version__
+from . import usb_storage
 
 try:
     import yaml
@@ -70,7 +71,7 @@ ZIP_CHUNK = 256 * 1024
 MIN_PLAUSIBLE_EPOCH = 1704067200  # 2024-01-01; reject obviously wrong phone clocks
 CLOCK_DRIFT_TOLERANCE_S = 5.0
 SET_CLOCK_HELPER = "/usr/local/sbin/trellis-set-clock"  # installed by install.sh
-META_FILES = ("captures.csv", "skipped.csv", "events.csv")  # root logs added to day ZIPs as _meta/...
+META_FILES = ("captures.csv", "skipped.csv", "events.csv", "pots.csv")  # root logs added to day ZIPs as _meta/...
 MAX_IMPORT_BYTES = 256 * 1024
 MEDIA = ("usb", "sd")  # storage media; photos are looked up on the USB stick first
 
@@ -216,23 +217,32 @@ def create_app(service) -> Flask:
                 return r
         abort(404)
 
-    def day_dirs(day: str) -> list:
-        """[(medium, Path)] of the media that have this day folder; 404 if none."""
+    # Flat layout: photos sit directly in each medium's folder; older data in YYYY-MM-DD/ folders
+    # (local date) is still served. URLs stay /frames/<local day>/<name> for both.
+    def day_photos(day: str) -> list:
+        """[(medium, root, Photo)] of every photo of local date ``day`` (flat + legacy), USB first;
+        a photo on both media (interrupted move) once. 404 if there are none."""
         if not DAY_RE.match(day):
             abort(404)
-        out = [(m, r / day) for m, r in roots() if (r / day).is_dir() and _inside(r, r / day)]
+        out, seen = [], set()
+        for m, r in roots():
+            for ph in usb_storage.iter_photos(r, day):
+                if ph.name not in seen and _inside(r, r / ph.rel):
+                    seen.add(ph.name)
+                    out.append((m, r, ph))
         if not out:
             abort(404)
         return out
 
-    def day_dir(day: str) -> Path:
-        return day_dirs(day)[0][1]
-
     def find_file(day: str, name: str):
-        """(medium, directory) holding day/name, USB first; 404 if not found."""
-        for m, d in day_dirs(day):
-            if (d / name).is_file() and _inside(d, d / name):
-                return m, d
+        """(medium, directory) holding ``name`` (flat in a medium dir, or in its legacy ``day``
+        folder), USB first; 404 if not found."""
+        if not DAY_RE.match(day):
+            abort(404)
+        for m, r in roots():
+            for d in (r, r / day):
+                if (d / name).is_file() and _inside(r, d / name):
+                    return m, d
         abort(404)
 
     def check_name(name: str) -> str:
@@ -275,6 +285,14 @@ def create_app(service) -> Flask:
     from .calib_capture import make_blueprint as _calib_blueprint
 
     app.register_blueprint(_calib_blueprint(service))
+    # Optional pot identification: /api/pots* + /pots/pots.js (pots.py).
+    from .pots import make_blueprint as _pots_blueprint
+
+    app.register_blueprint(_pots_blueprint(service))
+    # Timelapse videos: /api/timelapse, /api/timelapse/build, /timelapse/<...>.mp4 (timelapse.py).
+    from .timelapse import make_blueprint as _timelapse_blueprint
+
+    app.register_blueprint(_timelapse_blueprint(service))
 
     @app.get("/")
     def index():
@@ -477,24 +495,18 @@ def create_app(service) -> Flask:
 
     @app.get("/api/days")
     def api_days():
+        """Days (LOCAL date of the time stamp in each photo name; legacy day folders included)."""
         by_day = {}
         for medium, root in roots():
             if not root.is_dir():
                 continue
-            for entry in os.scandir(root):
-                if entry.is_dir() and DAY_RE.match(entry.name):
-                    jpgs, dngs = set(), set()
-                    with os.scandir(entry.path) as it:
-                        for f in it:
-                            if f.name.endswith(".jpg") and f.is_file():
-                                jpgs.add(f.name)
-                            elif f.name.endswith(".dng") and f.is_file():
-                                dngs.add(f.name)
-                    d = by_day.setdefault(entry.name, {"jpg": set(), "dng": set(), "media": []})
-                    d["jpg"] |= jpgs  # a photo on both media (mid-migration) counts once
-                    d["dng"] |= dngs
-                    if jpgs or dngs:
-                        d["media"].append(medium)
+            for ph in usb_storage.iter_photos(root):
+                d = by_day.setdefault(ph.day, {"jpg": set(), "dng": set(), "media": []})
+                d["jpg"].add(ph.name)  # a photo on both media (mid-migration) counts once
+                if ph.has_dng:
+                    d["dng"].add(ph.name)
+                if medium not in d["media"]:
+                    d["media"].append(medium)
         days = []
         for day, d in by_day.items():
             n_raw = len(d["dng"])
@@ -506,21 +518,17 @@ def create_app(service) -> Flask:
 
     @app.get("/api/days/<day>")
     def api_day(day):
-        names, medium_of = set(), {}
-        for medium, d in day_dirs(day):
-            for e in os.scandir(d):
-                if e.is_file():
-                    names.add(e.name)
-                    medium_of.setdefault(e.name, medium)  # USB first
         frames = []
-        for name in sorted(n for n in names if n.endswith(".jpg") and NAME_RE.match(n)):
-            stem = name[:-4]
-            item = {"name": name, "timestamp_utc": _stamp_to_iso(name), "storage": medium_of.get(name, "sd")}
-            item.update(_frame_urls(day, name))
-            if f"{stem}.json" not in names:
+        for medium, _root, ph in day_photos(day):
+            if not NAME_RE.match(ph.name):
+                continue
+            item = {"name": ph.name, "timestamp_utc": _stamp_to_iso(ph.name), "storage": medium}
+            item.update(_frame_urls(day, ph.name))
+            if not ph.has_json:
                 item["meta_url"] = None
-            item["raw_url"] = f"/frames/{day}/{stem}.dng" if f"{stem}.dng" in names else None
+            item["raw_url"] = f"/frames/{day}/{ph.stem}.dng" if ph.has_dng else None
             frames.append(item)
+        frames.sort(key=lambda f: f["name"])
         n_raw = sum(1 for f in frames if f["raw_url"])
         return jsonify({"day": day, "count": len(frames), "zip_url": f"/download/{day}.zip", "raw_count": n_raw,
                         "zip_raw_url": f"/download/{day}.zip?raw=1" if n_raw else None, "frames": frames})
@@ -547,11 +555,12 @@ def create_app(service) -> Flask:
         if not name.endswith(".jpg"):
             abort(404)
         for _medium, root in roots():
-            tdir = root / ".thumbs" / day
-            if (tdir / name).is_file() and _inside(root, tdir / name):
-                return send_from_directory(tdir, name, max_age=86400)
+            for tdir in (root / ".thumbs", root / ".thumbs" / day):  # flat, legacy
+                if (tdir / name).is_file() and _inside(root, tdir / name):
+                    return send_from_directory(tdir, name, max_age=86400)
         _medium, d = find_file(day, name)  # no thumbnail yet: make one next to that medium's photos
-        tdir = d.parent / ".thumbs" / day
+        legacy = d.name == day and DAY_RE.match(d.name) and not (d.parent / name).is_file()
+        tdir = d.parent / ".thumbs" / day if legacy else d / ".thumbs"
         if not _make_thumb(d / name, tdir / name, _thumb_width()):
             return send_from_directory(d, name, max_age=3600)
         return send_from_directory(tdir, name, max_age=86400)
@@ -581,30 +590,49 @@ def create_app(service) -> Flask:
     def download_events_csv():
         return _send_log("events.csv", max_age=0)
 
+    @app.get("/download/pots.csv")
+    def download_pots_csv():
+        return _send_log("pots.csv", max_age=0)
+
     @app.get("/download/<day>.zip")
     def download_day(day):
         """All JPEGs + sidecars of a day (plus the root logs under _meta/). RAW .dng files
-        (~24 MB each) only with ?raw=1."""
-        dirs = day_dirs(day)
+        (~24 MB each) only with ?raw=1. Pot crops (<day>/pots/<id>/<stem>.jpg) unless ?crops=0;
+        the day's timelapse segments (timelapse/...) via the service's day_zip_extras."""
+        photos = day_photos(day)  # by the LOCAL date in the file name (flat + legacy day folders)
         with_raw = request.args.get("raw", "").lower() in ("1", "true", "yes")
         exts = (".jpg", ".json", ".dng") if with_raw else (".jpg", ".json")
-        where = {}  # name -> directory (USB first; a photo present on both media is zipped once)
-        for _medium, dd in dirs:
-            for e in os.scandir(dd):
-                if e.is_file() and NAME_RE.match(e.name) and e.name.endswith(exts):
-                    where.setdefault(e.name, dd)
-        files = sorted(where)
-        meta_roots = [(m, r) for m, r in roots() if any(dd.parent == r for _m, dd in dirs)]
+        entries = []  # (path, arcname); USB first, a photo present on both media is zipped once
+        for _m, root, ph in photos:
+            for ext in exts:
+                p = root / usb_storage.photo_rel(ph.folder, ph.stem, ext)
+                if p.is_file() and NAME_RE.match(p.name):
+                    entries.append((p, f"{day}/{p.name}"))
+        if request.args.get("crops", "1").lower() not in ("0", "false", "no"):
+            from .pots import crop_paths  # stdlib-only module
+
+            for _m, root, ph in photos:
+                for p in crop_paths(root, ph.stem):
+                    entries.append((p, f"{day}/pots/{p.parent.name}/{p.name}"))
+        entries.sort(key=lambda e: e[1])
+        # HOOK for more files of this day (e.g. timelapse segments): the service may provide
+        # day_zip_extras(day) -> [(Path, arcname)]; errors there never break the download.
+        extras_fn = getattr(service, "day_zip_extras", None)
+        if callable(extras_fn):
+            try:
+                entries += [(Path(p), str(a)) for p, a in (extras_fn(day) or [])]
+            except Exception:
+                app.logger.exception("day_zip_extras failed")
+        meta_roots = [(m, r) for m, r in roots() if any(r == root for _m, root, _ph in photos)]
         camera_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(service.cfg.get("camera_id", "trellis")))
         zip_name = f"{camera_id}_{day}_with_raw.zip" if with_raw else f"{camera_id}_{day}.zip"
 
         def generate():
             sink = _ChunkSink()
             with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
-                for name in files:
-                    path = where[name] / name
+                for path, arcname in entries:
                     try:
-                        info = zipfile.ZipInfo.from_file(path, f"{day}/{name}", strict_timestamps=False)
+                        info = zipfile.ZipInfo.from_file(path, arcname, strict_timestamps=False)
                     except OSError:
                         continue  # file vanished (e.g. deleted) mid-download
                     info.compress_type = zipfile.ZIP_STORED

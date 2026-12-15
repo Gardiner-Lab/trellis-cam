@@ -56,16 +56,15 @@ class TestPipeline(unittest.TestCase):
         cls.ds = cls.lib / "traycam"
         make_synthetic.generate(cls.ds, 8, SIZE, seed=5)
         # frames report the lens position they were taken at: the last two after a refocus
-        sides = sorted(p for p in cls.ds.glob("2026-*/*.json"))
+        sides = sorted(p for p in cls.ds.glob("*_2026????T??????Z.json"))
         for i, js in enumerate(sides):
             side = json.loads(js.read_text(encoding="utf-8"))
             side["metadata"] = {"LensPosition": 2.5 if i < len(sides) - 2 else 2.9}
             js.write_text(json.dumps(side), encoding="utf-8")
-        cls.refocused = [f"{js.parent.name}/{js.stem}.jpg" for js in sides[-2:]]
+        cls.refocused = [f"{js.stem}.jpg" for js in sides[-2:]]  # flat layout: names at the top level
         cls.sdir, cls.truth = synth.make_session(cls.ds, size=SIZE, n_boards=10, session_id=SID)
-        # a stray calibration shot in a day folder (e.g. copied by hand): must not be a frame either
-        day = next(p for p in cls.ds.iterdir() if p.is_dir() and p.name.startswith("2026-"))
-        stray = day / "traycam_20261201T081500Z.jpg"
+        # a stray calibration shot among the frames (e.g. copied by hand): must not be a frame either
+        stray = cls.ds / "traycam_20261201T081500Z.jpg"
         shutil.copy(next(cls.sdir.glob("colour_01_*.jpg")), stray)
         stray.with_suffix(".json").write_text(json.dumps({"trigger": "calibration", "calib_step": "colour",
                                                           "timestamp_utc": "2026-12-01T08:15:00Z"}), encoding="utf-8")
@@ -189,6 +188,23 @@ class TestPipeline(unittest.TestCase):
                                                                                                 "lens_position": 3.0}}})])
         self.assertEqual((small["checked"], small["unknown"], small["n_flagged"]), (2, 1, 1))
         self.assertEqual(small["flagged"][0]["frame"], "c")
+
+    def test_lens_check_legacy_and_mixed_layouts(self):
+        from trellis_calib import lens_check_dataset
+        for layout in ("days", "mixed"):
+            d = self.tmp / f"lens_{layout}"
+            make_synthetic.generate(d, 6, SIZE, seed=5, layout=layout)
+            sides = sorted(d.rglob("*_2026????T??????Z.json"))
+            for i, js in enumerate(sides):
+                side = json.loads(js.read_text(encoding="utf-8"))
+                side["metadata"] = {"LensPosition": 2.9 if i == 5 else 2.5}
+                js.write_text(json.dumps(side), encoding="utf-8")
+            (d / "pots" / "A1").mkdir(parents=True)  # per-pot crops: never frames
+            shutil.copy(sides[5].with_suffix(".jpg"), d / "pots" / "A1" / sides[5].with_suffix(".jpg").name)
+            shutil.copy(sides[5], d / "pots" / "A1" / sides[5].name)
+            lc = lens_check_dataset(self.prof, d)
+            self.assertEqual((lc["checked"], lc["n_flagged"]), (6, 1), layout)
+            self.assertFalse(lc["flagged"][0]["frame"].startswith("pots/"), layout)
 
     def _events(self, rows) -> Path:
         p = self.tmp / f"events_{len(list(self.tmp.glob('events_*')))}.csv"

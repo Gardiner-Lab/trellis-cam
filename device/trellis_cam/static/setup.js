@@ -961,9 +961,11 @@
       var startTxt = S.start === "at" && S.startAt ? t("t_start_at", { when: new Date(S.startAt).toLocaleString() }) : T.t_start;
       box.innerHTML = "<h2>" + esc(T.t_h) + "</h2><p class='lead'>" + esc(T.t_lead) + "</p>" +
         "<button class='btn big' id='t-btn'>" + esc(T.t_btn) + "</button><div id='t-res'></div>" +
+        "<div id='t-pots'></div>" +
         "<button class='btn primary big' id='t-start' style='margin-top:.8rem'>" + esc(startTxt) + "</button>";
       $("t-btn").addEventListener("click", testCapture);
       $("t-start").addEventListener("click", finish);
+      if (window.TrellisPots) { window.TrellisPots.mount($("t-pots")); }  /* optional: Detect pots */
       if (S.test) { showTest(S.test); } else { setCheck("info", T.t_need_test); }
     },
     next: null

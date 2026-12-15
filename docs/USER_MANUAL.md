@@ -44,7 +44,7 @@ Trellis Cam is a small research camera for plant timelapses. A **Raspberry Pi 5*
 
 - **No network needed.** The camera makes its own Wi-Fi hotspot. You aim, focus and configure it from a phone browser.
 - **Removable storage.** Photos go to a USB stick (the recommended setup for 3-week runs) or to the microSD card inside the camera.
-- **The Pi only captures.** All analysis (timelapse videos, plant measurements, calibration) runs on a desktop PC with the tools in the `desktop` folder.
+- **The Pi mainly captures.** The real analysis (stabilised 4K timelapses, plant measurements, calibration) runs on a desktop PC with the tools in the `desktop` folder. Optional extras that run on the camera are pot identification and preview timelapse videos ([7.9](#79-optional-pot-identification-and-timelapse-videos-on-the-camera)).
 
 ```
  ┌──────────────┐  Wi-Fi hotspot "Trellis-…"  ┌────────────┐
@@ -287,7 +287,7 @@ The setup wizard's framing step shows the suggested height for the camera it det
 
 ### 6.2 Tray layout file
 
-For per-plant analysis on the desktop ([11.4](#114-plant-analysis-with-sam-31)) you tell the software which tray cell holds which plant. Put a file called `tray.yaml` in the dataset folder on the PC (next to the day folders):
+For per-plant analysis on the desktop ([11.4](#114-plant-analysis-with-sam-31)) you tell the software which tray cell holds which plant. Put a file called `tray.yaml` in the dataset folder on the PC (next to the photos):
 
 ```yaml
 corners: auto        # or the 4 tray corners in full-resolution pixels: [[x,y],[x,y],[x,y],[x,y]] (TL, TR, BR, BL)
@@ -492,6 +492,28 @@ At most the photo being written at the moment of the cut is lost: every photo, s
 - **Pause schedule** / **Resume schedule** stops and restarts scheduled photos; a paused camera stays paused after a restart. It's logged.
 - You **can** change the interval or other settings during a run. Every change is logged in `events.csv`, but frames before and after may not be comparable. Avoid re-locking colour or focus mid-run unless something went wrong.
 
+### 7.9 Optional: pot identification and timelapse videos on the camera
+
+Both are **off by default** and never delay a photo: they run in background threads at low priority after the photo is saved.
+
+**Pot identification** (`pots.enabled: true`; install the runtime with `sudo bash device/install.sh --pots`). After each photo (or every `pots.every_n_captures`-th) the camera finds the pots on a ≤ 1280 px copy, with an ONNX model if `onnxruntime` and `pots.model_path` exist, else a classical OpenCV detector. To give the pots stable names, take a test photo on the last wizard step, tap **Detect pots on the last photo**, check the numbered boxes and tap **Use as reference layout** (saved as `pots_layout.json` next to `config.yaml`). Pots are named like tray cells: `A1, A2, …` along the top row, then `B1, …`. Each photo's sidecar gets a `pots` block (boxes in full-resolution pixels, `missing` ids, `extra` detections). `pots.csv` gets one row per pot, and `events.csv` gets `pots_missing` / `pots_extra` / `pots_restored` whenever that changes. With a reference layout the camera also saves a **crop per pot** (`pots/<pot_id>/<photo name>.jpg`, `pots.crops`). The crop window is fixed per pot, so per-pot videos don't wobble, and a missing pot is still cropped. Day ZIPs include the crops unless you untick **Include pot crops** in the Gallery.
+
+**Timelapse videos** (`timelapse.enabled: true`; install ffmpeg with `sudo bash device/install.sh --timelapse`). Every night at `timelapse.schedule` (default 02:30), or with **Build videos now** in the Gallery, the camera makes **one video for the whole experiment**, `full.mp4`, plus one per pot (`pots/<pot_id>.mp4`), in `~/trellis-data/timelapse/<start date>_<experiment name>/` on the SD card. Frames come from every USB stick and the SD card, in time order, from the experiment's start day; dark photos are left out. Each local day is encoded once as a segment (`segments/YYYY-MM-DD.mp4`). The experiment videos are those segments joined without re-encoding, so only new or changed days cost CPU. A day's segments are also in that day's ZIP under `timelapse/`. The Gallery lists the videos with download links. These videos are previews: the stabilised, deflickered 4K render is still made on the desktop (section 11.2).
+
+Costs on a Pi 5 (1 GB) at one photo every 10 minutes (144 per day) are below. The figures are estimates; check with `journalctl -u trellis-cam` (the `timelapse_built` event logs the seconds) and `free -m`.
+
+| | CPU time per day | Disk per day | RAM |
+|---|---|---|---|
+| Pot detection (ONNX nano model, 2 threads) | ~1-5 min (0.3-2 s per photo) | pots.csv: < 1 MB | ~100-200 MB |
+| Pot detection (classical OpenCV) | ~0.5-1 min | < 1 MB | ~50 MB |
+| Pot crops (512 px, quality 90) | ~1-2 min (decoding each 12 MP photo once) | ~6-12 MB **per pot** (24 pots: ~140-280 MB) | ~60 MB |
+| Full-frame video, 1080p | ~1-2 min (mostly JPEG decoding) | ~5-15 MB segment + the same again in `full.mp4` | ~100 MB (ffmpeg) |
+| Full-frame video, 2160p | ~4-8 min | ~20-50 MB (×2) | ~250 MB |
+| Per-pot videos (512 px) | ~5-10 s per pot | ~1 MB per pot (×2) | < 50 MB |
+| Joining segments (`-c copy`) | seconds | n/a | small |
+
+On a 1 GB board keep `pots.max_threads` at 2 (1 if you also use frame averaging or RAW) and prefer 1080p videos. To save SD space, lower `pots.crops.size` to 384 or the quality to 85; either roughly halves the crops' size.
+
 ---
 
 ## 8. Settings reference
@@ -601,7 +623,7 @@ sudo systemctl restart trellis-cam
 ### 9.2 Day ZIPs from the Gallery
 
 1. Join the hotspot and open `http://10.42.0.1` **in a full browser** (not the pop-up sheet). A laptop works too.
-2. **Gallery** → **ZIP** next to a day: `<camera_id>_<YYYY-MM-DD>.zip` with the day's JPEGs and sidecars. **+RAW** (or **ZIP + RAW** inside a day) gives `<camera_id>_<YYYY-MM-DD>_with_raw.zip` including the DNGs (large: up to ~3.5 GB per day).
+2. **Gallery** → **ZIP** next to a day: `<camera_id>_<YYYY-MM-DD>.zip` with the day's JPEGs and sidecars (the day is the camera's local date of the time in each file name). **+RAW** (or **ZIP + RAW** inside a day) gives `<camera_id>_<YYYY-MM-DD>_with_raw.zip` including the DNGs (large: up to ~3.5 GB per day).
 3. Every day ZIP also contains the log files under `_meta/` (`captures.csv`, `skipped.csv`, `events.csv`), so it describes itself.
 4. Extract all ZIPs into one dataset folder per experiment.
 
@@ -638,21 +660,23 @@ On the stick the data is in `<stick>/trellis-data/<camera_id>/`; on the SD card 
 
 ```
 <data folder>/
-  YYYY-MM-DD/                               one folder per day (camera's LOCAL date)
-    <camera_id>_YYYYMMDDTHHMMSSZ.jpg        photo (UTC time in the name)
-    <camera_id>_YYYYMMDDTHHMMSSZ.json       sidecar: time, settings, metadata
-    <camera_id>_YYYYMMDDTHHMMSSZ.dng        RAW, if saved for this photo
-  .thumbs/YYYY-MM-DD/…                      small previews for the web page (not needed for analysis)
+  <camera_id>_YYYYMMDDTHHMMSSZ.jpg          photo (UTC time in the name), all photos in this one folder
+  <camera_id>_YYYYMMDDTHHMMSSZ.json         sidecar: time (UTC and local), settings, metadata
+  <camera_id>_YYYYMMDDTHHMMSSZ.dng          RAW, if saved for this photo
+  pots/<pot_id>/<camera_id>_….jpg           per-pot crops, if pot identification is on (not frames)
+  timelapse/<experiment>/…                  videos made on the camera (section 7.9; SD card only)
+  .thumbs/…                                 small previews for the web page (not needed for analysis)
   _calibration/<session>/…                  measurement-calibration shots (section 10), if any
   captures.csv                              one row per saved photo
   skipped.csv                               one row per scheduled photo that was not saved
   events.csv                                anything that can cause a jump in the data
+  pots.csv                                  one row per pot per analysed photo (section 7.9), if on
   setup_report.json                         written by the setup wizard
   TRELLIS_CAMERA.txt                        (stick only) which camera the stick belongs to
 ```
 
 - **File names use UTC** (the `Z`): `trellis-01_20260501T070000Z.jpg` was taken at 07:00:00 UTC on 1 May 2026.
-- **Day folders use the camera's local date.** A photo taken at 00:30 local time goes into the new day's folder even though its UTC name may have the previous date.
+- **There are no day folders.** The date is only in the file name (UTC); the local date comes from the sidecar's `timestamp_local`. A photo taken at 00:30 local time belongs to the new local day even though its UTC name may have the previous date. Older firmware wrote `YYYY-MM-DD/` day folders (local date); the camera's web page, day ZIPs and USB move and the desktop tools still read those, also mixed with the flat layout. The camera never moves or renames them (a USB move keeps their day folder on the stick).
 - Sidecars and CSVs contain both `timestamp_utc` and `timestamp_local` (with the UTC offset); daylight-saving changes show in the offset. For analysis, use these rather than your PC's clock.
 - With noise reduction on, the time is the **middle** of the burst.
 - If two photos would get the same name (only if the clock jumps back), the second gets `_2`.
@@ -750,7 +774,7 @@ Keep one folder per camera per experiment, all under one **library** folder. The
 ```
 D:\plantcam\                         ← library
   exp-07_trellis-01\                 ← dataset = a copy of the camera's data folder
-    2026-05-01\ …                    day folders (photos, sidecars, DNGs)
+    trellis-01_20260501T070000Z.jpg …  photos, sidecars, DNGs (older firmware: in YYYY-MM-DD\ day folders)
     captures.csv  skipped.csv  events.csv
     config.yaml                      copied from the camera (9.3)
     tray.yaml                        your tray layout (6.2)
@@ -796,7 +820,7 @@ Calibration photos go to a separate `_calibration/<session>/` folder. They never
 
 ### 10.2 Computing the profile on the desktop
 
-1. Copy the session to the PC, so you get `<dataset>\_calibration\<session>\` next to the day folders and `events.csv` (unzip the session ZIP there, or copy the whole data folder from the stick).
+1. Copy the session to the PC, so you get `<dataset>\_calibration\<session>\` next to the photos and `events.csv` (unzip the session ZIP there, or copy the whole data folder from the stick).
 2. From the `desktop` folder ([11.1](#111-one-time-setup)):
 
    ```powershell
@@ -845,7 +869,7 @@ cd "C:\Users\<you>\Documents\trellis plant cam\desktop"
 $py = "..\.venv\Scripts\python.exe"
 ```
 
-The input is always a **dataset folder** (the one with the `YYYY-MM-DD` day folders).
+The input is always a **dataset folder**: the one with the `<camera_id>_<time>Z.jpg` photos (or, from older firmware, the `YYYY-MM-DD` day folders, or both). `pots/` and `timelapse/` in it are never used as frames. To limit a run to some days use `--start`/`--end YYYY-MM-DD` or `--date YYYY-MM-DD` (local dates from the sidecars); the old form `<dataset>\YYYY-MM-DD` still works and means that day. Photos without a sidecar local time are given a day in `--tz` (e.g. `Europe/Berlin`), else the `TRELLIS_TZ` environment variable, else the PC's time zone.
 
 ### 11.2 Rendering a 4K timelapse
 
@@ -888,9 +912,9 @@ Notes:
 & $py -m trellis_dashboard D:\plantcam
 ```
 
-It opens `http://127.0.0.1:8090/`. Press Ctrl+C in PowerShell to stop it. Options: `--port` (default 8090), `--no-browser`, `--no-warm` (don't pre-make thumbnails). Keep the default `--host 127.0.0.1`: anything else shows your data, without a password, to the whole network.
+It opens `http://127.0.0.1:8090/`. Press Ctrl+C in PowerShell to stop it. Options: `--port` (default 8090), `--no-browser`, `--no-warm` (don't pre-make thumbnails), `--tz ZONE` (time zone for grouping photos by day when a sidecar has no local time). Keep the default `--host 127.0.0.1`: anything else shows your data, without a password, to the whole network.
 
-A folder counts as a dataset if it has `captures.csv` or day folders with photos. Each dataset has these tabs:
+A folder counts as a dataset if it has `captures.csv`, camera photos (`<camera_id>_<time>Z.jpg`) or day folders with them. Days in the dashboard are the photos' local dates from the sidecars, not folder names. Each dataset has these tabs:
 
 | Tab | What it does |
 |---|---|

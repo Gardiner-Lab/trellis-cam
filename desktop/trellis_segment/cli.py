@@ -22,7 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m trellis_segment",
         description="Segment and track plants in a Trellis Cam dataset. Results go to "
                     "DATA_DIR/_analysis/segment/ (resumable; already-processed frames are skipped).")
-    p.add_argument("data_dir", type=Path, help="camera data folder (YYYY-MM-DD/<cam>_<ts>Z.jpg + sidecars)")
+    p.add_argument("data_dir", type=Path, help="camera data folder (<cam>_<ts>Z.jpg + sidecars, flat and/or in legacy "
+                                                    "YYYY-MM-DD/ day folders)")
     p.add_argument("--backend", choices=("sam3", "color"), default="color",
                    help="sam3 = SAM 3 / SAM 3.1 text-prompted segmentation (needs .venv-sam + weights); "
                         "color = fast ExG/HSV threshold (default)")
@@ -47,6 +48,9 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("frames")
     g.add_argument("--start", help="first local date YYYY-MM-DD (inclusive)")
     g.add_argument("--end", help="last local date YYYY-MM-DD (inclusive)")
+    g.add_argument("--date", help="only this local date YYYY-MM-DD (same as --start D --end D)")
+    g.add_argument("--tz", metavar="ZONE", help="time zone for frames whose sidecar has no local time "
+                                                "(e.g. Europe/Berlin; default TRELLIS_TZ, else this computer's)")
     g.add_argument("--hours", help="local time window HH:MM-HH:MM")
     g.add_argument("--every", type=int, default=1, help="use every Nth frame")
     g.add_argument("--triggers", help="only these sidecar triggers, e.g. 'schedule'")
@@ -127,6 +131,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         p.error(str(e))
     if a.every < 1:
         p.error("--every must be >= 1")
+    from trellis_render.frames import parse_tz, resolve_input, set_default_tz
+    a.data_dir, day = resolve_input(a.data_dir)  # DATA/YYYY-MM-DD on a flat folder -> DATA + that day
+    day = a.date or (day.isoformat() if day else None)
+    if day:
+        if (a.start and a.start != day) or (a.end and a.end != day):
+            p.error("--date (or a DATA/YYYY-MM-DD argument) can't be combined with another --start/--end")
+        a.start = a.end = day
+    if a.tz:
+        try:
+            set_default_tz(parse_tz(a.tz))
+        except ValueError as e:
+            p.error(str(e))
     if a.backend == "sam3":
         prompts = [s.strip() for s in a.prompts.split(",") if s.strip()]
         if not prompts:

@@ -174,7 +174,7 @@ async function showOverview(refresh) {
   if (!lib.datasets.length) {
     app.replaceChildren(head, h("div", { class: "empty" },
       h("p", null, "No datasets found."),
-      h("p", { class: "muted" }, "Copy each camera's data folder (with YYYY-MM-DD/ subfolders or captures.csv) into the library directory.")));
+      h("p", { class: "muted" }, "Copy each camera's data folder (with its <camera>_<time>Z.jpg photos, older YYYY-MM-DD/ subfolders or captures.csv) into the library directory.")));
     return;
   }
   const grid = h("div", { class: "grid" });
@@ -226,7 +226,7 @@ async function loadFrames(report) {
   data.offMain = data.off.length ? data.off[Math.floor(data.off.length / 2)] : 0;
   data.dates = [];
   for (let i = 0; i < data.n; i++) {
-    const dt = data.local[i].slice(0, 10);
+    const dt = data.date ? data.date[i] : data.local[i].slice(0, 10);  // local date of the frame (not a folder)
     if (!data.dates.length || data.dates[data.dates.length - 1].date !== dt) data.dates.push({ date: dt, first: i });
   }
   S.data = data;

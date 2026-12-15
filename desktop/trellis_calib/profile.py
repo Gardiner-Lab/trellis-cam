@@ -405,21 +405,19 @@ def lens_check(profile: Profile, frames, tol: float = LENS_TOL_DPT) -> dict:
 
 
 def lens_check_dataset(profile: Profile, dataset_dir) -> dict:
-    """lens_check over the frames of a dataset folder (sidecars of <day>/*.jpg, the same frames
-    trellis_render discovers: no _calibration, _analysis or hidden folders, no calibration shots)."""
-    root = Path(dataset_dir)
+    """lens_check over the frames of a dataset folder: the same frames trellis_render discovers
+    (flat <cam>_<ts>Z.jpg files and legacy YYYY-MM-DD/ day folders; never _calibration/, pots/,
+    timelapse/ or other folders, never calibration shots)."""
+    from trellis_render.frames import discover  # sibling package in desktop/; lazy (it imports us lazily)
     items = []
-    for js in sorted(root.glob("*/*.json")):
-        top = js.parent.name
-        if top.startswith((".", "_")) or not js.with_suffix(".jpg").is_file():
+    for f in discover(Path(dataset_dir)):
+        if f.path.suffix.lower() not in (".jpg", ".jpeg"):
             continue
         try:
-            side = json.loads(js.read_text(encoding="utf-8"))
+            side = json.loads(f.path.with_suffix(".json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             side = {}
-        if isinstance(side, dict) and side.get("trigger") == "calibration":
-            continue
-        items.append((f"{top}/{js.stem}.jpg", side))
+        items.append((f.rel, side))
     return lens_check(profile, items)
 
 

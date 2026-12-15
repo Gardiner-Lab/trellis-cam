@@ -622,36 +622,121 @@ def write_bytes_durable(path: Path, data: bytes) -> None:
 # --------------------------------------------------------------------------- photo listing / CSV helpers
 
 
-def list_photos(root: Path) -> list:
-    """[(day, stem)] of every JPEG in the day folders of ``root``, oldest first."""
-    out = []
-    root = Path(root)
+# --------------------------------------------------------------------------- photo layout
+# Flat layout (current): every photo of a medium sits directly in its folder,
+#   <medium dir>/<camera_id>_YYYYMMDDTHHMMSSZ[_N].jpg (+ .json sidecar, .dng)
+# with the UTC time only in the name. Legacy layout (read-only, never moved or renamed):
+#   <medium dir>/YYYY-MM-DD/<name>.jpg   (folder = LOCAL date).
+# Everything that walks photos (gallery, day ZIPs, USB move, counts, timelapse) uses iter_photos.
+
+STAMP_RE = re.compile(r"_(\d{8}T\d{6}Z)(?:_\d+)?$")
+
+
+class Photo(tuple):
+    """One JPEG of a medium dir: (folder, stem, utc, day, has_json, has_dng).
+
+    folder: "" (flat) or "YYYY-MM-DD" (legacy day folder); rel: path relative to the medium dir;
+    utc: unix time parsed from the stem (None if the name has no stamp); day: LOCAL date
+    (legacy: the folder name; flat: local_day(stem))."""
+
+    __slots__ = ()
+
+    def __new__(cls, folder, stem, utc, day, has_json=False, has_dng=False):
+        return tuple.__new__(cls, (folder, stem, utc, day, has_json, has_dng))
+
+    folder = property(lambda self: self[0])
+    stem = property(lambda self: self[1])
+    utc = property(lambda self: self[2])
+    day = property(lambda self: self[3])
+    has_json = property(lambda self: self[4])
+    has_dng = property(lambda self: self[5])
+    name = property(lambda self: self[1] + ".jpg")
+
+    @property
+    def rel(self) -> str:
+        return f"{self[0]}/{self[1]}.jpg" if self[0] else f"{self[1]}.jpg"
+
+
+def stem_utc(stem: str):
+    """Unix time of a photo stem's UTC stamp (<id>_YYYYMMDDTHHMMSSZ[_N]); None if it has none."""
+    from datetime import datetime, timezone
+
+    m = STAMP_RE.search(str(stem))
+    if not m:
+        return None
     try:
-        days = sorted(e.name for e in os.scandir(root) if e.is_dir() and DAY_RE.match(e.name))
+        return datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def local_day(stem: str, tz=None):
+    """LOCAL date (YYYY-MM-DD) of a photo stem, the way the old day folders were named:
+    the system time zone (or ``tz``, a tzinfo, e.g. from a sidecar's timestamp_local)."""
+    from datetime import datetime
+
+    ts = stem_utc(stem)
+    if ts is None:
+        return None
+    dt = datetime.fromtimestamp(ts, tz) if tz is not None else datetime.fromtimestamp(ts).astimezone()
+    return dt.strftime("%Y-%m-%d")
+
+
+def _scan_folder(root: Path, folder: str, out: list) -> None:
+    d = root / folder if folder else root
+    try:
+        with os.scandir(d) as it:
+            names = {e.name for e in it if e.is_file()}
     except OSError:
-        return out
-    for day in days:
-        try:
-            names = sorted(e.name for e in os.scandir(root / day) if e.is_file() and e.name.endswith(".jpg"))
-        except OSError:
+        return
+    for n in names:
+        if not n.endswith(".jpg"):
             continue
-        out.extend((day, n[:-4]) for n in names if STEM_RE.match(n[:-4]))
+        stem = n[:-4]
+        if not STEM_RE.match(stem):
+            continue
+        utc = stem_utc(stem)
+        if folder:
+            day = folder
+        elif utc is not None:
+            day = local_day(stem)
+        else:
+            continue  # flat: only photo names with a time stamp (no stray JPEGs in the root)
+        out.append(Photo(folder, stem, utc, day, f"{stem}.json" in names, f"{stem}.dng" in names))
+
+
+def iter_photos(root: Path, day: str = None) -> list:
+    """Every photo of a medium dir (flat root + legacy YYYY-MM-DD/ folders) as Photo tuples,
+    oldest first (by the UTC stamp in the name, then path). ``day``: only that local date."""
+    root = Path(root)
+    out = []
+    _scan_folder(root, "", out)
+    try:
+        folders = sorted(e.name for e in os.scandir(root) if e.is_dir() and DAY_RE.match(e.name))
+    except OSError:
+        folders = []
+    for f in folders:
+        if day is None or f == day:
+            _scan_folder(root, f, out)
+    if day is not None:
+        out = [p for p in out if p.day == day]
+    out.sort(key=lambda p: (p.utc if p.utc is not None else float("-inf"), p.rel))
     return out
 
 
+def list_photos(root: Path) -> list:
+    """[(folder, stem)] of every JPEG of ``root`` (folder "" = flat, else a legacy day folder),
+    oldest first."""
+    return [(p.folder, p.stem) for p in iter_photos(root)]
+
+
 def count_photos(root: Path) -> int:
-    n = 0
-    root = Path(root)
-    try:
-        for e in os.scandir(root):
-            if e.is_dir() and DAY_RE.match(e.name):
-                try:
-                    n += sum(1 for f in os.scandir(e.path) if f.name.endswith(".jpg") and f.is_file())
-                except OSError:
-                    continue
-    except OSError:
-        pass
-    return n
+    return len(iter_photos(root))
+
+
+def photo_rel(folder: str, stem: str, ext: str = ".jpg") -> str:
+    """Path of a photo file relative to its medium dir (flat: just the name)."""
+    return f"{folder}/{stem}{ext}" if folder else f"{stem}{ext}"
 
 
 def read_csv(path: Path) -> tuple:

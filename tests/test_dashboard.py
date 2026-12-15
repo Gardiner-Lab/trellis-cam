@@ -28,7 +28,7 @@ SIZE = (320, 180)
 
 def add_metadata(data_dir: Path) -> None:
     """Give synthetic sidecars device-style camera metadata."""
-    for k, p in enumerate(sorted(data_dir.glob("2026-*/*.json"))):
+    for k, p in enumerate(sorted(data_dir.glob("*_2026????T??????Z.json"))):
         side = json.loads(p.read_text(encoding="utf-8"))
         side["trigger"] = "schedule"
         side["resolution"] = list(SIZE)
@@ -40,7 +40,7 @@ def add_metadata(data_dir: Path) -> None:
 
 
 def remove_frames(data_dir: Path, idx) -> list:
-    files = sorted(data_dir.glob("2026-*/*.jpg"))
+    files = sorted(data_dir.glob("*_2026????T??????Z.jpg"))
     gone = []
     for i in idx:
         side = json.loads(files[i].with_suffix(".json").read_text(encoding="utf-8"))
@@ -137,7 +137,7 @@ class DashboardTests(unittest.TestCase):
         d = self.client.get(f"/api/ds/{ds_id}/frames").get_json()
         self.assertEqual(d["n"], 16)
         self.assertEqual(d["t"], sorted(d["t"]))
-        self.assertTrue(d["rel"][0].startswith("2026-12-01/synthcam_20261201T080000Z"))
+        self.assertTrue(d["rel"][0].startswith("synthcam_20261201T080000Z"))  # flat layout
         series = {s["key"]: s["values"] for s in d["series"]}
         for key in ("luma", "mean_brightness", "exposure_ms", "analogue_gain", "colour_temperature", "lux",
                     "sensor_temperature", "lens_position", "colour_gain_r", "colour_gain_b"):
@@ -310,6 +310,81 @@ class GapUnits(unittest.TestCase):
 
     def test_too_few_frames(self):
         self.assertEqual(detect_gaps([1.0, 2.0], [0, 0])["gaps"], [])
+
+
+class LayoutTests(unittest.TestCase):
+    """Datasets in the flat layout, legacy day folders and a mix; pots/ and timelapse/ are not frames."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="trellis_dash_layout_"))
+        cls.lib = cls.tmp / "library"
+        for layout in ("flat", "days", "mixed"):
+            d = cls.lib / layout
+            make_synthetic.generate(d, 8, SIZE, seed=3, layout=layout)
+            src = next(iter(sorted(d.rglob("synthcam_*.jpg"))))
+            for sub in ("pots/A1", "pots/B2", "timelapse"):
+                (d / sub).mkdir(parents=True)
+                shutil.copy(src, d / sub / src.name)  # per-pot crop with the frame's own name
+            (d / "timelapse" / "week1.mp4").write_bytes(b"\x00")
+        # a dataset spanning two local days (flat): move the last 3 frames one day later
+        cls.two = cls.lib / "twodays"
+        make_synthetic.generate(cls.two, 6, SIZE, seed=4)
+        for jpg in sorted(cls.two.glob("*.jpg"))[3:]:
+            side = json.loads(jpg.with_suffix(".json").read_text(encoding="utf-8"))
+            utc = datetime.fromisoformat(side["timestamp_utc"].replace("Z", "+00:00")) + timedelta(days=1)
+            side["timestamp_utc"] = utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+            side["timestamp_local"] = utc.astimezone(make_synthetic.LOCAL_TZ).isoformat()
+            new = cls.two / f"synthcam_{utc:%Y%m%dT%H%M%SZ}.jpg"
+            jpg.rename(new)
+            jpg.with_suffix(".json").unlink()
+            new.with_suffix(".json").write_text(json.dumps(side), encoding="utf-8")
+        cls.app = create_app(cls.lib, warm=False)
+        cls.app.testing = True
+        cls.client = cls.app.test_client()
+        cls.ids = {d["name"]: d["id"] for d in cls.client.get("/api/library").get_json()["datasets"]}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.config["LIBRARY"].stop()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_datasets_found_and_pots_not_a_dataset(self):
+        self.assertEqual(sorted(self.ids), ["days", "flat", "mixed", "twodays"])
+
+    def test_frames_exclude_pots_and_timelapse(self):
+        for name in ("flat", "days", "mixed"):
+            d = self.client.get(f"/api/ds/{self.ids[name]}/frames").get_json()
+            self.assertEqual(d["n"], 8, name)
+            self.assertFalse([r for r in d["rel"] if r.startswith(("pots/", "timelapse/"))], name)
+            self.assertEqual(d["t"], sorted(d["t"]), name)
+            self.assertEqual(d["date"], ["2026-12-01"] * 8, name)
+            self.assertEqual(d["days"], [{"date": "2026-12-01", "first": 0, "last": 7, "n": 8}], name)
+        rel = self.client.get(f"/api/ds/{self.ids['mixed']}/frames").get_json()["rel"]
+        self.assertEqual([("/" in r) for r in rel], [True] * 4 + [False] * 4)
+
+    def test_days_and_date_filter(self):
+        ds_id = self.ids["twodays"]
+        s = self.client.get(f"/api/ds/{ds_id}").get_json()
+        self.assertEqual((s["count"], s["n_days"]), (6, 2))
+        d = self.client.get(f"/api/ds/{ds_id}/days").get_json()
+        self.assertEqual([(x["date"], x["n"]) for x in d["days"]], [("2026-12-01", 3), ("2026-12-02", 3)])
+        d = self.client.get(f"/api/ds/{ds_id}/days?date=2026-12-02").get_json()
+        self.assertEqual((d["frames"], [x["date"] for x in d["days"]]), ([3, 4, 5], ["2026-12-02"]))
+        d = self.client.get(f"/api/ds/{ds_id}/days?start=2026-11-30&end=2026-12-01").get_json()
+        self.assertEqual(d["frames"], [0, 1, 2])
+        self.assertEqual(self.client.get(f"/api/ds/{ds_id}/days?date=12/02/2026").status_code, 400)
+        self.assertEqual(self.client.get(f"/api/ds/{ds_id}/days?start=2026-12-03&end=2026-12-01").status_code, 400)
+        # a render job with a date range on the flat folder
+        from trellis_dashboard.jobs import build_render_args
+        args, _ = build_render_args({"start": "2026-12-02", "end": "2026-12-02", "size": "320x180"})
+        from trellis_render import cli
+        import contextlib
+        rep = self.tmp / "r.csv"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main([str(self.two), "--dry-run", "--report", str(rep)] + args), 0)
+        with open(rep, newline="", encoding="utf-8") as fh:
+            self.assertEqual([r["status"] for r in csv.DictReader(fh)], ["dropped:date"] * 3 + ["kept"] * 3)
 
 
 if __name__ == "__main__":

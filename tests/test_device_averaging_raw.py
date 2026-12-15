@@ -81,7 +81,7 @@ class Base(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def sidecar(self, rec) -> dict:
-        p = self.data / rec["day"] / (Path(rec["file"]).stem + ".json")
+        p = self.data / (Path(rec["file"]).stem + ".json")
         return json.loads(p.read_text(encoding="utf-8"))
 
 
@@ -164,7 +164,7 @@ class TestAveragingService(Base):
         # the existing pipeline ran on the averaged image
         self.assertIn("Histogram", md)
         self.assertIn("MeanBrightness", md)
-        self.assertTrue((self.data / ".thumbs" / rec["day"] / side["file"]).is_file())
+        self.assertTrue((self.data / ".thumbs" / side["file"]).is_file())
 
     def test_single_frame_default(self):
         rec = self.service.capture_now("manual")
@@ -187,7 +187,7 @@ class TestAveragingService(Base):
         res = self.service.capture_now("schedule")
         self.assertTrue(res.get("skipped"))
         self.assertEqual(self.camera.frames_grabbed - before, 1)  # not 8
-        self.assertEqual(list(self.data.glob("20*/*.jpg")), [])
+        self.assertEqual(list(self.data.glob("*.jpg")), [])
         self.assertEqual(list(self.data.glob("**/*.dng")), [])  # incl. the temp file
         with open(self.data / "skipped.csv", newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
@@ -235,7 +235,7 @@ class TestRaw(Base):
         stem = Path(side["file"]).stem
         self.assertEqual(side["raw_file"], f"{stem}.dng")
         self.assertTrue(side["mock_raw"])
-        dng = self.data / rec["day"] / f"{stem}.dng"
+        dng = self.data / f"{stem}.dng"
         self.assertTrue(dng.is_file())
         with Image.open(dng) as im:  # mock: a 16-bit TIFF under the .dng name
             self.assertEqual(im.format, "TIFF")
@@ -250,13 +250,13 @@ class TestRaw(Base):
         self.service.update_config({"camera": {"raw": {"enabled": True}, "averaging": {"frames": 4}}})
         side = self.sidecar(self.service.capture_now("manual"))
         self.assertEqual(side["metadata"]["AveragedFrames"], 4)
-        self.assertTrue((self.data / side["timestamp_local"][:10] / side["raw_file"]).is_file())
+        self.assertTrue((self.data / side["raw_file"]).is_file())
 
     def test_every_n(self):
         self.service.update_config({"camera": {"raw": {"enabled": True, "every_n": 3}}})
         raws = [self.sidecar(self.service.capture_now("manual"))["raw_file"] is not None for _ in range(5)]
         self.assertEqual(raws, [True, False, False, True, False])
-        self.assertEqual(len(list(self.data.glob("20*/*.dng"))), 2)
+        self.assertEqual(len(list(self.data.glob("*.dng"))), 2)
 
     def test_raw_disabled_by_default(self):
         side = self.sidecar(self.service.capture_now("manual"))
@@ -405,7 +405,7 @@ class TestWebRaw(Base):
 
         r = self.client.get(f"/frames/{day}/{stem}.dng")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.data, (self.data / day / f"{stem}.dng").read_bytes())
+        self.assertEqual(r.data, (self.data / f"{stem}.dng").read_bytes())
         r.close()
         r = self.client.get(f"/frames/{day}/{stem}.dng?dl=1")
         self.assertIn("attachment", r.headers["Content-Disposition"])

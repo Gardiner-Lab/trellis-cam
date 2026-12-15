@@ -1,13 +1,20 @@
 """Capture service: wall-clock aligned scheduler, storage layout, metadata, config updates.
 
-Storage layout (the desktop renderer relies on it)::
+Storage layout (flat: one folder per medium; the date/time is only in the file name, in UTC)::
 
-    <data_dir>/YYYY-MM-DD/<camera_id>_YYYYMMDDTHHMMSSZ.jpg     (folder = local date, name = UTC)
-    <data_dir>/YYYY-MM-DD/<camera_id>_YYYYMMDDTHHMMSSZ.json    (sidecar)
-    <data_dir>/.thumbs/YYYY-MM-DD/<camera_id>_YYYYMMDDTHHMMSSZ.jpg
-    <data_dir>/captures.csv
+    <data_dir>/<camera_id>_YYYYMMDDTHHMMSSZ.jpg     (photo; _2, _3... only if the clock went back)
+    <data_dir>/<camera_id>_YYYYMMDDTHHMMSSZ.json    (sidecar)
+    <data_dir>/<camera_id>_YYYYMMDDTHHMMSSZ.dng     (RAW, if enabled)
+    <data_dir>/.thumbs/<camera_id>_YYYYMMDDTHHMMSSZ.jpg
+    <data_dir>/pots/<pot_id>/<camera_id>_YYYYMMDDTHHMMSSZ.jpg   (pot crops, pots.py, optional)
+    <data_dir>/captures.csv     (the logs sit in the same folder as the photos)
     <data_dir>/skipped.csv      (scheduled slots skipped because the scene was dark)
     <data_dir>/events.csv       (calibrations, settings changes, pause/resume, clock sets, restarts)
+
+Older data in day folders (``<data_dir>/YYYY-MM-DD/<name>.jpg``, folder = LOCAL date, thumbnails in
+``.thumbs/YYYY-MM-DD/``) is still read everywhere (gallery, day ZIPs, USB move, counts) and is never
+moved or renamed; see usb_storage.iter_photos. The gallery and the day ZIPs group photos by the LOCAL
+date of the time stamp in the name (usb_storage.local_day), like the old folder names.
 
 With ``storage.usb.enabled`` (the default) the same layout lives on the active USB stick at
 ``<mount_point>/<stick key>/trellis-data/<camera_id>/``: any stick is used (no label needed), the one
@@ -39,6 +46,8 @@ from . import __version__
 from . import config as config_mod
 from . import usb_storage
 from . import autoadjust
+from . import pots as pots_mod
+from . import timelapse as timelapse_mod
 from .camera import MAX_AVERAGE_FRAMES, CaptureAborted, averaging_peak_mb, normalize_parts
 
 log = logging.getLogger(__name__)
@@ -83,7 +92,7 @@ CLIP_WARN_LOW_PCT = 5.0
 EXPORT_SECTIONS = ("camera", "schedule")
 RTC_DEVICE = "/dev/rtc0"
 
-DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")  # legacy day folders (read only)
 HHMM_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 CAMERA_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 THUMBS_DIR = ".thumbs"
@@ -108,7 +117,9 @@ NEARLY_FULL_DAYS = 1.0  # storage alert usb_nearly_full: less than this many day
 NEARLY_FULL_PCT = 5.0  # ... or less than this % free on the active stick
 ALERT_EVENT_CODES = ("usb_full", "usb_nearly_full", "all_full")  # logged to events.csv once per episode
 USB_USED_MARKER = ".usb-used"  # in data_dir: a stick has been used by this camera (see _usb_expected)
-CSV_REL_RE = re.compile(r"^\d{4}-\d{2}-\d{2}/[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.jpg$")
+# captures.csv "file": the photo's path relative to its medium dir: "<name>.jpg" (flat) or
+# "YYYY-MM-DD/<name>.jpg" (legacy day folder).
+CSV_REL_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}/)?[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.jpg$")
 
 EXPOSURE_MODES = ("auto", "manual")
 WB_MODES = ("auto", "manual")
@@ -349,6 +360,8 @@ def validate_config(cfg: dict, mem_mb=None) -> dict:
     if c.get("tray_roi") not in (None, [], {}):
         from .setup_wizard import validate_tray_roi  # lazy: setup_wizard imports flask
         c["tray_roi"] = validate_tray_roi(c["tray_roi"])
+    c["pots"] = pots_mod.validate_config(c.get("pots"))
+    c["timelapse"] = timelapse_mod.validate_config(c.get("timelapse"))
     exp = c.get("experiment")
     if isinstance(exp, dict) and (exp.get("camera_height_mm") is not None or exp.get("lens_focal_mm") is not None):
         from .setup_wizard import validate_camera_height  # lazy, as above
@@ -635,6 +648,16 @@ def _first(md: dict, key: str, index=None):
 # service
 
 
+def _crop_paths(medium_dir: Path, stem: str) -> list:
+    """Pot crops of one photo (<medium>/pots/<pot_id>/<stem>.jpg), if pots.py provides them."""
+    try:
+        from . import pots as _pots
+
+        return list(_pots.crop_paths(medium_dir, stem))
+    except Exception:
+        return []
+
+
 class CaptureService:
     def __init__(self, config_path: Path, camera, mock: bool = False):
         self.config_path = Path(config_path)
@@ -708,6 +731,14 @@ class CaptureService:
                      "started_utc": None, "finished_utc": None, "cancelled": False}
 
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        # Optional pot identification (pots.py): nothing is loaded until a capture needs it.
+        self.pots = pots_mod.PotService(lambda: self.cfg, self.config_path.parent, log_event=self.log_event,
+                                        roots=self.storage_roots, csv_lock=self._csv_lock)
+        # Timelapse MP4s (timelapse.py): nightly + on demand, in their own thread; videos in
+        # <data_dir>/timelapse/<experiment>/ (SD card), frames from every medium.
+        self.timelapse = timelapse_mod.TimelapseService(
+            lambda: self.cfg, self.storage_roots, lambda: self.data_dir / timelapse_mod.TL_DIR,
+            self.config_path.parent, log_event=self.log_event)
         if self._cfg["storage"]["usb"]["enabled"]:
             self._refresh_usb(self._cfg)
         self.camera.configure(self._cfg["camera"], self._cfg["live"])
@@ -779,6 +810,7 @@ class CaptureService:
         if self._usb_thread is None or not self._usb_thread.is_alive():
             self._usb_thread = threading.Thread(target=self._usb_monitor, name="usb-monitor", daemon=True)
             self._usb_thread.start()
+        self.timelapse.start()  # nightly trigger (no-op until timelapse.enabled)
         cam = self.cfg["camera"]
         self.log_event("service_start", {
             "version": __version__, "hostname": self._hostname, "mock": self.mock,
@@ -800,6 +832,8 @@ class CaptureService:
             if t is not None and t is not threading.current_thread():
                 t.join(timeout=30)
         self._usb_thread = None
+        self.pots.stop()
+        self.timelapse.stop()
         self._next = None
         if was_running:
             self.log_event("service_stop", {})
@@ -1113,6 +1147,7 @@ class CaptureService:
             self._error = None
         self._counts_cache.pop(target["medium"], None)
         self._auto_adjust_apply(aa_res)  # takes effect from the NEXT capture (never inside a burst)
+        self.pots.submit(image, record, ddir)  # async; no-op unless pots.enabled; never raises
         log.info("captured %s (%s%s%s)", record["path"], trigger,
                  f", {frames} frames averaged" if frames > 1 else "", ", +DNG" if record.get("raw_file") else "")
         return record
@@ -1154,7 +1189,7 @@ class CaptureService:
         camera_id = cfg["camera_id"]
         stem = f"{camera_id}_{utc:%Y%m%dT%H%M%SZ}"
 
-        day_dir = ddir / day
+        day_dir = ddir  # flat layout: every photo directly in the medium's folder
         day_dir.mkdir(parents=True, exist_ok=True)
         jpg = day_dir / f"{stem}.jpg"
         n = 1
@@ -1179,7 +1214,7 @@ class CaptureService:
             resolution = [im.width, im.height]
 
         # thumbnail
-        thumb_dir = ddir / THUMBS_DIR / day
+        thumb_dir = ddir / THUMBS_DIR
         thumb_dir.mkdir(parents=True, exist_ok=True)
         thumb = thumb_dir / f"{stem}.jpg"
         tw = int(cfg["storage"]["thumbnail_width"])
@@ -1195,6 +1230,10 @@ class CaptureService:
             "timestamp_utc": utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "timestamp_local": local.isoformat(timespec="seconds"),
             "timestamp_unix": round(ts, 3),
+            # IANA zone + offset at capture time (the local date of a photo = timestamp_local's date;
+            # these two back it up for tools that only see the flat file name)
+            "timezone": system_timezone(),
+            "utc_offset": utc_offset_str(ts),
             "ntp_synced": ntp_synchronized(),
             "hostname": self._hostname,
             "software_version": __version__,
@@ -1216,14 +1255,14 @@ class CaptureService:
                 sidecar["mock_raw"] = True  # 16-bit TIFF under the .dng name, not a real DNG
         _write_json_atomic(day_dir / f"{stem}.json", sidecar)
 
-        rel = f"{day}/{jpg.name}"
+        rel = jpg.name  # path relative to the medium dir (flat)
         with self._csv_lock:
             self._append_csv(ddir, sidecar, rel, metadata)
 
         record = dict(sidecar)
-        record["day"] = day
+        record["day"] = day  # LOCAL date, for the gallery (not a folder any more)
         record["path"] = rel
-        record["thumb"] = f"{THUMBS_DIR}/{day}/{stem}.jpg"
+        record["thumb"] = f"{THUMBS_DIR}/{stem}.jpg"
         record["stored_on"] = sidecar["storage"]  # where the file is now
         return record
 
@@ -1282,39 +1321,36 @@ class CaptureService:
             os.fsync(f.fileno())
 
     def _scan_existing(self):
-        """Count existing captures on all media (USB stick + SD) and load the most recent sidecar."""
+        """Count existing captures on all media (USB stick + SD; flat + legacy day folders) and load
+        the sidecar of the most recent one (by the UTC stamp in the name)."""
         count = 0
-        best = None  # (day, sidecar name, medium, path)
+        best = None  # (utc, rel, medium, root, Photo)
+        seen = set()
         for medium, ddir in self.storage_roots():
-            days = []
-            if ddir.exists():
-                for d in ddir.iterdir():
-                    if d.is_dir() and DAY_RE.match(d.name):
-                        days.append(d)
-                        count += sum(1 for _ in d.glob("*.jpg"))
-            for d in sorted(days, key=lambda p: p.name, reverse=True):
-                sidecars = sorted(d.glob("*.json"), key=lambda p: p.name, reverse=True)
-                if sidecars:
-                    key = (d.name, sidecars[0].name)
-                    if best is None or key > best[:2]:
-                        best = (d.name, sidecars[0].name, medium, d)
-                    break
+            for ph in usb_storage.iter_photos(ddir):
+                if ph.name in seen:
+                    continue  # the same photo on two media (interrupted move) counts once
+                seen.add(ph.name)
+                count += 1
+                key = (ph.utc if ph.utc is not None else float("-inf"), ph.rel)
+                if ph.has_json and (best is None or key > best[:2]):
+                    best = (key[0], key[1], medium, ddir, ph)
         last = None
         if best is not None:
-            d = best[3]
-            for sc in sorted(d.glob("*.json"), key=lambda p: p.name, reverse=True):
-                try:
-                    with open(sc, "r", encoding="utf-8") as f:
-                        rec = json.load(f)
-                    rec["day"] = d.name
-                    rec["path"] = f"{d.name}/{rec.get('file', sc.stem + '.jpg')}"
-                    rec["thumb"] = f"{THUMBS_DIR}/{d.name}/{sc.stem}.jpg"
-                    rec.setdefault("storage", best[2])
-                    rec["stored_on"] = best[2]  # where the file is now (may differ from "storage" after a move)
-                    last = rec
-                    break
-                except (OSError, ValueError):
-                    continue
+            medium, ddir, ph = best[2], best[3], best[4]
+            sc = ddir / usb_storage.photo_rel(ph.folder, ph.stem, ".json")
+            try:
+                with open(sc, "r", encoding="utf-8") as f:
+                    rec = json.load(f)
+                rec["day"] = ph.day
+                rec["path"] = ph.rel
+                rec["thumb"] = (f"{THUMBS_DIR}/{ph.folder}/{ph.stem}.jpg" if ph.folder
+                                else f"{THUMBS_DIR}/{ph.stem}.jpg")
+                rec.setdefault("storage", medium)
+                rec["stored_on"] = medium  # where the file is now (may differ from "storage" after a move)
+                last = rec
+            except (OSError, ValueError):
+                last = None
         return count, last
 
     # -- USB-stick storage ------------------------------------------------------------
@@ -1703,7 +1739,7 @@ class CaptureService:
                 return {"ok": True, "safe_to_remove": True, "message": "No USB stick is mounted - safe to remove.",
                         "usb": st}
             photos = usb_storage.list_photos(self._stick_dir(key, cfg))
-            last_frame = f"{photos[-1][0]}/{photos[-1][1]}.jpg" if photos else None
+            last_frame = usb_storage.photo_rel(*photos[-1]) if photos else None
             name = target.get("label") or "unnamed"
             details = {"key": key, "label": target.get("label"), "uuid": target.get("uuid"),
                        "photo_count": len(photos), "last_frame": last_frame, "fallback": u["fallback"],
@@ -1891,10 +1927,10 @@ class CaptureService:
         ~1 day of capture at the current settings)."""
         sd = self._dir_for("sd", cfg)
         sizes = []
-        for day, stem in items:
+        for day, stem in items:  # day: "" (flat) or a legacy day folder
             n = 0
             for p in (sd / day / f"{stem}.jpg", sd / day / f"{stem}.dng", sd / day / f"{stem}.json",
-                      sd / THUMBS_DIR / day / f"{stem}.jpg"):
+                      sd / THUMBS_DIR / day / f"{stem}.jpg", *_crop_paths(sd, stem)):
                 try:
                     n += p.stat().st_size
                 except OSError:
@@ -2025,7 +2061,7 @@ class CaptureService:
                     size = self._migrate_one(sd, usb, day, stem, vol, self._sd_volume(cfg))
                 except (OSError, ValueError) as exc:
                     failed += 1
-                    error = f"{day}/{stem}.jpg: {exc}"
+                    error = f"{usb_storage.photo_rel(day, stem)}: {exc}"
                     log.error("migration stopped: %s", error)
                     break
                 if size is None:
@@ -2059,6 +2095,8 @@ class CaptureService:
                         usb_storage.merge_log_csv(sd / "events.csv", usb / "events.csv", EVENT_CSV_FIELDS)
                     with self._csv_lock:
                         usb_storage.merge_log_csv(sd / "skipped.csv", usb / "skipped.csv", SKIP_CSV_FIELDS)
+                        usb_storage.merge_log_csv(sd / pots_mod.CSV_NAME, usb / pots_mod.CSV_NAME,
+                                                  pots_mod.CSV_FIELDS)
                 except OSError as exc:
                     error = f"merging logs failed: {exc}"
             partial = None
@@ -2082,8 +2120,9 @@ class CaptureService:
                 log.exception("rescan after migration failed")
 
     def _migrate_one(self, sd: Path, usb: Path, day: str, stem: str, vol: dict, sdvol: dict = None):
-        """Copy one photo (JPEG, DNG, thumbnail, sidecar + "migrated" block) to the stick, verified.
-        Nothing is deleted here. Returns the bytes copied, or None if the photo is gone."""
+        """Copy one photo (JPEG, DNG, thumbnail, pot crops, sidecar + "migrated" block) to the stick,
+        verified, to the same relative path (flat: ``day`` is ""; a legacy day folder keeps its
+        folder). Nothing is deleted here. Returns the bytes copied, or None if the photo is gone."""
         src = sd / day / f"{stem}.jpg"
         if not src.exists():
             return None
@@ -2106,6 +2145,9 @@ class CaptureService:
                 usb_storage.copy_verified(thumb, usb / THUMBS_DIR / day / thumb.name)
             except usb_storage.VerifyError:
                 pass  # a different thumbnail is already there; thumbnails are regenerated on demand
+        for crop in _crop_paths(sd, stem):  # <medium>/pots/<pot_id>/<stem>.jpg
+            r = usb_storage.copy_verified(crop, usb / crop.relative_to(sd))
+            total += r["size"]
         js = sd / day / f"{stem}.json"
         if js.exists():
             usb_storage.write_bytes_durable(usb / day / js.name, usb_storage.sidecar_with_migration(js, info))
@@ -2116,7 +2158,7 @@ class CaptureService:
         the stick's captures.csv (fsync), THEN delete them from the SD card, then drop their rows
         from the SD captures.csv (atomic rewrite). Every step is idempotent, so a migration that was
         interrupted anywhere is completed by running it again (rows are never duplicated or lost)."""
-        rels = {f"{d}/{s}.jpg" for d, s in batch}
+        rels = {usb_storage.photo_rel(d, s) for d, s in batch}
         now = _utc_iso(time.time())
         sdvol = self._sd_volume(cfg)
         with self._csv_lock:
@@ -2143,18 +2185,23 @@ class CaptureService:
                     have.add(f)
             usb.mkdir(parents=True, exist_ok=True)
             usb_storage.append_csv_rows(usb / "captures.csv", add, CSV_FIELDS)
+        crop_dirs = set()
         for d, s in batch:
-            for p in (sd / d / f"{s}.jpg", sd / d / f"{s}.dng", sd / d / f"{s}.json", sd / THUMBS_DIR / d / f"{s}.jpg"):
+            crops = _crop_paths(sd, s)
+            crop_dirs.update(c.parent for c in crops)
+            for p in (sd / d / f"{s}.jpg", sd / d / f"{s}.dng", sd / d / f"{s}.json", sd / THUMBS_DIR / d / f"{s}.jpg",
+                      *crops):
                 try:
                     p.unlink()
                 except FileNotFoundError:
                     pass
-        for d in {d for d, _ in batch}:
-            for dd in (sd / d, sd / THUMBS_DIR / d):
-                try:
-                    dd.rmdir()  # only if empty
-                except OSError:
-                    pass
+        empty = [sd / d for d in {d for d, _ in batch} if d] + [sd / THUMBS_DIR / d for d in {d for d, _ in batch} if d]
+        empty += sorted(crop_dirs) + ([sd / "pots"] if crop_dirs else [])
+        for dd in empty:  # legacy day folders / pot folders, only if empty (never the medium dir itself)
+            try:
+                dd.rmdir()
+            except OSError:
+                pass
         with self._csv_lock:
             s_header, s_rows = usb_storage.read_csv(sd / "captures.csv")
             keep = [r for r in s_rows if r.get("file") not in rels]
@@ -2738,7 +2785,28 @@ class CaptureService:
             "storage_warning": storage["warning"] or storage["raw_warning"],
             # automatic camera-setting adjustment (additive)
             "auto_adjust": self._auto_adjust_brief(),
+            # optional pot identification (additive)
+            "pots": self._pots_brief(),
+            "timelapse": self._timelapse_brief(),
         }
+
+    def _timelapse_brief(self) -> dict:
+        try:
+            return self.timelapse.status()
+        except Exception:
+            log.exception("timelapse status failed")
+            return {}
+
+    def day_zip_extras(self, day: str) -> list:
+        """[(Path, arcname)] added to the day ZIP (web.download_day): the day's timelapse segments."""
+        return timelapse_mod.day_segments(self.data_dir / timelapse_mod.TL_DIR, day)
+
+    def _pots_brief(self) -> dict:
+        try:
+            return self.pots.status()
+        except Exception:
+            log.exception("pots status failed")
+            return {}
 
     def _auto_adjust_brief(self) -> dict:
         try:

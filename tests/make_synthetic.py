@@ -6,6 +6,11 @@ sub-pixel translation and multiplied by a random brightness/colour flicker. The 
 stored in each sidecar under "synthetic".
 
     python tests/make_synthetic.py OUT_DIR [--count 30] [--size 960x540] [--dark 0] [--seed 1]
+                                   [--layout flat|days|mixed]
+
+Layouts: ``flat`` (current firmware: every photo directly in OUT_DIR), ``days`` (legacy
+``YYYY-MM-DD/`` local-date day folders) and ``mixed`` (first half in day folders, the rest flat, as
+after a firmware update).
 """
 from __future__ import annotations
 
@@ -19,6 +24,21 @@ import numpy as np
 
 CAMERA_ID = "synthcam"
 LOCAL_TZ = timezone(timedelta(hours=1))
+LAYOUTS = ("flat", "days", "mixed")
+
+
+def frame_dir(out_dir: Path, ts: datetime, i: int, count: int, layout: str = "flat") -> Path:
+    """Folder of frame ``i`` of ``count`` in the given layout (created)."""
+    if layout not in LAYOUTS:
+        raise ValueError(f"layout must be one of {LAYOUTS}")
+    legacy = layout == "days" or (layout == "mixed" and i < count // 2)
+    d = Path(out_dir) / f"{ts.astimezone(LOCAL_TZ):%Y-%m-%d}" if legacy else Path(out_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def rel_file(out_dir: Path, p: Path) -> str:
+    return p.relative_to(out_dir).as_posix()
 
 
 def _background(w: int, h: int, rng: np.random.Generator) -> np.ndarray:
@@ -51,7 +71,7 @@ def _draw_plant(img: np.ndarray, growth: float, ox: int, oy: int) -> None:
 
 
 def generate(out_dir: Path, count: int = 30, size=(960, 540), dark: int = 0, seed: int = 1,
-             max_shift: float = 0.012, flicker: float = 0.25) -> list:
+             max_shift: float = 0.012, flicker: float = 0.25, layout: str = "flat") -> list:
     """Write ``count`` frames; the last ``dark`` frames are night-dark. Returns injected params."""
     rng = np.random.default_rng(seed)
     w, h = size
@@ -77,15 +97,14 @@ def generate(out_dir: Path, count: int = 30, size=(960, 540), dark: int = 0, see
         img = np.clip(img, 0, 255).astype(np.uint8)
 
         stem = f"{CAMERA_ID}_{ts:%Y%m%dT%H%M%SZ}"
-        day = out_dir / f"{ts.astimezone(LOCAL_TZ):%Y-%m-%d}"
-        day.mkdir(parents=True, exist_ok=True)
+        day = frame_dir(out_dir, ts, i, count, layout)
         cv2.imwrite(str(day / f"{stem}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
         side = {"timestamp_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "timestamp_local": ts.astimezone(LOCAL_TZ).isoformat(),
                 "camera_id": CAMERA_ID, "width": w, "height": h,
                 "synthetic": {"dx": float(dx), "dy": float(dy), "gain": [float(g) for g in cgain]}}
         (day / f"{stem}.json").write_text(json.dumps(side, indent=2), encoding="utf-8")
-        log.append(f"{side['timestamp_utc']},{day.name}/{stem}.jpg")
+        log.append(f"{side['timestamp_utc']},{rel_file(out_dir, day / (stem + '.jpg'))}")
         params.append(side)
         if i == 0:  # device-style thumbnail that the renderer must ignore
             (out_dir / ".thumbs").mkdir(exist_ok=True)
@@ -123,7 +142,7 @@ def _seedling_mask(shape, cx, cy, r, angle):
 def generate_tray(out_dir: Path, count: int = 12, size=(1200, 900), rows: int = 3, cols: int = 4,
                   seed: int = 7, interval_min: int = 240, dark_frames=(), late=None, never=None,
                   touch_pair=None, camera_id: str = "traycam", tray_frac=None, radii=None, specks=(),
-                  jpeg_quality: int = 95) -> dict:
+                  jpeg_quality: int = 95, layout: str = "flat") -> dict:
     """Top-down seedling tray: brown soil in a dark grid tray on a light bench, one seedling per
     cell growing linearly in radius. Returns the ground truth:
 
@@ -204,14 +223,13 @@ def generate_tray(out_dir: Path, count: int = 12, size=(1200, 900), rows: int = 
         if fr["dark"]:
             img = (img * 0.02).astype(np.uint8)
         stem = f"{camera_id}_{ts:%Y%m%dT%H%M%SZ}"
-        day = out_dir / f"{ts.astimezone(LOCAL_TZ):%Y-%m-%d}"
-        day.mkdir(parents=True, exist_ok=True)
+        day = frame_dir(out_dir, ts, i, count, layout)
         cv2.imwrite(str(day / f"{stem}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, int(jpeg_quality)])
         side = {"timestamp_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "timestamp_local": ts.astimezone(LOCAL_TZ).isoformat(), "camera_id": camera_id,
                 "width": w, "height": h, "trigger": "schedule"}
         (day / f"{stem}.json").write_text(json.dumps(side, indent=2), encoding="utf-8")
-        fr["file"] = f"{day.name}/{stem}.jpg"
+        fr["file"] = rel_file(out_dir, day / f"{stem}.jpg")
         log.append(f"{side['timestamp_utc']},{fr['file']}")
         truth["frames"].append(fr)
     (out_dir / "captures.csv").write_text("\n".join(log) + "\n", encoding="utf-8")
@@ -233,9 +251,10 @@ def main() -> None:
     ap.add_argument("--size", default="960x540")
     ap.add_argument("--dark", type=int, default=0, help="make the last N frames dark")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--layout", choices=LAYOUTS, default="flat")
     a = ap.parse_args()
     w, h = (int(v) for v in a.size.lower().split("x"))
-    generate(a.out_dir, a.count, (w, h), a.dark, a.seed)
+    generate(a.out_dir, a.count, (w, h), a.dark, a.seed, layout=a.layout)
     print(f"wrote {a.count} frames to {a.out_dir}")
 
 

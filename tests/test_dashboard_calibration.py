@@ -43,7 +43,7 @@ class DashboardCalibrationTests(unittest.TestCase):
         # dataset with triggers (frames 3 and 7 manual) and an events.csv at the root
         cls.a = cls.lib / "camA"
         make_synthetic.generate(cls.a, 12, SIZE, seed=11)
-        for k, p in enumerate(sorted(cls.a.glob("2026-*/*.json"))):
+        for k, p in enumerate(sorted(cls.a.glob("*_2026????T??????Z.json"))):
             side = json.loads(p.read_text(encoding="utf-8"))
             side["trigger"] = "manual" if k in (3, 7) else "schedule"
             side["resolution"] = list(SIZE)

@@ -119,6 +119,9 @@ class FakeService:
 
 
 class WebTests(unittest.TestCase):
+    """Fixture: LEGACY layout (photos in a YYYY-MM-DD/ day folder), still served as before.
+    FlatLayoutWebTests below covers the current flat layout."""
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         (self.tmp / DAY).mkdir()
@@ -193,9 +196,9 @@ class WebTests(unittest.TestCase):
 
     def test_days(self):
         j = self.client.get("/api/days").get_json()
-        self.assertEqual([d["day"] for d in j["days"]], [DAY, "2026-11-30"])
+        # days come from the photos (an empty legacy folder or "not-a-day" is not a day)
+        self.assertEqual([d["day"] for d in j["days"]], [DAY])
         self.assertEqual(j["days"][0]["count"], 2)
-        self.assertEqual(j["days"][1]["count"], 0)
 
     def test_day_frames(self):
         j = self.client.get(f"/api/days/{DAY}").get_json()
@@ -396,6 +399,105 @@ class WebTests(unittest.TestCase):
         self.assertFalse(r.get_json()["set"])
         setter.assert_not_called()
 
+
+
+
+class FlatLayoutWebTests(unittest.TestCase):
+    """Current layout: photos directly in the data folder, the date only in the (UTC) name; the
+    gallery and day ZIPs group by the LOCAL date of that stamp. Legacy day folders mix in."""
+
+    def setUp(self):
+        from trellis_cam import usb_storage
+
+        self.tmp = Path(tempfile.mkdtemp())
+        # 08:00 / 08:10 UTC on Dec 2 + one late-evening UTC shot whose LOCAL date may differ
+        self.flat = ["cam1_20261202T080000Z", "cam1_20261202T081000Z", "cam1_20261202T233000Z"]
+        for stem in self.flat:
+            (self.tmp / f"{stem}.jpg").write_bytes(fake_jpeg(stem.encode()))
+            (self.tmp / f"{stem}.json").write_text(json.dumps({"metadata": {"ExposureTime": 2}}))
+        (self.tmp / ".thumbs").mkdir()
+        (self.tmp / ".thumbs" / f"{self.flat[0]}.jpg").write_bytes(fake_jpeg(b"flat-thumb"))
+        (self.tmp / "stray.jpg").write_bytes(fake_jpeg(b"no stamp"))  # not a photo of the camera
+        # legacy day folder with one older photo
+        (self.tmp / DAY).mkdir()
+        (self.tmp / DAY / f"{STEMS[0]}.jpg").write_bytes(fake_jpeg(b"legacy"))
+        (self.tmp / "captures.csv").write_text("file\n")
+        self.day_of = {s: usb_storage.local_day(s) for s in self.flat}
+        self.svc = FakeService(self.tmp)
+        self.app = web.create_app(self.svc)
+        self.app.testing = True
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def fetch(self, url):
+        with self.client.get(url) as r:
+            self.assertEqual(r.status_code, 200, url)
+            return r.data
+
+    def test_days_by_local_date_of_the_file_name(self):
+        days = {d["day"]: d["count"] for d in self.client.get("/api/days").get_json()["days"]}
+        expected = {DAY: 1}
+        for stem, day in self.day_of.items():
+            expected[day] = expected.get(day, 0) + 1
+        self.assertEqual(days, expected)
+
+    def test_day_frames_and_files(self):
+        day = self.day_of[self.flat[0]]
+        j = self.client.get(f"/api/days/{day}").get_json()
+        names = [f["name"] for f in j["frames"]]
+        self.assertIn(f"{self.flat[0]}.jpg", names)
+        f0 = next(f for f in j["frames"] if f["name"] == f"{self.flat[0]}.jpg")
+        self.assertEqual(f0["full_url"], f"/frames/{day}/{self.flat[0]}.jpg")
+        self.assertEqual(self.fetch(f0["full_url"]), fake_jpeg(self.flat[0].encode()))
+        self.assertEqual(self.fetch(f0["thumb_url"]), fake_jpeg(b"flat-thumb"))
+        self.assertEqual(json.loads(self.fetch(f0["meta_url"]))["metadata"]["ExposureTime"], 2)
+        # legacy photo still served from its day folder
+        self.assertEqual(self.fetch(f"/frames/{DAY}/{STEMS[0]}.jpg"), fake_jpeg(b"legacy"))
+        self.assertEqual(self.client.get(f"/frames/{day}/stray.txt").status_code, 404)
+
+    def test_thumb_generated_flat(self):
+        from PIL import Image
+
+        stem = "cam1_20261202T090000Z"
+        buf = io.BytesIO()
+        Image.new("RGB", (1600, 900), (10, 200, 30)).save(buf, "JPEG")
+        (self.tmp / f"{stem}.jpg").write_bytes(buf.getvalue())
+        from trellis_cam import usb_storage
+
+        self.fetch(f"/thumbs/{usb_storage.local_day(stem)}/{stem}.jpg")
+        self.assertTrue((self.tmp / ".thumbs" / f"{stem}.jpg").is_file())
+
+    def test_zip_filters_by_local_date_and_mixes_legacy(self):
+        # one flat photo on the legacy day too: both end up in that day's ZIP
+        from trellis_cam import usb_storage
+
+        extra = "cam1_20261201T120000Z"
+        (self.tmp / f"{extra}.jpg").write_bytes(fake_jpeg(b"flat-on-legacy-day"))
+        day = usb_storage.local_day(extra)
+        r = self.client.get(f"/download/{day}.zip", buffered=False)
+        data = b"".join(r.response)
+        r.close()
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = set(zf.namelist())
+        self.assertIn(f"{day}/{extra}.jpg", names)
+        if day == DAY:
+            self.assertIn(f"{DAY}/{STEMS[0]}.jpg", names)
+        for stem, d in self.day_of.items():
+            self.assertEqual(f"{day}/{stem}.jpg" in names, d == day)
+        self.assertNotIn(f"{day}/stray.jpg", names)
+
+    def test_zip_extras_hook(self):
+        day = self.day_of[self.flat[0]]
+        seg = self.tmp / "segment.mp4"
+        seg.write_bytes(b"video")
+        self.svc.day_zip_extras = lambda d: [(seg, f"timelapse/{d}.mp4")] if d == day else []
+        r = self.client.get(f"/download/{day}.zip", buffered=False)
+        data = b"".join(r.response)
+        r.close()
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            self.assertEqual(zf.read(f"timelapse/{day}.mp4"), b"video")
 
 if __name__ == "__main__":
     unittest.main()

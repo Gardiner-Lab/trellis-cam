@@ -11,6 +11,8 @@ import yaml
 
 from . import autoadjust as _autoadjust  # no package imports there: no import cycle
 from . import usb_storage as _usb_storage  # stdlib only: no import cycle
+from . import pots as _pots  # stdlib only at import time: no import cycle
+from . import timelapse as _timelapse  # stdlib only at import time: no import cycle
 
 DEFAULTS = {
     "camera_id": "trellis-01",
@@ -131,6 +133,17 @@ DEFAULTS = {
     # Tray outline from the wizard's framing step, for desktop analysis: 4 corners [[x, y], ...]
     # as fractions (0-1) of the frame as shown (after hflip/vflip), TL, TR, BR, BL. null = none.
     "tray_roi": None,
+    # Optional on-device pot identification (pots.py), off by default. After each kept capture
+    # (every every_n_captures-th) a downscaled copy is analysed in a background thread; results go
+    # to the sidecar ("pots" block), pots.csv and events.csv (pots_missing / pots_extra).
+    # backend: auto (onnx if onnxruntime + model_path exist, else classical) | onnx | classical.
+    # max_threads: CPU threads for inference (1-4; 2 leaves cores for capture on a Pi 5).
+    "pots": copy.deepcopy(_pots.CONFIG_DEFAULTS),
+    # Timelapse MP4s on the Pi (timelapse.py): one full-frame video + one per pot (from the pot
+    # crops) for the whole experiment, in <data_dir>/timelapse/<experiment>/. Each local day is
+    # encoded once as a segment; the segments are joined without re-encoding. Built nightly at
+    # schedule (local HH:MM, null = on demand only) when enabled; needs ffmpeg (apt).
+    "timelapse": copy.deepcopy(_timelapse.CONFIG_DEFAULTS),
 }
 
 

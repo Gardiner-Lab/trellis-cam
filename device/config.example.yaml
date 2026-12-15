@@ -7,14 +7,20 @@
 # Letters, digits, '.', '_' and '-' only.
 camera_id: trellis-01
 
-# Where photos are stored (on the SD card). Layout:
-#   <data_dir>/YYYY-MM-DD/<camera_id>_YYYYMMDDTHHMMSSZ.jpg   folder = local date, name = UTC time
-#   <data_dir>/YYYY-MM-DD/<same name>.json                    metadata sidecar
-#   <data_dir>/.thumbs/YYYY-MM-DD/<same name>.jpg             thumbnail for the web UI
-#   <data_dir>/captures.csv                                   one row per capture
-#   <data_dir>/skipped.csv                                    scheduled slots skipped as dark
-#   <data_dir>/events.csv                                     calibrations, settings changes, pause/resume,
-#                                                             clock sets, restarts (possible data discontinuities)
+# Where photos are stored (on the SD card). ONE flat folder, no day folders: the date and time are
+# only in the file name (UTC). Layout:
+#   <data_dir>/<camera_id>_YYYYMMDDTHHMMSSZ.jpg   photo (name = UTC time)
+#   <data_dir>/<same name>.json                    metadata sidecar (+ <same name>.dng with RAW on)
+#   <data_dir>/.thumbs/<same name>.jpg             thumbnail for the web UI
+#   <data_dir>/captures.csv                        one row per capture
+#   <data_dir>/skipped.csv                         scheduled slots skipped as dark
+#   <data_dir>/events.csv                          calibrations, settings changes, pause/resume,
+#                                                  clock sets, restarts (possible data discontinuities)
+#   <data_dir>/pots.csv, pots/<pot_id>/<same name>.jpg   pot results and per-pot crops (pots.enabled)
+#   <data_dir>/timelapse/<experiment>/             timelapse MP4s (timelapse.enabled)
+# On a USB stick the same layout lives in <stick>/trellis-data/<camera_id>/. Photos from older
+# versions in YYYY-MM-DD/ day folders are still shown, zipped and moved; they are never renamed.
+# Day ZIPs and the gallery group photos by the LOCAL date of the time in the file name.
 # Each sidecar's "metadata" also holds an exposure check of the photo: Histogram (64 luma bins,
 # % of pixels each), ClippedHighPct (any channel >= 250) and ClippedLowPct (all channels <= 5).
 data_dir: ~/trellis-data
@@ -139,6 +145,52 @@ storage:
 #   usb:
 #     enabled: true
 #     fallback: sd            # a missing stick fills the SD card at ~4.5 GB/day; RAW stops first
+
+# Optional on-device pot identification (trellis_cam/pots.py). Off by default.
+# After every every_n_captures-th kept photo, a <= 1280 px copy is analysed by ONE background thread
+# (captures never wait for it; if it is still busy the older pending photo is skipped). Results:
+#   sidecar "pots": {model, model_version, n, items: [{id, bbox, score}], missing: [ids], extra: [...]}
+#   pots.csv next to captures.csv (one row per pot per photo: ok / missing / extra)
+#   events.csv: pots_missing / pots_extra when that changes, pots_restored, pots_reference, pots_error
+# Pot ids (A1, A2, ... B1: row letter + column) come from the reference layout accepted in the setup
+# wizard ("Detect pots" on the last step); it is saved as pots_layout.json next to this file.
+# Install the optional runtime with: sudo bash device/install.sh --pots
+# 1 GB Pi 5: a nano-class ONNX model + onnxruntime needs ~100-200 MB RAM, ~0.3-2 s per photo with
+# 2 threads. Keep max_threads at 2 (or 1 with frame averaging / RAW on a 1 GB board).
+pots:
+  enabled: false
+  backend: auto             # auto = onnx if onnxruntime and model_path exist, else classical (OpenCV)
+                            # onnx | classical = only that one
+  model_path: ~/trellis/models/pots.onnx   # relative paths: relative to this file's folder
+  every_n_captures: 1       # analyse every n-th kept photo (e.g. 6 = hourly at 10-min intervals)
+  max_threads: 2            # inference threads, 1-4 (runs at nice 10)
+  # Per-pot crops for per-pot timelapses: <data dir>/pots/<pot_id>/<photo stem>.jpg, cut from the
+  # full-resolution photo in the background thread. The window is FIXED per pot id (reference-layout
+  # box + margin, squared, kept inside the frame), so the video does not wobble; a pot that is missing
+  # in a photo is still cropped. Needs a reference layout. Disk: size 512, quality 90 = ~40-80 KB per
+  # crop -> 24 pots x 144 photos/day = ~140-280 MB/day (size 384 or quality 85 roughly halves it).
+  crops:
+    enabled: true           # only acts when pots.enabled is true
+    margin: 0.15            # added on each side, as a fraction of the pot's larger side
+    size: 512               # output square, px
+    quality: 90             # JPEG quality 50-100
+
+# Timelapse MP4s made on the Pi (trellis_cam/timelapse.py; needs ffmpeg: install.sh --timelapse).
+# One full-frame video + one per pot (from the crops above) for the WHOLE experiment (from
+# experiment.start_utc, else setup_utc; every photo if neither is set), collected from every USB
+# stick and the SD card (dark frames left out), in <data_dir>/timelapse/<start date>_<name>/:
+#   full.mp4, pots/<pot_id>.mp4, segments/YYYY-MM-DD.mp4 (+ segments/pots/<id>/), manifest.json
+# Each local day is encoded ONCE as a segment (libx264 veryfast, 2 threads, nice 19; the Pi 5 has
+# no H.264 hardware encoder); the experiment videos are the segments joined without re-encoding.
+# Only new or changed days are encoded. Also "Build videos now" in the gallery / POST /api/timelapse/build.
+# Pi 5, 144 photos/day: ~1-2 min CPU per day for the 1080p full video (mostly decoding the 12 MP
+# JPEGs), ~5-10 s per pot; 2160 is ~3-4x slower. Disk: ~5-15 MB/day at 1080p (segments + joined
+# video = twice that), ~1 MB/day per pot.
+timelapse:
+  enabled: false
+  fps: 24
+  full_height: 1080         # 240-2160, even; width follows the camera's aspect ratio
+  schedule: "02:30"         # local time of the nightly build; null = only on demand
 
 live:
   # Size of the low-resolution live-view stream (same 16:9 aspect as the main image).

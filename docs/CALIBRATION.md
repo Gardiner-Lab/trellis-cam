@@ -382,7 +382,7 @@ Calibration shots go to `<data>/_calibration/<session_id>/` (sidecar `trigger: "
 
 ### 6.2 Computing the profile (`python -m trellis_calib`)
 
-Copy the session (or the whole data folder) to the PC so that `_calibration/<session>/` sits next to the day folders and `events.csv`. From the `desktop` folder:
+Copy the session (or the whole data folder) to the PC so that `_calibration/<session>/` sits next to the photos and `events.csv`. From the `desktop` folder:
 
 ```
 python -m trellis_calib "<data>/_calibration/<session_id>"     # compute the profile + report.html

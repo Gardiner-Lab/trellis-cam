@@ -414,20 +414,21 @@ For everyday use after this (experiments, checks, getting data off), see [USER_M
 With a USB stick in, photos are on the stick under `trellis-data/<camera_id>/`; without one, on the microSD card under `data_dir` (default `~/trellis-data`). The layout is the same:
 ```
 trellis-data/<camera_id>/               (on the SD card: ~/trellis-data/)
-  2026-05-01/                           # day folder: the camera's LOCAL date
-    trellis-01_20260501T070000Z.jpg     # the photo (file name = UTC time, hence the Z)
-    trellis-01_20260501T070000Z.json    # metadata sidecar (timestamps, settings, camera metadata, auto-adjust)
-    trellis-01_20260501T070000Z.dng     # RAW, if saved for this photo
-    ...
+  trellis-01_20260501T070000Z.jpg       # the photo (file name = UTC time, hence the Z), all in one folder
+  trellis-01_20260501T070000Z.json      # metadata sidecar (timestamps incl. local time, settings, camera metadata, auto-adjust)
+  trellis-01_20260501T070000Z.dng       # RAW, if saved for this photo
+  ...
+  pots/<pot_id>/<stem>.jpg              # per-pot crops (if pot identification is on): not frames
+  timelapse/                            # videos made on the camera: not frames
   _calibration/<session>/               # measurement-calibration shots and, after trellis_calib, the profile + report.html
   captures.csv                          # one row per capture
   skipped.csv                           # one row per scheduled photo not saved (dark, no storage)
   events.csv                            # calibrations, settings changes, auto-adjust, USB, setup, pause/resume, clock sets, restarts
   setup_report.json                     # written by the setup wizard
   TRELLIS_CAMERA.txt                    # (stick only) which camera the stick belongs to
-  .thumbs/YYYY-MM-DD/                   # small preview images for the web UI (not needed for analysis)
+  .thumbs/                              # small preview images for the web UI (not needed for analysis)
 ```
-The day folder uses the **local** date and the file name the **UTC** time, so a photo taken shortly after local midnight can have the previous UTC date in its name. The fields of the sidecar and the CSV files are described in [USER_MANUAL.md, section 9](USER_MANUAL.md#9-data-reference). Photos and sidecars are written to a temporary file, `fsync`'ed and then renamed, so a power cut never leaves a half-written photo under its final name. The desktop tools skip `_calibration/` (and their own `_analysis/` output) when they look for frames.
+The date and time are only in the file name, in **UTC**; the local time is in the sidecar (`timestamp_local`), so a photo taken shortly after local midnight has the previous UTC date in its name. Older firmware put the photos in `YYYY-MM-DD/` day folders (the camera's local date); the desktop tools read both layouts, also mixed in one folder, and always take the day from the sidecar's local time, not from a folder name. The fields of the sidecar and the CSV files are described in [USER_MANUAL.md, section 9](USER_MANUAL.md#9-data-reference). Photos and sidecars are written to a temporary file, `fsync`'ed and then renamed, so a power cut never leaves a half-written photo under its final name. When the desktop tools look for frames they only take `<camera_id>_YYYYMMDDTHHMMSSZ[_N].jpg` files at the top level or in legacy day folders: `pots/`, `timelapse/`, `_calibration/`, their own `_analysis/` and `renders/` output and `.thumbs/` are never frames.
 
 ### Option A: take the USB stick to the PC (fastest)
 
@@ -507,7 +508,7 @@ cd desktop
 ```
 The desktop tools aren't a pip-installable package, so always run them from the `desktop` folder (where the `trellis_render`, `trellis_dashboard`, `trellis_calib` and `trellis_segment` folders are).
 
-`INPUT_DIR` is the folder that contains the `YYYY-MM-DD` day folders. It's searched recursively; `.thumbs`, `_calibration/` (calibration shots) and `_analysis/` (segmentation output) are ignored, and so are `.dng` files. By default the renderer:
+`INPUT_DIR` is the camera's data folder: the one with the `<camera_id>_<time>Z.jpg` photos (or, from older firmware, the `YYYY-MM-DD` day folders; a mix of both works). Only capture photos are frames; `pots/`, `timelapse/`, `.thumbs`, `_calibration/` (calibration shots), `_analysis/` (segmentation output) and `.dng` files are ignored. A folder without any capture-named photos (e.g. phone pictures) is read recursively instead. The old form `INPUT_DIR\YYYY-MM-DD` still works and renders that local day; `--date YYYY-MM-DD` does the same. By default the renderer:
 - outputs **3840×2160 (4K) H.264 at 30 fps**
 - **stabilises** small camera movements
 - **deflickers** in `smooth` mode, which evens out brightness and colour jumps while keeping slow changes such as day and night
@@ -538,7 +539,7 @@ $py = "..\.venv\Scripts\python.exe"
 | Undistorted, colour-corrected (calibration profile) | `& $py -m trellis_render "D:\plantcam\exp-07" -o exp07_cal.mp4 --calibration auto --undistort --colour-correct --flat-field` |
 
 Notes on the options:
-- **`--hours HH:MM-HH:MM`** uses the camera's local time from the sidecar files. `--start` and `--end YYYY-MM-DD` limit the date range, and `--every N` keeps every Nth frame.
+- **`--hours HH:MM-HH:MM`** uses the camera's local time from the sidecar files. `--start` and `--end YYYY-MM-DD` limit the date range (local dates from the sidecars, not folder names), `--date YYYY-MM-DD` picks one day, and `--every N` keeps every Nth frame. Photos without a local time in their sidecar get one from `--tz ZONE` (e.g. `Europe/Berlin` or `+01:00`), else the `TRELLIS_TZ` environment variable, else the PC's time zone.
 - **`--deflicker`** has three modes:
   - `smooth` (the default) is best for presentation videos.
   - `flat` normalises every frame to the same overall brightness and colour.
