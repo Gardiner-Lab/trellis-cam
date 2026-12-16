@@ -187,6 +187,36 @@ class BashTests(unittest.TestCase):
                        'raw_enabled=" + clean(bool(g("camera", "raw", "enabled"', "-lt 14"):
             self.assertIn(needle, text)
 
+    def test_camera_error_lines_ignores_pi5_iommu_attach(self):
+        dmesg = "\n".join([
+            # normal Pi 5 boot lines (seen on a working CM3 Wide, 6.12 kernel)
+            "[    2.454428] rp1-cfe 1f00110000.csi: bcm2712_iommu_probe_device: MMU 1000005280.iommu",
+            "[    2.464336] pispbe 1000880000.pisp_be: bcm2712_iommu_probe_device: MMU 1000005100.iommu",
+            "[    2.500000] imx708 6-001a: camera module ID 0x0301",
+            # a real fault
+            "[    3.100000] imx708 6-001a: failed to read chip id 708, with error -5",
+        ]) + "\n"
+        r = run_bash("camera_error_lines", stdin=dmesg)
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        lines = r.stdout.decode("utf-8").splitlines()
+        self.assertEqual(lines, ["[    3.100000] imx708 6-001a: failed to read chip id 708, with error -5"])
+
+    def test_camera_error_lines_empty_is_ok(self):
+        r = run_bash("camera_error_lines", stdin="[    1.0] usb 1-1: new device\n")
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        self.assertEqual(r.stdout.decode("utf-8").strip(), "")
+
+    def test_is_bcm2712(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            pi5 = Path(d) / "pi5"
+            pi4 = Path(d) / "pi4"
+            pi5.write_bytes(b"raspberrypi,5-model-b\0brcm,bcm2712\0")
+            pi4.write_bytes(b"raspberrypi,4-model-b\0brcm,bcm2711\0")
+            for path, expect in ((pi5, "yes"), (pi4, "no"), (Path(d) / "missing", "no")):
+                r = run_bash(f'DT_COMPATIBLE="{path.as_posix()}"; is_bcm2712 && echo yes || echo no')
+                self.assertEqual(r.stdout.decode().strip(), expect, path.name)
+
 
 if __name__ == "__main__":
     unittest.main()

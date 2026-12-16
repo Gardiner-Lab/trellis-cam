@@ -984,7 +984,7 @@ ssh <user>@10.42.0.1 "sudo /usr/local/sbin/trellis-set-clock $([DateTimeOffset]:
 
 **Checks:**
 ```bash
-cat /sys/devices/platform/soc/soc:rpi_rtc/rtc/rtc0/charging_voltage   # expect 3000000
+cat /sys/class/rtc/rtc0/charging_voltage   # expect 3000000
 grep rtc_bbat_vchg /boot/firmware/config.txt
 sudo hwclock -r
 timedatectl                                                           # "RTC time"

@@ -183,7 +183,7 @@ The Pi 5 has a **built-in real-time clock**, but without a backup cell it loses 
 
 1. `sudo reboot`, then check:
    ```bash
-   cat /sys/devices/platform/soc/soc:rpi_rtc/rtc/rtc0/charging_voltage   # expect 3000000
+   cat /sys/class/rtc/rtc0/charging_voltage   # expect 3000000
    sudo hwclock -r
    ```
 2. While the Pi has the correct time (internet during setup), write it to the RTC: `sudo hwclock -w`. Later, whenever the web UI sets the clock from a phone, the clock helper also writes it to the RTC.

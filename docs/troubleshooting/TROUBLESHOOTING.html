@@ -417,7 +417,7 @@ sudo python3 /opt/trellis-cam/ble/trellis_ble.py --config /etc/trellis/ble.conf 
 <p><strong>Symptom:</strong> the time is still wrong after a power cut, although the battery is fitted.</p>
 <p><strong>Likely causes (most likely first):</strong> the RTC was never set after the battery was fitted; charging not enabled, so the cell ran flat; the battery lead isn't plugged into J5; the cell is a fresh, uncharged one (it needs some hours on power).</p>
 <p><strong>Checks:</strong></p>
-<pre><code>cat /sys/devices/platform/soc/soc:rpi_rtc/rtc/rtc0/charging_voltage   # expect 3000000
+<pre><code>cat /sys/class/rtc/rtc0/charging_voltage   # expect 3000000
 grep rtc_bbat_vchg /boot/firmware/config.txt
 sudo hwclock -r
 timedatectl                                                           # &quot;RTC time&quot;</code></pre>

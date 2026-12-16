@@ -112,6 +112,22 @@ setup_colours() {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# is_bcm2712: true on a Pi 5 (BCM2712). Its camera front end (rp1-cfe) and ISP (pisp_be) sit
+# behind the IOMMU, so camera buffers don't come from CMA and a small CMA pool is normal there.
+DT_COMPATIBLE="${DT_COMPATIBLE:-/proc/device-tree/compatible}"
+is_bcm2712() { tr '\0' '\n' <"$DT_COMPATIBLE" 2>/dev/null | grep -q '^brcm,bcm2712'; }
+
+# camera_error_lines: filter dmesg (stdin) down to camera lines that look like real errors.
+# Excludes the normal Pi 5 boot lines "rp1-cfe ...: bcm2712_iommu_probe_device: MMU ..."
+# (they match "probe" but report a successful IOMMU attach).
+camera_error_lines() {
+    grep -iE 'imx708|unicam|rp1-cfe|rp1_cfe|bcm2835-isp|pisp|camera|csi' \
+        | grep -iE 'error|fail|timeout|timed out|probe' \
+        | grep -viE 'probe.*success|iommu_probe_device' \
+        | tail -n 5
+    return 0
+}
+
 # out TEXT: terminal + summary.txt (plain)
 out() {
     printf '%s\n' "$*"
@@ -377,6 +393,8 @@ check_system() {
     fi
     if [ -z "$cma_total" ]; then
         report INFO "CMA" "not reported in /proc/meminfo"
+    elif is_bcm2712; then
+        report INFO "CMA" "total ${cma_total} MB, free ${cma_free} MB (Pi 5: camera buffers use the IOMMU, not CMA; a real shortage shows as 'CMA allocation' below)"
     elif [ "$cma_total" -lt 128 ]; then
         report WARN "CMA" "total ${cma_total} MB, free ${cma_free} MB" "12 MP still buffers need ~100 MB of CMA; try dtoverlay=vc4-kms-v3d,cma-256 in /boot/firmware/config.txt"
     elif [ "${cma_free:-0}" -lt 16 ]; then
@@ -511,7 +529,7 @@ check_camera() {
 
     if [ -n "$DMESG" ]; then
         local cam_err
-        cam_err="$(grep -iE 'imx708|unicam|rp1-cfe|rp1_cfe|bcm2835-isp|pisp|camera|csi' <<<"$DMESG" | grep -iE 'error|fail|timeout|timed out|probe' | grep -viE 'probe.*success' | tail -n 5)"
+        cam_err="$(camera_error_lines <<<"$DMESG")"
         if [ -n "$cam_err" ]; then
             report WARN "Camera kernel messages" "$(wc -l <<<"$cam_err") error line(s)" "usually a loose / damaged / over-creased ribbon cable, or a cable without the 22-pin Pi 5 end (use the Standard-Mini cable)"
             sed 's/^/           /' <<<"$cam_err" | redact | while IFS= read -r l; do out "$l"; done

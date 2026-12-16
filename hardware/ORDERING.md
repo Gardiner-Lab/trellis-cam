@@ -169,7 +169,7 @@ For a seedling tray (~50–60 × 30–40 cm) imaged top-down from ~1 m (BOM sect
 - [ ] **Camera cable** (200 mm default, or 38 mm stub): 22-pin narrow end + 15-pin wide end. **Check the contact side** at the Pi 5 and at the camera against `case/README.md` (fold200 instructions). Test with `rpicam-hello` before closing the case.
 - [ ] **microSD**: full capacity test (H2testw / f3) before flashing; label it with the unit ID.
 - [ ] **Case**: inserts flush; lid fits; GoPro fingers fit your clamp; filament is opaque.
-- [ ] *(RTC battery)* ML-2020 rechargeable (not a CR2032). After `install.sh --rtc` and a reboot: `cat /sys/devices/platform/soc/soc:rpi_rtc/rtc/rtc0/charging_voltage` shows `3000000`. Power-cut test: unplug 5 min, boot offline, time still right.
+- [ ] *(RTC battery)* ML-2020 rechargeable (not a CR2032). After `install.sh --rtc` and a reboot: `cat /sys/class/rtc/rtc0/charging_voltage` shows `3000000`. Power-cut test: unplug 5 min, boot offline, time still right.
 
 ---
 

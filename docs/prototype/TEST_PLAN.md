@@ -693,7 +693,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 
 #### PWR-01 RTC battery charging configuration ★
 - **Pre:** battery fitted (FIT-11), `install.sh --rtc`, rebooted. Result `N/A` without a battery.
-- **Steps:** `$ grep rtc_bbat_vchg /boot/firmware/config.txt; cat /sys/devices/platform/soc/soc:rpi_rtc/rtc/rtc0/charging_voltage; sudo hwclock -r; date`
+- **Steps:** `$ grep rtc_bbat_vchg /boot/firmware/config.txt; cat /sys/class/rtc/rtc0/charging_voltage; sudo hwclock -r; date`
 - **PASS:** line present; `charging_voltage` = 3000000; `hwclock -r` within 1 s of `date`; diagnose.sh "RTC" PASS; **Status → Real-time clock** "present (/dev/rtc0)".
 - **Record:** outputs.
 - **If it fails →** BUILD.md §3.6.
