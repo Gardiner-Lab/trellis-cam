@@ -325,6 +325,8 @@ You can also do this in one go with `sudo bash install.sh --hotspot --ssid Trell
 
 Once it's on, the Pi always has the address **10.42.0.1** on its own network.
 
+**Switching from the web page.** After this one-time setup, **Settings → Connectivity** on the camera page has a **Hotspot** switch (and a **Bluetooth** switch, 5.3). The page tells you where to reconnect before it switches: hotspot on → join the hotspot and open `http://10.42.0.1`; hotspot off → the Pi joins a saved Wi-Fi network, open `http://<hostname>.local` there. The switch never renames the hotspot or changes its password (it can't create one either: run `hotspot.sh up` once first), and the change happens about 3 seconds after you confirm, so the page can answer before Wi-Fi drops. A hotspot switched on from the page starts at every boot and is never switched off by Bluetooth auto-off. **Safety rule:** the hotspot-at-boot and Bluetooth can't both be off (the page and `/usr/local/sbin/trellis-net` refuse it), so a power cycle always gives you a way back in; without Bluetooth installed, the hotspot can only be switched off when a client Wi-Fi network is saved. After each switch `hotspot.sh` restarts `avahi-daemon`, so `<hostname>.local` doesn't turn into `<hostname>-2.local`.
+
 **Getting back to normal Wi-Fi** (for example, to update software):
 
 - **From a laptop:** join the camera's hotspot, then run `ssh <username>@10.42.0.1` and:
@@ -352,6 +354,7 @@ How it behaves:
 - `off` takes the hotspot down until the next boot. It never disables it, so a power cycle always brings the hotspot back.
 - The Bluetooth status also carries the most severe **storage alert** (for example USB stick full), so you can check it without joining the hotspot.
 - A hotspot switched on over Bluetooth switches itself off again after 30 minutes with no phone connected (`auto_off_minutes` in `/etc/trellis/ble.conf`, 0 = never). A hotspot that came on at boot is never switched off automatically.
+- The **Bluetooth** switch in **Settings → Connectivity** on the camera page enables/disables the `trellis-ble` service (`systemctl enable|disable --now`). It refuses to turn Bluetooth off unless the hotspot starts at boot, and the Hotspot switch refuses to turn the hotspot off while Bluetooth is off (the safety rule in 5.2). With `--no-ble` the switch shows "Not installed". Re-running `install.sh` enables Bluetooth again.
 
 ### 5.4 Health check
 
@@ -369,7 +372,7 @@ It also writes a redacted support bundle, `trellis-diag-<hostname>-<UTC timestam
 
 1. Mount the camera lens-down above the plants on its back GoPro mount (for a tray seen from above, see section 11). Plug in the USB stick (3.7, step 6) and connect power.
 2. Wait about 1 minute for it to boot. On your phone, open the Wi-Fi settings and **join the camera's hotspot**, for example `Trellis-trellis-01`, with the password from the lab password store. If it doesn't appear and it was switched off over Bluetooth, switch it on over Bluetooth (5.3) or restart the camera.
-3. **The wizard opens.** On a new camera the sign-in (captive-portal) page opens the **setup wizard** at `http://10.42.0.1/setup` by itself. If nothing pops up, scan the QR code on the label, or open a browser and go to **`http://10.42.0.1`** (`http`, not `https`); the camera page opens the wizard while setup has never been completed and no photos exist yet.
+3. **The wizard opens.** On a new camera the sign-in (captive-portal) page opens the **setup wizard** at `http://10.42.0.1/setup` by itself. If nothing pops up, scan the QR code on the label, or open a browser and go to **`http://10.42.0.1`** (`http`, not `https`); the camera page opens the wizard whenever no experiment is running (never set up, or the schedule is paused). **Expert mode** in the wizard opens the full camera page.
    - The phone may warn that the network has **"no internet"**. Choose **stay connected** or **keep using this network**. Some Android phones otherwise switch back to mobile data, and the page won't load. Turning mobile data off while setting up can help.
    - For a longer session, open the page in the full browser rather than the pop-up sheet.
 4. **Work through the 10 steps** (each has **Back**, **Skip** and **Next**, and shows ✓ or ⚠). Details: [USER_MANUAL.md §5](USER_MANUAL.md#5-first-time-setup-with-the-setup-wizard).

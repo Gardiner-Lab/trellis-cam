@@ -243,7 +243,8 @@ class TestFocusLock(_Base):
             yaml.safe_dump({"camera_id": "cam1", "data_dir": str(self.tmp / "real"),
                             "camera": {"resolution": [640, 360], "focus": {"mode": "manual", "lens_position": 2.0},
                                        "auto_adjust": {"focus": "daily"}},
-                            "storage": {"min_free_mb": 0}, "live": {"width": 320, "height": 180}}, f)
+                            "storage": {"min_free_mb": 0, "usb": {"enabled": False}},
+                            "live": {"width": 320, "height": 180}}, f)
         cam = MockCamera()
         cam.af_supported = True
         svc = CaptureService(cfg_path, cam, mock=True)

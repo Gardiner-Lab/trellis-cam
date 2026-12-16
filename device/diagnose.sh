@@ -26,6 +26,8 @@ BLE_CONF="/etc/trellis/ble.conf"
 UNIT_FILE="/etc/systemd/system/trellis-cam.service"
 CLOCK_HELPER="/usr/local/sbin/trellis-set-clock"
 SUDOERS_FILE="/etc/sudoers.d/trellis-cam"
+NET_HELPER="/usr/local/sbin/trellis-net"
+NET_SUDOERS="/etc/sudoers.d/trellis-net"
 HOTSPOT_CON="trellis-hotspot"
 HOTSPOT_ADDR="10.42.0.1"
 CAPTIVE_FILE="/etc/NetworkManager/dnsmasq-shared.d/trellis-captive.conf"
@@ -74,6 +76,19 @@ estimate_days_left() {
 # usb_current_limit_ma PSU_MAX_MA USB_MAX_CURRENT_ENABLE -> total current the Pi 5 USB ports may
 # draw: 1600 if the supply negotiated >= 5000 mA (official 27 W USB-C PSU) or config.txt has
 # usb_max_current_enable=1, otherwise 600. Empty/unknown PSU value counts as "not 5 A".
+# avahi_published_name: avahi-daemon journal (stdin) -> the .local name it published last.
+#   "Server startup complete. Host name is Trellis-CAM1.local. Local service cookie is 1." -> Trellis-CAM1.local
+#   "Host name conflict, retrying with Trellis-CAM1-2"                                    -> Trellis-CAM1-2.local
+avahi_published_name() {
+    sed -n -e 's/.*Host name conflict, retrying with \([^ ]*\).*/\1.local/p' \
+        -e 's/.*Host name is \([^ ]*\)\.\( .*\)\{0,1\}$/\1/p' | tail -n 1
+}
+
+# avahi_name_matches HOSTNAME PUBLISHED: true if PUBLISHED is HOSTNAME.local (case-insensitive).
+avahi_name_matches() {
+    [ -n "$2" ] && [ "$(printf '%s' "$1.local" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" ]
+}
+
 usb_current_limit_ma() {
     local psu="${1:-}" force="${2:-0}"
     if [ "$force" = 1 ]; then echo 1600; return 0; fi
@@ -1104,6 +1119,27 @@ check_network() {
         report WARN "Wi-Fi radio" "soft-blocked (rfkill)" "sudo rfkill unblock wifi"
     fi
 
+    # mDNS: after a Wi-Fi <-> hotspot switch avahi can report "Host name conflict" and publish
+    # <name>-2.local, so http://<hostname>.local stops working until avahi-daemon is restarted.
+    local avahi host pub
+    avahi="$(probe_q systemctl is-active avahi-daemon 2>/dev/null | head -n 1)"
+    host="$(hostname 2>/dev/null)"
+    if [ "$avahi" != "active" ]; then
+        report WARN "avahi-daemon" "${avahi:-unknown}" "sudo systemctl enable --now avahi-daemon (needed for http://$host.local)"
+    elif ! can_read_journal; then
+        report SKIP ".local name" "reading the avahi-daemon journal needs root"
+        skip_note "published .local name (journalctl -u avahi-daemon) - needs root or the adm group"
+    else
+        pub="$(probe_q journalctl -u avahi-daemon -b --no-pager -o cat | avahi_published_name)"
+        if [ -z "$pub" ]; then
+            report INFO ".local name" "not found in the avahi-daemon journal (expected $host.local)"
+        elif avahi_name_matches "$host" "$pub"; then
+            report PASS ".local name" "$pub"
+        else
+            report WARN ".local name" "avahi publishes $pub, not $host.local (name conflict after a network switch)" "sudo systemctl restart avahi-daemon"
+        fi
+    fi
+
     if have ss; then
         local listen
         listen="$(capture ss-listen ss -ltnp | awk -v p=":$WEB_PORT" '$4 ~ p"$"')"
@@ -1210,6 +1246,18 @@ check_install() {
         report PASS "Clock helper" "$CLOCK_HELPER"
     else
         report WARN "Clock helper" "$CLOCK_HELPER missing or not root-owned/executable" "re-run install.sh (needed to set the clock from the web UI)"
+    fi
+    if [ -x "$NET_HELPER" ] && [ "$(stat -c %U "$NET_HELPER" 2>/dev/null)" = "root" ]; then
+        report PASS "Network helper" "$NET_HELPER"
+    else
+        report WARN "Network helper" "$NET_HELPER missing or not root-owned/executable" "re-run install.sh (needed for the Hotspot / Bluetooth switches in the web UI)"
+    fi
+    if [ ! -e "$NET_SUDOERS" ]; then
+        report WARN "Network sudoers rule" "$NET_SUDOERS missing" "re-run install.sh (needed for the Hotspot / Bluetooth switches in the web UI)"
+    elif is_root && ! probe visudo -cf "$NET_SUDOERS" >/dev/null; then
+        report FAIL "Network sudoers rule" "$NET_SUDOERS INVALID" "re-run install.sh"
+    else
+        report PASS "Network sudoers rule" "$NET_SUDOERS"
     fi
     if [ ! -e "$SUDOERS_FILE" ]; then
         report WARN "sudoers rule" "$SUDOERS_FILE missing" "re-run install.sh (needed to set the clock from the web UI)"

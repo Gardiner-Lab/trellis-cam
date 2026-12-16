@@ -583,6 +583,108 @@ class TestMigration(UsbTestCase):
             self.service.start_migration()
 
 
+class TestMigrationLargeCsv(UsbTestCase):
+    """Migration with a long captures.csv: streamed, one SD rewrite, bounded memory (bug: every
+    25-photo batch read both whole CSVs into dicts under the CSV lock - 128 MB at 43k rows)."""
+
+    def make_rows(self, path: Path, rels, extra_quoted=False):
+        fields = capture_mod.CSV_FIELDS
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            for i, rel in enumerate(rels):
+                row = {k: "" for k in fields}
+                row.update(timestamp_utc="2026-01-01T00:00:00Z", file=rel, trigger="schedule", lux=str(i),
+                           exposure_time_us="10000", analogue_gain="1.0", storage="sd")
+                if extra_quoted and i % 1000 == 0:
+                    row["wb_mode"] = "multi\nline, \"quoted\""  # quoted line break inside a record
+                w.writerow(row)
+
+    def test_large_csv_migration_is_streamed_and_bounded(self):
+        import tracemalloc
+
+        n_old, n_usb_old, n_new = 20000, 3000, 100
+        self.sd.mkdir(parents=True, exist_ok=True)
+        old = [f"2025-06-{1 + i % 28:02d}/test-cam_old{i:06d}.jpg" for i in range(n_old)]  # long gone
+        day = "2026-01-02"
+        stems = [f"test-cam_20260102T{i // 60:02d}{i % 60:02d}00Z" for i in range(n_new)]
+        (self.sd / day).mkdir()
+        for st in stems:
+            (self.sd / day / f"{st}.jpg").write_bytes(b"\xff\xd8jpeg " + st.encode())
+            (self.sd / day / f"{st}.json").write_text(json.dumps({"file": f"{st}.jpg"}), encoding="utf-8")
+        new = [f"{day}/{st}.jpg" for st in stems]
+        # interleave: the new rows sit in the middle of the old ones
+        self.make_rows(self.sd / "captures.csv", old[:n_old // 2] + new + old[n_old // 2:], extra_quoted=True)
+        self.usb_dir.mkdir(parents=True, exist_ok=True)
+        usb_old = [f"2025-01-01/test-cam_usb{i:06d}.jpg" for i in range(n_usb_old)]
+        self.make_rows(self.usb_dir / "captures.csv", usb_old + new[:10])  # 10 rows already there (crash)
+        sd_before = (self.sd / "captures.csv").read_bytes()
+
+        reads = []
+        real_read_csv = usb_storage.read_csv
+
+        def spy(path):
+            reads.append(Path(path).name)
+            return real_read_csv(path)
+
+        tracemalloc.start()
+        try:
+            with mock.patch.object(usb_storage, "read_csv", spy):
+                res = self.service.migrate_to_usb()
+            _cur, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertIsNone(res["error"])
+        self.assertEqual(res["done"], n_new)
+        self.assertNotIn("captures.csv", reads)  # never loaded whole
+        self.assertLess(peak, 12 * 1024 * 1024, f"peak {peak / 1e6:.1f} MB")
+
+        sd_rows = [r["file"] for r in rows(self.sd / "captures.csv")]
+        self.assertEqual(sd_rows, old)  # order kept, migrated rows gone
+        usb_rows = rows(self.usb_dir / "captures.csv")
+        files = [r["file"] for r in usb_rows]
+        self.assertEqual(len(files), len(set(files)))
+        self.assertEqual(set(files), set(usb_old) | set(new))
+        moved = {r["file"]: r for r in usb_rows if r["file"] in set(new[10:])}
+        self.assertEqual(len(moved), n_new - 10)
+        self.assertTrue(all(r["migrated_utc"] for r in moved.values()))
+        self.assertEqual(list(self.sd.glob("????-??-??/*.jpg")), [])
+        # untouched rows are byte-identical (raw copy, also the quoted multi-line ones)
+        after = (self.sd / "captures.csv").read_bytes()
+        self.assertIn(b'"multi\nline, ""quoted"""', after)
+        self.assertLess(len(after), len(sd_before))
+
+    def test_rewrite_keeps_rows_appended_during_copy(self):
+        path = self.tmp / "c.csv"
+        self.make_rows(path, [f"2026-01-01/a{i}.jpg" for i in range(50)])
+        lock = threading.RLock()
+        real = usb_storage._filtered_copy
+        calls = []
+
+        def copy_then_append(src, out, ci, drop, end=None):
+            n = real(src, out, ci, drop, end)
+            if not calls:  # a capture appends a row while the bulk copy runs (outside the lock)
+                with open(path, "a", newline="", encoding="utf-8") as f:
+                    csv.writer(f).writerow(["t", "", "2026-01-02/new.jpg"])
+            calls.append(1)
+            return n
+
+        with mock.patch.object(usb_storage, "_filtered_copy", copy_then_append):
+            dropped = usb_storage.rewrite_csv_without(path, "file", {f"2026-01-01/a{i}.jpg" for i in range(0, 50, 2)},
+                                                      lock=lock)
+        self.assertEqual(dropped, 25)
+        got = [r["file"] for r in rows(path)]
+        self.assertEqual(got, [f"2026-01-01/a{i}.jpg" for i in range(1, 50, 2)] + ["2026-01-02/new.jpg"])
+        self.assertFalse(path.with_name("c.csv.part").exists())
+
+    def test_append_reads_only_the_header(self):
+        path = self.tmp / "h.csv"
+        self.make_rows(path, ["2026-01-01/x.jpg"])
+        with mock.patch.object(usb_storage, "read_csv", side_effect=AssertionError("whole file read")):
+            usb_storage.append_csv_rows(path, [{"file": "2026-01-01/y.jpg"}], capture_mod.CSV_FIELDS)
+        self.assertEqual([r["file"] for r in rows(path)], ["2026-01-01/x.jpg", "2026-01-01/y.jpg"])
+
+
 class TestCopyVerified(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

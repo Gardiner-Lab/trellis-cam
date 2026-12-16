@@ -640,7 +640,16 @@ Work through this list:
 
 To get internet temporarily (for `apt` updates or `git pull`): `sudo /opt/trellis-cam/hotspot.sh down` → update over your normal Wi-Fi → `sudo /opt/trellis-cam/hotspot.sh up`. Ethernet works alongside the hotspot, but on the Pi 5 build the port is inside the case ([§0.5](#lockout-ports)).
 
-<a id="slow-hotspot"></a>
+<a id="local-name-conflict"></a>
+### 3.6a `.local` name stops working after switching the hotspot
+
+**Symptom:** after switching from the hotspot back to normal Wi-Fi (or the other way), `http://<hostname>.local` (for example `http://trellis-cam1.local`) doesn't load, but the camera is on the network (its IP address works). `journalctl -u avahi-daemon -b` shows `Host name conflict, retrying with Trellis-CAM1-2`, and the camera is now `Trellis-CAM1-2.local`. `diagnose.sh`: `[WARN] .local name: avahi publishes Trellis-CAM1-2.local, not Trellis-CAM1.local`.
+
+**Cause:** avahi-daemon saw its own earlier announcement on the new network and picked a new name.
+
+**Fix:** `sudo systemctl restart avahi-daemon`. `hotspot.sh up|down` (and the web UI Hotspot switch, which uses them) now restart avahi after every switch; if you still see `-2`, update the camera (`git pull`, then `sudo bash device/install.sh`). Meanwhile `http://<hostname>-2.local` or the IP address work.
+
+
 ### 3.7 Live view or downloads are slow over the hotspot
 
 The hotspot is 2.4 GHz with a small on-board antenna inside a plastic case. Expect a few MB/s at best. Stand close to the camera, keep the case away from metal, stop live view while downloading, and disconnect any Bluetooth connection once the hotspot is up ([§4.6](#ble-wifi-coexistence)). For weeks of data, use the USB stick instead ([§14](#usb-stick)).

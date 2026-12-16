@@ -5,6 +5,8 @@
 Description=Trellis Cam (timelapse capture + web UI)
 After=network.target time-sync.target
 Wants=network.target
+# Never stop restarting an unattended camera (the default gives up after 5 starts in 10 s).
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -19,7 +21,13 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 # NOTE: do not add NoNewPrivileges= or a CapabilityBoundingSet=: /api/time relies on
 # `sudo -n /usr/local/sbin/trellis-set-clock <sec>` (rule in /etc/sudoers.d/trellis-cam).
 Restart=always
-RestartSec=5
+RestartSec=10
+# Watchdog: the service sends WATCHDOG=1 every 10 s while capturing works (sd_notify over
+# $NOTIFY_SOCKET, no extra package). If those stop - the process is wedged - systemd kills and
+# restarts it. A hung / failing camera makes the service itself log watchdog_restart to
+# events.csv and exit non-zero (Restart=always brings it back with a fresh camera stack).
+WatchdogSec=120
+NotifyAccess=main
 TimeoutStopSec=20
 
 [Install]

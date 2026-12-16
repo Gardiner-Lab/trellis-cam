@@ -84,6 +84,14 @@ check_country() {
     fi
 }
 
+restart_avahi() {
+    # After a Wi-Fi <-> hotspot switch avahi-daemon can see its own previous announcement on the
+    # new network, report "Host name conflict, retrying with <name>-2" and publish <name>-2.local,
+    # so http://<hostname>.local stops working. Restarting it re-announces the real name cleanly.
+    sleep 2
+    systemctl restart avahi-daemon 2>/dev/null || true
+}
+
 cmd_up() {
     local ssid="${1:-}" pass="${2:-}"
     command -v nmcli >/dev/null || die "nmcli not found (NetworkManager is required; Raspberry Pi OS Bookworm has it)"
@@ -131,6 +139,7 @@ EOF
     echo "Starting hotspot '$ssid' on $IFACE (Wi-Fi client connections will be dropped)..."
     nmcli connection down "$CON" >/dev/null 2>&1 || true   # restart so dnsmasq picks up config
     nmcli connection up "$CON" >/dev/null
+    restart_avahi
     echo
     echo "Hotspot is UP (and will start automatically on boot)."
     echo "  Wi-Fi network: $ssid"
@@ -145,9 +154,24 @@ cmd_down() {
         nmcli connection down "$CON" >/dev/null 2>&1 || true
     fi
     rm -f "$DNSMASQ_FILE"
-    # Let NetworkManager reconnect to a known Wi-Fi network (client mode).
+    # Reconnect to a known Wi-Fi network (client mode). Bring a client connection up by name:
+    # "nmcli device connect" re-activates the most recently used connection - the hotspot
+    # itself - even with autoconnect off, so the hotspot came straight back.
     nmcli device wifi rescan ifname "$IFACE" >/dev/null 2>&1 || true
-    nmcli device connect "$IFACE" >/dev/null 2>&1 || true
+    sleep 2
+    local name type ac joined=""
+    while IFS=: read -r name type ac; do
+        [ "$type" = "802-11-wireless" ] && [ "$name" != "$CON" ] && [ "$ac" = "yes" ] || continue
+        [ "$(nmcli -g 802-11-wireless.mode connection show "$name" 2>/dev/null)" = "ap" ] && continue
+        if nmcli connection up "$name" ifname "$IFACE" >/dev/null 2>&1; then
+            joined="$name"
+            break
+        fi
+    done < <(nmcli -t -f NAME,TYPE,AUTOCONNECT connection show 2>/dev/null)
+    if [ -z "$joined" ]; then
+        echo "No known Wi-Fi network joined yet; NetworkManager keeps trying (autoconnect)."
+    fi
+    restart_avahi
     echo "Hotspot is DOWN (autoconnect disabled). Wi-Fi client mode restored:"
     nmcli -t -f DEVICE,STATE,CONNECTION device status | grep "^$IFACE:" || true
 }

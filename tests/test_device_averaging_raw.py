@@ -36,6 +36,8 @@ from trellis_cam.capture import (  # noqa: E402
     storage_estimate,
     validate_config,
 )
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _device_isolation import NO_USB, block_real_usb  # noqa: E402
 
 W, H = 640, 360
 SMALL_BOARD = 420.0  # MemTotal (MiB) of a Pi Zero 2 W
@@ -56,6 +58,7 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="trellis-avg-"))
+        block_real_usb(self)
         self.data = self.tmp / "data"
         self.config_path = self.tmp / "config.yaml"
         cfg = {
@@ -63,7 +66,7 @@ class Base(unittest.TestCase):
             "data_dir": str(self.data),
             "camera": {"resolution": [W, H], "jpeg_quality": 85,
                        "exposure": {"mode": "manual", "exposure_time_us": 15000, "analogue_gain": 1.0}},
-            "storage": {"min_free_mb": 0, "thumbnail_width": 160},
+            "storage": {"min_free_mb": 0, "thumbnail_width": 160, "usb": NO_USB},
             "live": {"width": 320, "height": 180},
         }
         cfg = config_mod.deep_merge(cfg, self.extra_cfg)

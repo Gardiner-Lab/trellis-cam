@@ -9,6 +9,7 @@ joined to the camera's hotspot.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import ipaddress
 import json
@@ -18,6 +19,7 @@ import re
 import subprocess
 import time
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import (
@@ -67,8 +69,9 @@ CAPTIVE_PROBES = (
 MJPEG_BOUNDARY = "trellisframe"
 LIVE_MAX_SECONDS = 15 * 60  # safety net: a forgotten phone can't hog the camera forever
 ZIP_CHUNK = 256 * 1024
-MIN_PLAUSIBLE_EPOCH = 1704067200  # 2024-01-01; reject obviously wrong phone clocks
+MIN_PLAUSIBLE_EPOCH = 1796083200  # 2026-12-01, before this software was built: reject obviously wrong phone clocks
 CLOCK_DRIFT_TOLERANCE_S = 5.0
+CLOCK_MAX_AHEAD_S = 86400  # a phone more than a day past max(Pi clock, last photo) needs "confirm_forward"
 SET_CLOCK_HELPER = "/usr/local/sbin/trellis-set-clock"  # installed by install.sh
 META_FILES = ("captures.csv", "skipped.csv", "events.csv")  # root logs added to day ZIPs as _meta/...
 MAX_IMPORT_BYTES = 256 * 1024
@@ -168,6 +171,35 @@ def _iso_utc(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
+def _asset_version() -> str:
+    """Short hash of the static files' names, sizes and times plus the release: the pages' ?v=."""
+    h = hashlib.sha1(__version__.encode())
+    static = Path(__file__).resolve().parent / "static"
+    try:
+        for f in sorted(static.iterdir()):
+            if f.is_file():
+                st = f.stat()
+                h.update(f"{f.name}:{st.st_size}:{int(st.st_mtime)}".encode())
+    except OSError:
+        pass
+    return h.hexdigest()[:10]
+
+
+def _last_capture_epoch(status: dict):
+    """Epoch seconds of the status' last photo (``last_capture.timestamp_utc``), or None."""
+    lc = status.get("last_capture") if isinstance(status, dict) else None
+    ts = lc.get("timestamp_utc") if isinstance(lc, dict) else None
+    if not isinstance(ts, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
 def _inside(root: Path, path: Path) -> bool:
     """True if ``path`` resolves to a location inside ``root`` (defence in depth on top of the
     DAY_RE / NAME_RE whitelists: no traversal, no symlinks pointing out of the data folders)."""
@@ -191,6 +223,22 @@ def create_app(service) -> Flask:
     app = Flask(__name__)
     app.config["JSON_SORT_KEYS"] = False
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+    asset_v = _asset_version()
+
+    @app.context_processor
+    def _asset_v():
+        # ?v= for /static links in the pages: changes whenever a static file changes (not just on a release)
+        return {"asset_v": asset_v}
+
+    @app.after_request
+    def _static_cache(resp):
+        """Versioned static files (/static/x?v=<asset_v>) are cached for a year: a phone on a slow
+        hotspot then loads the icons, CSS and scripts once instead of revalidating each use."""
+        if (request.path.startswith("/static/") and resp.status_code == 200
+                and request.args.get("v") == asset_v):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            resp.headers.pop("Expires", None)
+        return resp
 
     def data_dir() -> Path:
         """Directory of the root logs (captures.csv ...): the ACTIVE medium."""
@@ -275,6 +323,10 @@ def create_app(service) -> Flask:
     from .calib_capture import make_blueprint as _calib_blueprint
 
     app.register_blueprint(_calib_blueprint(service))
+    # Hotspot / Bluetooth switches: /api/network* (network.py, root helper trellis-net).
+    from .network import make_blueprint as _network_blueprint
+
+    app.register_blueprint(_network_blueprint(service))
 
     @app.get("/")
     def index():
@@ -440,27 +492,49 @@ def create_app(service) -> Flask:
     def api_time():
         """Set the Pi clock from the phone's clock when NTP is unavailable.
 
-        The Pi has no RTC; after a power cut in hotspot mode (no internet) its clock
-        restarts from the last fake-hwclock save, which would corrupt timestamps."""
+        Without an RTC, after a power cut in hotspot mode (no internet) the clock restarts from
+        the last fake-hwclock save, which would corrupt timestamps.
+
+        Guard rails (the page sends this on its own when the Pi clock is clearly wrong): a phone
+        clock before MIN_PLAUSIBLE_EPOCH is refused (400); a step BACK by more than
+        CLOCK_DRIFT_TOLERANCE_S needs ``"confirm_backwards": true`` and a time more than
+        CLOCK_MAX_AHEAD_S past max(Pi clock, last photo) needs ``"confirm_forward": true``
+        (409 with ``need_confirm`` otherwise), so a phone with a wrong date can't silently move
+        the photo timestamps."""
         body = request.get_json(silent=True) or {}
         try:
             phone_ms = int(body.get("epoch_ms"))
         except (TypeError, ValueError):
             return _json_error("epoch_ms (integer milliseconds) required", 400)
         phone_s = phone_ms / 1000.0
-        drift = phone_s - time.time()
+        now = time.time()
+        drift = phone_s - now
         result = {"ok": True, "set": False, "drift_seconds": round(drift, 3)}
         st = service.status()
         if st.get("time_synced"):
             result["reason"] = "Clock is NTP-synchronised; not changed."
             return jsonify(result)
-        if st.get("mock") or not _is_linux():
-            result["reason"] = "Clock setting skipped (mock camera or non-Linux host)."
-            return jsonify(result)
         if phone_s < MIN_PLAUSIBLE_EPOCH:
             return _json_error("Phone clock looks wrong; refusing to set.", 400)
         if abs(drift) <= CLOCK_DRIFT_TOLERANCE_S:
             result["reason"] = "Clock already within tolerance."
+            return jsonify(result)
+
+        def need_confirm(kind: str, message: str):
+            resp = jsonify({"ok": False, "set": False, "need_confirm": kind, "error": message,
+                            "drift_seconds": round(drift, 3)})
+            resp.status_code = 409
+            return resp
+
+        if drift < -CLOCK_DRIFT_TOLERANCE_S and body.get("confirm_backwards") is not True:
+            return need_confirm("backwards", f"This would set the camera clock back by {-drift:.0f} s; "
+                                             "confirm to set it (confirm_backwards).")
+        newest = max(now, _last_capture_epoch(st) or 0.0)
+        if phone_s > newest + CLOCK_MAX_AHEAD_S and body.get("confirm_forward") is not True:
+            return need_confirm("forward", "The phone clock is more than a day ahead of the camera clock "
+                                           "and its last photo; confirm to set it (confirm_forward).")
+        if st.get("mock") or not _is_linux():
+            result["reason"] = "Clock setting skipped (mock camera or non-Linux host)."
             return jsonify(result)
         before = time.time()
         ok, msg = _set_system_clock(int(round(phone_s)))

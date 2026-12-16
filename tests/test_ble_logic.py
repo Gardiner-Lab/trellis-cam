@@ -488,6 +488,64 @@ class ControllerTests(unittest.TestCase):
         ctl.poll()
         self.assertTrue(hs.on)
 
+    def _web_controller(self, marker):
+        clock = FakeClock()
+        hs = FakeHotspot(on=False, clients=0)
+        ctl = L.Controller(hs, L.PinGuard("123456", clock=clock), L.AutoOffTimer(600, clock=clock),
+                           captures_fn=lambda: 1, web_on_since_fn=lambda: marker["t"], wall_clock=clock)
+        return ctl, hs, clock
+
+    def test_web_hotspot_on_is_persistent(self):
+        # The web UI switches on a hotspot that is already up from a Bluetooth session (trellis-net
+        # touches /run/trellis/hotspot-web-on): auto-off must never switch it off afterwards.
+        marker = {"t": None}
+        ctl, hs, clock = self._web_controller(marker)
+        ctl.authorize(b"123456:on")
+        ctl.execute("on")
+        clock.advance(300)
+        marker["t"] = clock()  # web "hotspot on" now
+        ctl.poll()
+        self.assertFalse(ctl.ble_session)
+        clock.advance(10 * 600)
+        ctl.poll()
+        self.assertTrue(hs.on)
+        self.assertEqual(hs.calls, ["up"])
+        self.assertNotIn("off_in", json.loads(ctl.status_bytes()))
+
+    def test_old_web_marker_does_not_cancel_later_ble_session(self):
+        # Web switched it on earlier, Bluetooth switched it off and on again: auto-off applies again.
+        marker = {"t": 500.0}
+        ctl, hs, clock = self._web_controller(marker)
+        ctl.authorize(b"123456:on")
+        ctl.execute("on")  # session starts at t=1000 > marker
+        ctl.poll()
+        self.assertTrue(ctl.ble_session)
+        clock.advance(601)
+        ctl.poll()
+        self.assertFalse(hs.on)
+
+    def test_web_marker_errors_are_ignored(self):
+        clock = FakeClock()
+        hs = FakeHotspot(on=False)
+
+        def boom():
+            raise OSError("no /run")
+
+        ctl = L.Controller(hs, L.PinGuard("123456", clock=clock), L.AutoOffTimer(600, clock=clock),
+                           web_on_since_fn=boom, wall_clock=clock)
+        ctl.authorize(b"123456:on")
+        ctl.execute("on")
+        ctl.poll()
+        self.assertTrue(ctl.ble_session)
+
+    def test_web_marker_mtime(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "hotspot-web-on")
+            self.assertIsNone(L.web_marker_mtime(p))
+            open(p, "w").close()
+            self.assertIsInstance(L.web_marker_mtime(p), float)
+        self.assertEqual(L.WEB_HOTSPOT_MARKER, "/run/trellis/hotspot-web-on")
+
 # --------------------------------------------------------------------------- storage alerts
 
 

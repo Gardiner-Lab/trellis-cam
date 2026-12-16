@@ -32,6 +32,8 @@ from trellis_cam.capture import (  # noqa: E402
     next_capture_time,
     next_slot,
 )
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _device_isolation import NO_USB, block_real_usb  # noqa: E402
 
 NAME_RE = re.compile(r"^test-cam_\d{8}T\d{6}Z$")
 
@@ -39,6 +41,7 @@ NAME_RE = re.compile(r"^test-cam_\d{8}T\d{6}Z$")
 class ServiceTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="trellis-test-"))
+        block_real_usb(self)
         self.data = self.tmp / "data"
         self.config_path = self.tmp / "config.yaml"
         user_cfg = {
@@ -46,7 +49,7 @@ class ServiceTestCase(unittest.TestCase):
             "data_dir": str(self.data),
             "schedule": {"interval_seconds": 600},
             "camera": {"resolution": [640, 360], "jpeg_quality": 85},
-            "storage": {"min_free_mb": 0, "thumbnail_width": 160},
+            "storage": {"min_free_mb": 0, "thumbnail_width": 160, "usb": NO_USB},
             "live": {"width": 320, "height": 180},
         }
         with open(self.config_path, "w", encoding="utf-8") as f:

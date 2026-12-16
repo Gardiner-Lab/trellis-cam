@@ -75,6 +75,9 @@ SETTLE_WINDOW_S = 0.5
 SETTLE_TIMEOUT_S = 5.0
 FOCUS_CROP_SIZE = (640, 360)
 MAX_AVERAGE_FRAMES = 16  # uint16 accumulator: 16 * 255 = 4080 fits comfortably
+PREVIEW_MIN_INTERVAL_S = 0.3  # /api/preview.jpg: a JPEG this fresh is shared by all callers
+PREVIEW_LOCK_TIMEOUT_S = 15.0  # a preview request gives up after waiting this long for the camera
+PREVIEW_CACHE_WIDTHS = 4
 
 
 class CaptureAborted(Exception):
@@ -344,6 +347,9 @@ class Camera:
         self._closed = False
         self._cam_cfg: dict | None = None
         self._live_cfg: dict | None = None
+        self._preview_lock = threading.Lock()  # one preview grab at a time (see preview_jpeg)
+        self._preview_cache = {}  # width -> (monotonic t, JPEG bytes)
+        self.preview_min_interval_s = PREVIEW_MIN_INTERVAL_S
 
     # -- interface -----------------------------------------------------------
     def configure(self, cam_cfg: dict, live_cfg: dict) -> None:
@@ -365,7 +371,32 @@ class Camera:
         return False
 
     def preview_jpeg(self, width: int) -> bytes:
+        """JPEG of the current frame, ``width`` px wide (the /api/preview.jpg snapshot).
+
+        Polled by every open page (a snapshot fallback for the live view can mean several
+        requests per second per phone), so grabs are serialised and a JPEG younger than
+        ``preview_min_interval_s`` is shared: N clients cost one small grab, not N."""
+        width = max(16, int(width))
+        if not self._preview_lock.acquire(timeout=PREVIEW_LOCK_TIMEOUT_S):
+            raise RuntimeError("camera busy")
+        try:
+            hit = self._preview_cache.get(width)
+            if hit is not None and time.monotonic() - hit[0] < self.preview_min_interval_s:
+                return hit[1]
+            data = self._grab_preview_jpeg(width)
+            if len(self._preview_cache) >= PREVIEW_CACHE_WIDTHS and width not in self._preview_cache:
+                self._preview_cache.pop(min(self._preview_cache, key=lambda k: self._preview_cache[k][0]))
+            self._preview_cache[width] = (time.monotonic(), data)
+            return data
+        finally:
+            self._preview_lock.release()
+
+    def _grab_preview_jpeg(self, width: int) -> bytes:
         raise NotImplementedError
+
+    def recover(self, cam_cfg: dict, live_cfg: dict) -> None:
+        """Re-open the camera after repeated errors (CaptureService watchdog). Default: configure."""
+        self.configure(cam_cfg, live_cfg)
 
     def calibrate(self, parts=None) -> dict:
         raise NotImplementedError
@@ -773,17 +804,47 @@ class Picamera2Camera(Camera):
                 md["RawError"] = str(raw_state)
         return md, small
 
-    def preview_jpeg(self, width: int) -> bytes:
-        with self._lock:
-            if not self._started:
-                raise RuntimeError("camera not configured")
-            self._drop_frames()
-            array = self.picam2.capture_array("main")
+    def _grab_preview_jpeg(self, width: int) -> bytes:
+        # Subsample straight from the mapped main buffer (like preview_image): capture_array("main")
+        # would copy the whole 12 MP frame (36 MB) per request. ~2x oversampling, then a
+        # proper resize, keeps the snapshot sharp.
         import numpy as np
 
-        step = max(1, array.shape[1] // (2 * max(16, int(width))))
-        img = Image.fromarray(np.ascontiguousarray(array[::step, ::step, :3]))
-        return _encode_jpeg(_resize_to_width(img, width), 85)
+        width = max(16, int(width))
+
+        def sub(view):
+            step = max(1, view.shape[1] // (2 * width))
+            return np.ascontiguousarray(view[::step, ::step, :3])
+
+        arr, _md = self._grab_main(sub)
+        return _encode_jpeg(_resize_to_width(Image.fromarray(arr), width), 85)
+
+    def recover(self, cam_cfg: dict, live_cfg: dict, lock_timeout: float = 10.0) -> None:
+        """Close Picamera2 and open a fresh instance, then configure it again. Raises if the
+        camera lock cannot be taken (another call is stuck inside libcamera: only a process
+        restart helps then) or the camera still cannot be configured."""
+        if not self._lock.acquire(timeout=lock_timeout):
+            raise RuntimeError("camera lock held by a stuck call; cannot re-open in-process")
+        try:
+            streaming = self._encoder is not None
+            with contextlib.suppress(Exception):
+                self._stop_encoder()
+            self._encoder = None
+            with contextlib.suppress(Exception):
+                self.picam2.stop()
+            with contextlib.suppress(Exception):
+                self.picam2.close()
+            self._started = False
+            self._config_key = None
+            from picamera2 import Picamera2
+
+            self.picam2 = Picamera2()
+            self.configure(cam_cfg, live_cfg)
+            if streaming and self._stream_active:
+                self._start_encoder()
+            log.warning("camera re-opened in-process")
+        finally:
+            self._lock.release()
 
     def _grab_main(self, fn):
         """Run ``fn(view)`` on a read-only numpy view of one fresh main-stream frame and return
@@ -1231,7 +1292,7 @@ class MockCamera(Camera):
                 md["RawError"] = str(raw_state)
         return md, small
 
-    def preview_jpeg(self, width: int) -> bytes:
+    def _grab_preview_jpeg(self, width: int) -> bytes:
         with self._lock:
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")

@@ -19,6 +19,7 @@ photos on the SD card are moved to a stick (with their CSV rows) automatically
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import csv
 import errno
@@ -89,6 +90,17 @@ CAMERA_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 THUMBS_DIR = ".thumbs"
 MIN_INTERVAL_S = 10
 LATE_SLOT_TOLERANCE_S = 60  # a slot missed by more than this (e.g. clock jump) is skipped
+FRAME_NAME_MAX_WAIT_S = 1.1  # longest wait for the next whole second (1 s file-name resolution)
+CLOCK_STEP_S = 30.0  # wall clock vs. monotonic drift beyond this while waiting = clock stepped
+# Watchdog (see CaptureService.start_watchdog): a hung or dead camera makes the process exit so
+# systemd (Restart=always) starts it again with a fresh camera stack.
+WATCHDOG_POLL_S = 10.0  # health check + systemd WATCHDOG=1 heartbeat period
+WATCHDOG_MIN_STALL_S = 600.0  # no capture outcome for max(3 x interval, this) = stalled
+WATCHDOG_INTERVALS = 3
+WATCHDOG_HUNG_S = 600.0  # one capture / calibration holding the camera this long = hung
+WATCHDOG_REOPEN_AFTER = 3  # consecutive camera errors before one in-process camera re-open
+WATCHDOG_MAX_ERRORS = 5  # consecutive camera errors before the process exits
+WATCHDOG_EXIT_CODE = 3
 
 # Boards with less RAM than this (MemTotal, MiB) count as "< 1 GB": the 512 MB Pi Zero 2 W
 # reports ~420 MiB; a 1 GB Pi 5 / Pi 4 reports ~900-1000 MiB (firmware reservations), so the
@@ -161,6 +173,34 @@ def next_capture_time(now: float, interval: float, active_hours=None):
             start += timedelta(days=1)
         t = next_slot(max(start.timestamp(), t + 1e-6), interval)
     return None
+
+
+def sd_notify(message: str) -> bool:
+    """Send ``message`` (e.g. "READY=1", "WATCHDOG=1") to systemd's $NOTIFY_SOCKET without the
+    python-systemd package. No-op (False) when not run by systemd or on platforms without
+    AF_UNIX. Never raises."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    family = getattr(socket, "AF_UNIX", None)
+    if not addr or family is None:
+        return False
+    if addr.startswith("@"):  # abstract namespace
+        addr = "\0" + addr[1:]
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(1.0)
+            sock.sendto(message.encode("utf-8"), addr)
+        return True
+    except OSError as e:
+        log.debug("sd_notify(%s) failed: %s", message, e)
+        return False
+
+
+def watchdog_enabled_by_systemd() -> bool:
+    """True if systemd expects WATCHDOG=1 heartbeats from this process (WatchdogSec= set)."""
+    if not os.environ.get("WATCHDOG_USEC"):
+        return False
+    pid = os.environ.get("WATCHDOG_PID")
+    return not pid or pid == str(os.getpid())
 
 
 def _utc_iso(ts: float) -> str:
@@ -673,6 +713,21 @@ class CaptureService:
         self._raw_count = 0  # DNGs written since start
         self._averaging_warned = False
 
+        # Watchdog bookkeeping (always kept; acted on only once start_watchdog() ran - __main__).
+        self._wd_lock = threading.Lock()
+        self._wd_last_ok = time.monotonic()  # last capture outcome that proves the pipeline works
+        self._wd_busy = {}  # token -> (operation, monotonic start) of camera work in progress
+        self._wd_errors = 0  # consecutive camera errors (reset by any good outcome)
+        self._wd_reopened = False  # one in-process re-open per error streak
+        self._wd_thread = None
+        self._wd_exit = None  # callable(code) when the watchdog is armed
+        self._wd_systemd = False
+        self.watchdog_poll_s = WATCHDOG_POLL_S
+        self.watchdog_min_stall_s = WATCHDOG_MIN_STALL_S
+        self.watchdog_hung_s = WATCHDOG_HUNG_S
+        self.watchdog_max_errors = WATCHDOG_MAX_ERRORS
+        self.watchdog_reopen_after = WATCHDOG_REOPEN_AFTER
+
         # USB-stick storage state (see usb_storage.py)
         self._csv_lock = threading.RLock()  # captures.csv appends vs. migration merges
         self._usb_refresh_lock = threading.RLock()
@@ -896,10 +951,12 @@ class CaptureService:
             sched = self.cfg["schedule"]
             if not sched["enabled"]:
                 self._next = None
+                self._wd_ok()  # paused: nothing is expected of the camera
                 self._wake.wait(60)
                 continue
             interval = sched["interval_seconds"]
             now = time.time()
+            mono = time.monotonic()
             if last_slot is not None and now < last_slot - LATE_SLOT_TOLERANCE_S:
                 # The clock was stepped backwards (e.g. phone/NTP correction of a clock that
                 # was ahead): forget the old slot, otherwise nothing is captured until the
@@ -910,20 +967,28 @@ class CaptureService:
             slot = next_capture_time(after, interval, sched["active_hours"])
             self._next = slot
             if slot is None:
+                self._wd_ok()  # no active hours at all: nothing to capture
                 self._wake.wait(300)
                 continue
 
             interrupted = False
             while not self._stop.is_set():
-                remaining = slot - time.time()
-                if remaining <= 0:
-                    break
-                if time.time() < now - LATE_SLOT_TOLERANCE_S:
-                    # Clock stepped backwards while waiting: replan from the new time.
-                    log.warning("clock moved backwards while waiting; rescheduling")
+                wall = time.time()
+                # The wait itself runs on the monotonic clock (Event.wait); the wall clock is
+                # compared with it after every chunk so a step either way (NTP sync at boot,
+                # phone clock sync, RTC correction) replans from the new time at once instead of
+                # waiting for a slot computed from the old one.
+                step = wall - (now + (time.monotonic() - mono))
+                if abs(step) > CLOCK_STEP_S:
+                    log.warning("wall clock stepped by %+.0f s while waiting; rescheduling", step)
                     interrupted = True
                     break
-                # wait in short chunks so wall-clock jumps (NTP sync at boot) are noticed
+                remaining = slot - wall
+                if remaining <= 0:
+                    break
+                if remaining > interval + LATE_SLOT_TOLERANCE_S:
+                    self._wd_ok()  # outside the active hours: a deliberate pause, not a stall
+                # wait in short chunks so wall-clock jumps are noticed
                 if self._wake.wait(min(remaining, 30.0)):
                     interrupted = True
                     break
@@ -950,7 +1015,7 @@ class CaptureService:
         with self._state_lock:
             self._capture_pending += 1  # a running migration pauses between files
         try:
-            with self._capture_lock:
+            with self._capture_lock, self._wd_busy_op(f"capture:{trigger}"):
                 waited = time.monotonic() - t_req
                 if waited > CAPTURE_DELAY_LOG_S:
                     self.log_event("capture_delayed", {"seconds": round(waited, 2), "trigger": trigger,
@@ -959,6 +1024,122 @@ class CaptureService:
         finally:
             with self._state_lock:
                 self._capture_pending -= 1
+
+    # -- watchdog ---------------------------------------------------------------
+    # A wedged libcamera call (capture_request / capture_metadata / autofocus_cycle never
+    # returning) or a camera that only errors ("camera not configured" after a failed
+    # reconfigure) leaves the process alive, so systemd's Restart=always never fires and a
+    # multi-week timelapse silently stops. The watchdog thread (armed by __main__ via
+    # start_watchdog) checks every few seconds and, when the pipeline is clearly stuck, logs
+    # a watchdog_restart event and exits non-zero; systemd restarts the service. While healthy it
+    # sends WATCHDOG=1 to systemd (WatchdogSec= in the unit), which covers a process so wedged
+    # that even this thread stops running.
+    @contextlib.contextmanager
+    def _wd_busy_op(self, op: str):
+        token = object()
+        with self._wd_lock:
+            self._wd_busy[token] = (op, time.monotonic())
+        try:
+            yield
+        finally:
+            with self._wd_lock:
+                self._wd_busy.pop(token, None)
+
+    def _wd_ok(self) -> None:
+        """A capture outcome that proves the camera pipeline works (photo stored, dark / no-storage
+        skip, low-disk refusal) or a deliberate pause (schedule paused, outside active hours)."""
+        with self._wd_lock:
+            self._wd_last_ok = time.monotonic()
+
+    def _wd_camera_result(self, ok: bool) -> None:
+        with self._wd_lock:
+            if ok:
+                self._wd_last_ok = time.monotonic()
+                self._wd_errors = 0
+                self._wd_reopened = False
+            else:
+                self._wd_errors += 1
+
+    def _wd_try_reopen(self, cfg: dict, error: str) -> None:
+        """After WATCHDOG_REOPEN_AFTER consecutive camera errors: close and re-open the camera
+        once, in-process (caller holds _capture_lock). If that does not help, the watchdog exits
+        after WATCHDOG_MAX_ERRORS errors."""
+        with self._wd_lock:
+            if self._wd_reopened or self._wd_errors < self.watchdog_reopen_after:
+                return
+            self._wd_reopened = True
+            errors = self._wd_errors
+        recover = getattr(self.camera, "recover", None) or self.camera.configure
+        try:
+            recover(cfg["camera"], cfg["live"])
+            self.log_event("camera_reopen", {"ok": True, "consecutive_errors": errors, "last_error": error})
+        except Exception as e:
+            log.exception("in-process camera re-open failed")
+            self.log_event("camera_reopen", {"ok": False, "consecutive_errors": errors, "last_error": error,
+                                             "error": str(e)})
+
+    def watchdog_check(self, now=None):
+        """None if healthy, else {"reason", ...details} why the service should be restarted."""
+        now = time.monotonic() if now is None else now
+        cfg = self.cfg
+        sched = cfg["schedule"]
+        with self._wd_lock:
+            busy = list(self._wd_busy.values())
+            last_ok, errors = self._wd_last_ok, self._wd_errors
+        if errors >= self.watchdog_max_errors:
+            return {"reason": "camera_errors", "consecutive_errors": errors, "last_error": self._error}
+        for op, t0 in busy:
+            if now - t0 > self.watchdog_hung_s:
+                return {"reason": "camera_hung", "operation": op, "seconds": round(now - t0, 1),
+                        "limit_s": self.watchdog_hung_s}
+        if sched["enabled"]:
+            limit = max(WATCHDOG_INTERVALS * float(sched["interval_seconds"]), self.watchdog_min_stall_s)
+            if now - last_ok > limit:
+                return {"reason": "no_capture", "seconds": round(now - last_ok, 1), "limit_s": limit,
+                        "busy": [op for op, _ in busy], "last_error": self._error}
+        thread = self._thread
+        if thread is not None and not thread.is_alive() and not self._stop.is_set():
+            return {"reason": "scheduler_dead"}
+        return None
+
+    def watchdog_tick(self) -> bool:
+        """One watchdog round: heartbeat if healthy, else log + exit. False if it fired."""
+        if self._stop.is_set():
+            return True
+        problem = self.watchdog_check()
+        if problem is None:
+            if self._wd_systemd:
+                sd_notify("WATCHDOG=1")
+            return True
+        log.critical("watchdog: %s - exiting so systemd restarts the service", problem)
+        self.log_event("watchdog_restart", problem)
+        for h in logging.getLogger().handlers:  # os._exit skips the normal flush
+            try:
+                h.flush()
+            except Exception:
+                pass
+        if self._wd_exit is not None:
+            self._wd_exit(WATCHDOG_EXIT_CODE)
+        return False
+
+    def start_watchdog(self, exit_fn=None) -> None:
+        """Arm the watchdog (called by __main__, not by tests): ``exit_fn(code)`` ends the
+        process - os._exit by default, because a thread stuck inside libcamera can block a
+        clean shutdown forever."""
+        self._wd_exit = exit_fn or os._exit
+        self._wd_systemd = watchdog_enabled_by_systemd()
+        self._wd_ok()  # the service just (re)started
+        if self._wd_thread is not None and self._wd_thread.is_alive():
+            return
+        sd_notify("READY=1")
+
+        def loop():
+            while not self._stop.wait(self.watchdog_poll_s):
+                if not self.watchdog_tick():
+                    return
+
+        self._wd_thread = threading.Thread(target=loop, name="watchdog", daemon=True)
+        self._wd_thread.start()
 
     def _capture_with_failover(self, trigger: str) -> dict:
         cfg = self.cfg
@@ -1000,6 +1181,7 @@ class CaptureService:
         if free is not None and free < min_free:
             msg = (f"Low disk space on {target['name']}: {free:.0f} MB free (minimum {min_free:g} MB) - "
                    "capture skipped")
+            self._wd_ok()  # a restart would not free any space
             self._set_error(msg)
             log.error(msg)
             raise RuntimeError(msg)
@@ -1027,10 +1209,13 @@ class CaptureService:
                 else:
                     raw_path = ddir / TMP_RAW_NAME
 
-        # File names have 1 s resolution: never take two frames in the same second.
+        # File names have 1 s resolution: never take two frames in the same second. Only ever a
+        # sub-second wait: after the clock was stepped BACKWARDS the last frame lies in the
+        # "future" and waiting for it would stall every capture (and hold the capture lock) for
+        # as long as the step - _store's _2/_3 suffix handles the rare name clash instead.
         if self._last_frame_ts is not None:
             wait = math.floor(self._last_frame_ts) + 1 - time.time()
-            if wait > 0:
+            if 0 < wait <= FRAME_NAME_MAX_WAIT_S:
                 time.sleep(wait + 0.01)
 
         tmp = ddir / ".capture-tmp.jpg"
@@ -1048,12 +1233,16 @@ class CaptureService:
                 metadata, image = self.camera.capture(tmp, cam["jpeg_quality"], frames=frames,
                                                       raw_path=raw_path, check_first=check_first)
             except CaptureAborted as ab:
+                self._wd_camera_result(True)
                 return self._skip_dark(ddir, trigger, ab.reason, ab.metadata, ab.image, t_request)
             except Exception as e:
                 msg = f"Capture failed: {e}"
                 self._set_error(msg)
                 log.exception("capture failed")
+                self._wd_camera_result(False)
+                self._wd_try_reopen(cfg, str(e))
                 raise RuntimeError(msg) from e
+            self._wd_camera_result(True)  # the camera delivered; storage problems are not its fault
 
             brightness = image_brightness(image)
             lux = metadata.get("Lux")
@@ -1618,6 +1807,7 @@ class CaptureService:
     def _skip_no_storage(self, cfg: dict, trigger: str) -> dict:
         """fallback = "skip" and no usable stick: log the slot to skipped.csv (reason no_storage)."""
         detail = f"USB stick {self._usb.get('reason') or 'missing'}"
+        self._wd_ok()  # deliberate skip: restarting would not bring a stick back
         if trigger != "schedule":
             raise RuntimeError(f"Not saved: {detail} and storage.usb.fallback is 'skip'")
         ts = time.time()
@@ -1992,7 +2182,7 @@ class CaptureService:
         vol = {"key": key, "label": stick.get("label"), "uuid": stick.get("uuid")}
         floor = plan["reserve_mb"]
         done = failed = nbytes = 0
-        error, batch = None, []
+        error, batch, mig = None, [], None
         t0 = time.monotonic()
         self.log_event("usb_migrate_start", {"photos": len(items), "pending_on_sd": plan["total"],
                                              "bytes": plan.get("bytes"), "stick": vol, "reserve_mb": floor,
@@ -2004,7 +2194,9 @@ class CaptureService:
                                                    "free_mb": plan.get("free_mb"), "reserve_mb": floor},
                            media=("usb", "sd"))
         try:
-            self._commit_migration(cfg, sd, usb, [])  # finish the CSV of an interrupted earlier run
+            mig = self._migration_index(sd, usb, items)
+            if mig["orphans"]:  # finish the CSV of an interrupted earlier run
+                self._commit_migration(cfg, sd, usb, [], mig, recovered=mig["orphans"])
             for day, stem in items:
                 if self._mig_cancel.is_set() or self._stop.is_set():
                     break
@@ -2034,7 +2226,7 @@ class CaptureService:
                 done += 1
                 nbytes += size
                 if len(batch) >= MIGRATE_BATCH:
-                    self._commit_migration(cfg, sd, usb, batch)
+                    self._commit_migration(cfg, sd, usb, batch, mig)
                     batch = []
                 with self._mig_lock:
                     self._mig.update(done=done, bytes=nbytes)
@@ -2045,10 +2237,17 @@ class CaptureService:
             error = error or str(exc)
         finally:
             try:
-                if batch:
-                    self._commit_migration(cfg, sd, usb, batch)
+                if batch and mig is not None:
+                    self._commit_migration(cfg, sd, usb, batch, mig)
             except Exception as exc:
                 log.exception("committing the migration failed")
+                error = error or f"commit failed: {exc}"
+            try:
+                if mig is not None and mig["moved"]:
+                    # ONE rewrite of the SD captures.csv per migration (not per batch).
+                    usb_storage.rewrite_csv_without(sd / "captures.csv", "file", mig["moved"], lock=self._csv_lock)
+            except Exception as exc:
+                log.exception("rewriting the SD captures.csv failed")
                 error = error or f"commit failed: {exc}"
             cancelled = self._mig_cancel.is_set() and error is None and done < len(items)
             remaining = usb_storage.count_photos(sd)
@@ -2111,38 +2310,65 @@ class CaptureService:
             usb_storage.write_bytes_durable(usb / day / js.name, usb_storage.sidecar_with_migration(js, info))
         return total
 
-    def _commit_migration(self, cfg: dict, sd: Path, usb: Path, batch: list) -> None:
+    def _migration_index(self, sd: Path, usb: Path, items: list) -> dict:
+        """State for one migration's CSV bookkeeping, from ONE streaming pass over each captures.csv
+        (no lock held: while a migration runs the SD captures.csv is only appended to - its one
+        rewrite happens at the end, by this migration):
+
+        - ``index``: file -> byte offset of its row in the SD captures.csv, for the planned photos
+          and for "orphans" (recovery of an interrupted run: photo gone from the SD card but on the
+          stick, its row still in the SD captures.csv);
+        - ``have``: which of those files already have a row in the stick's captures.csv;
+        - ``moved``: files whose rows go from the SD captures.csv at the end.
+        Memory is bounded by the photos being moved, never by the size of the CSVs."""
+        planned = {f"{d}/{s}.jpg" for d, s in items}
+        orphans = []
+
+        def want(f):
+            if f in planned:
+                return True
+            if f and CSV_REL_RE.match(f) and not (sd / f).exists() and (usb / f).exists():
+                orphans.append(f)
+                return True
+            return False
+
+        header, index = usb_storage.index_csv_column(sd / "captures.csv", "file", want)
+        have = usb_storage.csv_column_values(usb / "captures.csv", "file", among=set(index)) if index else set()
+        return {"header": header, "index": index, "have": have, "orphans": orphans, "moved": set()}
+
+    def _commit_migration(self, cfg: dict, sd: Path, usb: Path, batch: list, mig: dict, recovered=()) -> None:
         """After the files of ``batch`` are verified on the stick: append their captures.csv rows to
-        the stick's captures.csv (fsync), THEN delete them from the SD card, then drop their rows
-        from the SD captures.csv (atomic rewrite). Every step is idempotent, so a migration that was
-        interrupted anywhere is completed by running it again (rows are never duplicated or lost)."""
-        rels = {f"{d}/{s}.jpg" for d, s in batch}
-        now = _utc_iso(time.time())
-        sdvol = self._sd_volume(cfg)
-        with self._csv_lock:
-            s_header, s_rows = usb_storage.read_csv(sd / "captures.csv")
-            for r in s_rows:  # recovery: photo already gone from the SD card but present on the stick
-                f = r.get("file") or ""
-                if f not in rels and CSV_REL_RE.match(f) and not (sd / f).exists() and (usb / f).exists():
-                    rels.add(f)
-            if not rels:
-                return
-            _, d_rows = usb_storage.read_csv(usb / "captures.csv")
-            have = {r.get("file") for r in d_rows}
-            add = []
-            for r in s_rows:
-                f = r.get("file")
-                if f in rels and f not in have:
-                    row = dict(r)
-                    row["storage"] = row.get("storage") or "sd"
-                    if row["storage"] == "sd":
-                        row["volume_label"] = row.get("volume_label") or sdvol.get("label") or ""
-                        row["volume_uuid"] = row.get("volume_uuid") or sdvol.get("uuid") or ""
-                    row["migrated_utc"] = now
-                    add.append(row)
-                    have.add(f)
-            usb.mkdir(parents=True, exist_ok=True)
-            usb_storage.append_csv_rows(usb / "captures.csv", add, CSV_FIELDS)
+        the stick's captures.csv (fsync), THEN delete them from the SD card. Their rows leave the
+        SD captures.csv in one atomic rewrite at the end of the migration (_migrate). Every step is
+        idempotent, so a migration interrupted anywhere is completed by running it again: rows of
+        photos already on the stick but gone from the SD card are found again (``recovered``) and
+        never duplicated or lost."""
+        rels = [f"{d}/{s}.jpg" for d, s in batch] + list(recovered)
+        if not rels:
+            return
+        index, have = mig["index"], mig["have"]
+        offsets, seen = [], set()
+        for f in rels:
+            if f in index and f not in have and f not in seen:
+                offsets.append(index[f])
+                seen.add(f)
+        add = []
+        if offsets:
+            now = _utc_iso(time.time())
+            sdvol = self._sd_volume(cfg)
+            for row in usb_storage.read_csv_rows_at(sd / "captures.csv", mig["header"], offsets):
+                row.pop(None, None)
+                row["storage"] = row.get("storage") or "sd"
+                if row["storage"] == "sd":
+                    row["volume_label"] = row.get("volume_label") or sdvol.get("label") or ""
+                    row["volume_uuid"] = row.get("volume_uuid") or sdvol.get("uuid") or ""
+                row["migrated_utc"] = now
+                add.append(row)
+        if add:
+            with self._csv_lock:
+                usb.mkdir(parents=True, exist_ok=True)
+                usb_storage.append_csv_rows(usb / "captures.csv", add, CSV_FIELDS)
+            have.update(r.get("file") for r in add)
         for d, s in batch:
             for p in (sd / d / f"{s}.jpg", sd / d / f"{s}.dng", sd / d / f"{s}.json", sd / THUMBS_DIR / d / f"{s}.jpg"):
                 try:
@@ -2155,11 +2381,7 @@ class CaptureService:
                     dd.rmdir()  # only if empty
                 except OSError:
                     pass
-        with self._csv_lock:
-            s_header, s_rows = usb_storage.read_csv(sd / "captures.csv")
-            keep = [r for r in s_rows if r.get("file") not in rels]
-            if s_header and len(keep) != len(s_rows):
-                usb_storage.rewrite_csv(sd / "captures.csv", s_header, keep)
+        mig["moved"].update(rels)
 
     def storage_status(self, cfg=None, jpeg_mb=None) -> dict:
         """The ``storage`` block of /api/status: active medium, warnings, every stick with its free
@@ -2416,7 +2638,7 @@ class CaptureService:
         ``card``: the user says a card is held in view (recorded; a warning if none is found).
         Returns the new config plus ``calibration`` (one events.csv row: set_colour_lock)."""
         parts = ("exposure", "white_balance") if exposure else ("white_balance",)
-        with self._capture_lock:
+        with self._capture_lock, self._wd_busy_op("set_colour_lock"):
             res = self.camera.calibrate(parts=parts)
             cam_patch = self._calibration_patch(parts, res)
             if "white_balance" not in cam_patch:
@@ -2497,7 +2719,7 @@ class CaptureService:
             parts = self._aa.daily_parts()
         ran = False
         if parts:
-            with self._capture_lock:
+            with self._capture_lock, self._wd_busy_op("recalibrate"):
                 ran = self._run_daily(parts, "manual")
         else:
             self.log_event("auto_adjust_recalibrate", {"note": "reference/bounded loops restarted"})

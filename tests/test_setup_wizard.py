@@ -250,10 +250,21 @@ class TestFeatureDetection(unittest.TestCase):
         self.assertEqual(out, {"a": 1, "nested": {"ok": [{"b": 2}]}, "camera_id": "c", "pinned": 1})
 
     def test_should_redirect(self):
-        self.assertTrue(sw.should_redirect({"setup_completed": False}, {"capture_count": 0}))
-        self.assertFalse(sw.should_redirect({"setup_completed": True}, {"capture_count": 0}))
-        self.assertFalse(sw.should_redirect({"setup_completed": False}, {"capture_count": 5}))
-        self.assertFalse(sw.should_redirect({}, {"capture_count": 0}))  # key absent: older software
+        now = 1_800_000_000
+        on, off = {"enabled": True, "capture_count": 5}, {"enabled": False, "capture_count": 5}
+        # never set up: wizard, even if the default install schedule already took photos
+        self.assertTrue(sw.should_redirect({"setup_completed": False}, {"enabled": True, "capture_count": 0}))
+        self.assertTrue(sw.should_redirect({"setup_completed": False}, on))
+        # experiment running: camera page
+        self.assertFalse(sw.should_redirect({"setup_completed": True}, on))
+        # experiment paused / ended: wizard
+        self.assertTrue(sw.should_redirect({"setup_completed": True}, off))
+        # "start at" still pending counts as running; a past start time doesn't
+        future = {"setup_completed": True, "experiment": {"start_utc": "2027-06-01T08:00:00Z"}}
+        past = {"setup_completed": True, "experiment": {"start_utc": "2020-01-01T08:00:00Z"}}
+        self.assertFalse(sw.should_redirect(future, off, now=now))
+        self.assertTrue(sw.should_redirect(past, off, now=now))
+        self.assertFalse(sw.should_redirect({}, off))  # key absent: older software
 
 
 # --------------------------------------------------------------------------- Flask app + MockCamera
@@ -271,7 +282,7 @@ class WizardAppCase(unittest.TestCase):
             "data_dir": str(self.data),
             "schedule": {"interval_seconds": 600},
             "camera": {"resolution": [640, 360], "jpeg_quality": 85},
-            "storage": {"min_free_mb": 0, "thumbnail_width": 160},
+            "storage": {"min_free_mb": 0, "thumbnail_width": 160, "usb": {"enabled": False}},
             "live": {"width": 320, "height": 180},
         }
         user_cfg.update(self.USER_CFG)
@@ -339,16 +350,23 @@ class TestPageAndRedirect(WizardAppCase):
         self.assertEqual(self.client.get("/").status_code, 200)
 
     @unittest.skipUnless(HAS_SETUP_KEYS, "config.DEFAULTS has no setup_completed yet")
-    def test_no_redirect_when_completed(self):
-        self.service.update_config({"setup_completed": True})
+    def test_no_redirect_while_experiment_runs(self):
+        self.service.update_config({"setup_completed": True, "schedule": {"enabled": True}})
         r = self.client.get("/", headers=HTML)
         self.assertEqual(r.status_code, 200)
 
     @unittest.skipUnless(HAS_SETUP_KEYS, "config.DEFAULTS has no setup_completed yet")
-    def test_no_redirect_when_photos_exist(self):
+    def test_redirect_when_experiment_paused(self):
+        self.service.update_config({"setup_completed": True, "schedule": {"enabled": False}})
+        r = self.client.get("/", headers=HTML)
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r.headers["Location"].endswith("/setup"))
+
+    @unittest.skipUnless(HAS_SETUP_KEYS, "config.DEFAULTS has no setup_completed yet")
+    def test_redirect_when_photos_exist_but_never_set_up(self):
         self.service.capture_now("manual")
         r = self.client.get("/", headers=HTML)
-        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.status_code, 302)
 
 
 class TestWizardFlow(WizardAppCase):

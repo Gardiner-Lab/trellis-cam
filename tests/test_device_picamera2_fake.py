@@ -226,5 +226,42 @@ class Picamera2CaptureTests(unittest.TestCase):
         self.assertEqual(len(self.pc.configs), n + 1)
 
 
+    def test_preview_jpeg_subsamples_mapped_buffer_and_is_shared(self):
+        """/api/preview.jpg: no capture_array("main") full-frame copy (the fake has none), one grab
+        shared by concurrent / rapid callers."""
+        import io
+        import threading
+
+        self.configure()
+        self.cam._settle = 0
+        self.assertFalse(hasattr(self.pc, "capture_array"))
+        out = []
+        threads = [threading.Thread(target=lambda: out.append(self.cam.preview_jpeg(32))) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        self.assertEqual(len(out), 6)
+        self.assertEqual(self.pc.grabbed, 1)  # 6 callers, 1 frame
+        self.assertEqual(self.pc.held, 0)
+        with Image.open(io.BytesIO(out[0])) as im:
+            self.assertEqual(im.width, 32)
+        self.cam.preview_min_interval_s = 0.0
+        self.cam.preview_jpeg(32)
+        self.assertEqual(self.pc.grabbed, 2)
+
+    def test_recover_reopens_picamera2(self):
+        self.configure()
+        first = self.pc
+        cfg = {"resolution": [W, H], "raw": {"enabled": False}, "focus": {"mode": "manual"}}
+        self.cam._started = False  # e.g. a failed reconfigure: "camera not configured" forever
+        self.cam.recover(cfg, {"width": 32, "height": 24})
+        self.assertIsNot(self.cam.picam2, first)
+        self.assertTrue(self.cam._started)
+        self.cam._settle = 0
+        md, _ = self.cam.capture(self.tmp / "r.jpg", 90)
+        self.assertTrue((self.tmp / "r.jpg").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

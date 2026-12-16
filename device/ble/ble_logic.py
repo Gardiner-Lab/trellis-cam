@@ -58,6 +58,18 @@ PIN_RE = re.compile(r"^[0-9A-Za-z]{4,16}$")
 RESULT_MAX_BYTES = 64
 
 DEFAULT_CONFIG_PATH = "/etc/trellis/ble.conf"
+# Touched by trellis-net ("hotspot on" from the web UI), removed by its "hotspot off". A hotspot
+# switched on from the web is persistent: Bluetooth auto-off never turns it off, even if a
+# Bluetooth "on" started the current session. /run is a tmpfs, so a reboot clears it.
+WEB_HOTSPOT_MARKER = "/run/trellis/hotspot-web-on"
+
+
+def web_marker_mtime(path: str = WEB_HOTSPOT_MARKER) -> Optional[float]:
+    """Wall-clock time the web UI last switched the hotspot on, or None."""
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
 
 
 # --------------------------------------------------------------------------- config
@@ -837,6 +849,8 @@ class Controller:
         captures_fn: Optional[Callable[[], Optional[int]]] = None,
         on_change: Optional[Callable[[str], None]] = None,
         status_fn: Optional[Callable[[], Optional[dict]]] = None,
+        web_on_since_fn: Optional[Callable[[], Optional[float]]] = None,
+        wall_clock: Callable[[], float] = time.time,
     ):
         self.backend = backend
         self.guard = guard
@@ -852,8 +866,12 @@ class Controller:
         self.state = STATE_UNKNOWN
         self.result = "ready"
         # Auto-off only applies to a hotspot that was switched on over Bluetooth; a hotspot
-        # that is on at boot (install.sh --hotspot) is left alone.
+        # that is on at boot (install.sh --hotspot) or switched on from the web UI is left alone.
         self.ble_session = False
+        self.ble_session_started: Optional[float] = None  # wall clock
+        # web_on_since_fn(): when the web UI last switched the hotspot on (trellis-net marker).
+        self.web_on_since_fn = web_on_since_fn or (lambda: None)
+        self._wall = wall_clock
 
     # ---- read side
     def state_bytes(self) -> bytes:
@@ -923,6 +941,7 @@ class Controller:
                 self.backend.up()
                 self.auto_off.reset()  # fresh grace period from "now"
                 self.ble_session = True
+                self.ble_session_started = self._wall()
             else:
                 self._set_state(STATE_STOPPING)
                 self.backend.down()
@@ -976,6 +995,15 @@ class Controller:
                 log.info("storage alert cleared")
             self.on_change("alert")
 
+    def _web_took_over(self) -> bool:
+        """True if the web UI switched the hotspot on after this Bluetooth session started."""
+        try:
+            since = self.web_on_since_fn()
+        except Exception:
+            return False
+        started = self.ble_session_started
+        return since is not None and (started is None or since >= started)
+
     def poll(self) -> None:
         """Refresh state and apply auto-off. Blocking; worker thread only."""
         with self._lock:
@@ -989,6 +1017,9 @@ class Controller:
             return
         info = self.info
         if info is not None and not info.on:
+            self.ble_session = False
+        if self.ble_session and self._web_took_over():
+            log.info("hotspot switched on from the web UI: persistent, auto-off cancelled")
             self.ble_session = False
         if not self.ble_session:
             self.auto_off.reset()
@@ -1043,4 +1074,5 @@ def build_controller(cfg: BleConfig, on_change=None, runner: Optional[Runner] = 
     guard = PinGuard(cfg.pin, cfg.max_failures, cfg.lockout_seconds, cfg.max_lockout_seconds)
     auto_off = AutoOffTimer(cfg.auto_off_minutes * 60)
     url = cfg.status_url
-    return Controller(backend, guard, auto_off, on_change=on_change, status_fn=(lambda: fetch_status(url)))
+    return Controller(backend, guard, auto_off, on_change=on_change, status_fn=(lambda: fetch_status(url)),
+                      web_on_since_fn=web_marker_mtime)

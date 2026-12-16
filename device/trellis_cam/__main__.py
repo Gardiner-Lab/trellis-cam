@@ -7,12 +7,14 @@ import logging
 import os
 import signal
 import sys
+import threading
+import time
 from pathlib import Path
 
 from . import __version__
 from . import config as config_mod
 from .camera import make_camera
-from .capture import CaptureService
+from .capture import CaptureService, sd_notify, watchdog_enabled_by_systemd
 
 log = logging.getLogger("trellis_cam")
 
@@ -29,6 +31,26 @@ def parse_args(argv=None):
     p.add_argument("--log-level", default=os.environ.get("TRELLIS_LOG_LEVEL", "INFO"))
     p.add_argument("--version", action="version", version=f"trellis_cam {__version__}")
     return p.parse_args(argv)
+
+
+STARTUP_HEARTBEAT_S = 900.0  # systemd heartbeats are sent at most this long while starting up
+
+
+def _startup_heartbeat(done: threading.Event) -> None:
+    """Keep systemd's WatchdogSec= satisfied while the service starts (scanning a stick with
+    many photos, configuring the camera), but only for STARTUP_HEARTBEAT_S: a camera that hangs
+    during start-up then gets the process killed and restarted. The CaptureService watchdog
+    takes over once it is armed."""
+    if not watchdog_enabled_by_systemd():
+        return
+    t0 = time.monotonic()
+
+    def loop():
+        while not done.wait(10.0) and time.monotonic() - t0 < STARTUP_HEARTBEAT_S:
+            sd_notify("WATCHDOG=1")
+
+    sd_notify("WATCHDOG=1")
+    threading.Thread(target=loop, name="startup-heartbeat", daemon=True).start()
 
 
 def _on_sigterm(signum, frame):
@@ -52,11 +74,16 @@ def main(argv=None) -> int:
     except (ValueError, OSError, AttributeError):  # pragma: no cover
         pass
 
+    started = threading.Event()
+    _startup_heartbeat(started)
     camera = make_camera(args.mock)
     service = None
     try:
         service = CaptureService(config_path, camera, mock=args.mock)
         service.start()
+        # Hung / dead camera -> log watchdog_restart + exit non-zero -> systemd restarts us.
+        service.start_watchdog()
+        started.set()
         host = args.host or cfg.get("web", {}).get("host", "0.0.0.0")
         port = args.port or int(cfg.get("web", {}).get("port", 8080))
         log.info("trellis_cam %s: camera=%s data_dir=%s web=http://%s:%d",

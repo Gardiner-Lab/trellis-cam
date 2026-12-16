@@ -1395,12 +1395,22 @@ def _report_dirs(service) -> list:
     return out
 
 
-def should_redirect(cfg: dict, status: dict) -> bool:
-    """First-boot redirect from / to /setup: setup never completed AND no photos taken yet (so an
-    upgraded camera that is already running an experiment is not interrupted)."""
-    if cfg.get("setup_completed") is not False:
+def experiment_running(cfg: dict, status: dict, now: float | None = None) -> bool:
+    """An experiment is running when the wizard has been completed ("Start experiment") AND the
+    schedule is on, or a "start at" time is still pending. Photos taken by the default install
+    schedule before the wizard was ever completed don't count as an experiment."""
+    if not cfg.get("setup_completed"):
         return False
-    try:
-        return int(status.get("capture_count") or 0) == 0
-    except (TypeError, ValueError):
+    if status.get("enabled"):
+        return True
+    when = parse_iso_utc((cfg.get("experiment") or {}).get("start_utc"))
+    return bool(when and when > (time.time() if now is None else now))
+
+
+def should_redirect(cfg: dict, status: dict, now: float | None = None) -> bool:
+    """Redirect a browser from / to /setup whenever no experiment is running (never set up, or
+    the schedule is paused / the experiment ended). /?nosetup=1 (the wizard's "Expert mode"
+    link) always opens the camera page."""
+    if "setup_completed" not in cfg:  # older software without the wizard keys
         return False
+    return not experiment_running(cfg, status, now)

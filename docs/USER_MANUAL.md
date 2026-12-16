@@ -163,6 +163,7 @@ How it behaves:
 - A hotspot that came on when the camera started is never switched off automatically.
 - Switching **off** over Bluetooth only lasts until the next restart. After a reboot or power cut, the hotspot comes back on. So Bluetooth can never make the camera unreachable for good.
 - Photos are taken whether the hotspot is on or off.
+- A hotspot switched on from the camera page ([4.4a](#44a-hotspot-and-bluetooth-switches-on-the-camera-page)) stays on; Bluetooth auto-off leaves it alone.
 
 #### With the nRF Connect app (iPhone and Android)
 
@@ -193,7 +194,17 @@ nRF Connect for Mobile is a free app by Nordic Semiconductor.
 
 Your lab may host a **toggle page** (`toggle.html`) on an `https://` link; ask the maintainer. It works in Chrome or Edge on Android, Windows, macOS and Linux, but **not in iOS Safari**. Open it, tap **Connect to camera**, pick the `Trellis-…` device, enter the PIN and tap **Turn ON**. After about 10 seconds the Wi-Fi name appears; join it.
 
-### 4.5 From a laptop, and SSH
+### 4.4a Hotspot and Bluetooth switches on the camera page
+
+**Settings → Connectivity** on the camera page shows the hotspot (name, phones connected), the Wi-Fi network the camera has joined, the saved Wi-Fi networks and whether Bluetooth is on, with two switches. The Status tab shows a one-line summary.
+
+- **Hotspot on** (while the camera is on your normal Wi-Fi): the camera leaves that network about 3 seconds after you confirm. Join the camera's hotspot and open `http://10.42.0.1`. The hotspot then starts at every boot and is not switched off by the Bluetooth 30-minute auto-off.
+- **Hotspot off** (while you are on the hotspot): your phone disconnects. The camera joins a saved Wi-Fi network (the page names it): connect your phone to that network and open `http://<camera name>.local` (for example `http://trellis-cam1.local`). If no Wi-Fi network is saved, the page warns you that the camera will be reachable only over Bluetooth.
+- **Bluetooth on/off** switches the Bluetooth hotspot toggle (4.4).
+- **Safety rule:** the hotspot-at-boot and Bluetooth can't both be off. The page refuses with a message (for example "Turn Bluetooth on first"), so after a power cut there is always a way back in.
+- The switch only works once the hotspot has been set up by the builder; otherwise it shows "Not set up yet".
+
+
 
 A laptop can join the hotspot like a phone and open `http://10.42.0.1/`. For downloads of weeks of data, maintenance and diagnostics you also need **SSH** (a remote command line). Windows 10/11 has `ssh` and `scp` built into PowerShell.
 
@@ -211,7 +222,7 @@ The username and password are in the lab password store. Type `exit` to leave.
 
 The **setup wizard** takes a camera from "just powered on above a tray" to "experiment running, settings locked" in about 5 minutes. It lives at **`http://10.42.0.1/setup`**.
 
-- **First boot:** the camera page opens the wizard by itself, as long as setup has never been completed and no photos exist yet. A camera that is already running an experiment is never interrupted.
+- **Opens by itself when no experiment is running:** the camera page goes to the wizard while the camera has never been set up (even if the default schedule already took photos) or the schedule is paused or the experiment has ended. A camera running an experiment (or waiting for a set start time) opens the normal camera page. **Expert mode** (or `http://10.42.0.1/?nosetup=1`) always opens the camera page.
 - **Later:** tap **Status → Setup wizard**, or open `http://10.42.0.1/setup`. A re-run starts with your current settings filled in; change only what you need.
 - **Expert mode** (top right) leads to the full camera page with every setting ([8](#8-settings-reference)).
 

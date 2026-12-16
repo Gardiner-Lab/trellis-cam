@@ -24,6 +24,8 @@ from PIL import ImageDraw  # noqa: E402
 from trellis_cam import autoadjust, web  # noqa: E402
 from trellis_cam.camera import MockCamera  # noqa: E402
 from trellis_cam.capture import CSV_FIELDS, CaptureService  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _device_isolation import NO_USB, block_real_usb  # noqa: E402
 
 CAST = (0.85, 1.0, 1.15)  # the light's colour cast on the grey card (R, G, B)
 CARD_ROI = [0.05, 0.08, 0.25, 0.38]
@@ -63,6 +65,7 @@ class Base(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="trellis-aa-"))
+        block_real_usb(self)
         self.data = self.tmp / "data"
         self.config_path = self.tmp / "config.yaml"
         cfg = {
@@ -72,7 +75,7 @@ class Base(unittest.TestCase):
                        "white_balance": {"mode": "manual", "colour_gains": [2.0, 1.6]},
                        "exposure": {"mode": "manual", "exposure_time_us": 15000, "analogue_gain": 1.0},
                        "auto_adjust": self.AA},
-            "storage": {"min_free_mb": 0, "thumbnail_width": 160},
+            "storage": {"min_free_mb": 0, "thumbnail_width": 160, "usb": NO_USB},
             "live": {"width": 320, "height": 180},
         }
         with open(self.config_path, "w", encoding="utf-8") as f:

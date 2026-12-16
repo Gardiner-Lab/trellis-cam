@@ -36,11 +36,14 @@ from trellis_cam.capture import (  # noqa: E402
     exposure_stats,
     exposure_warning,
 )
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _device_isolation import NO_USB, block_real_usb  # noqa: E402
 
 
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="trellis-calib-"))
+        block_real_usb(self)
         self.data = self.tmp / "data"
         self.config_path = self.tmp / "config.yaml"
         with open(self.config_path, "w", encoding="utf-8") as f:
@@ -48,7 +51,7 @@ class Base(unittest.TestCase):
                 "camera_id": "cal-cam",
                 "data_dir": str(self.data),
                 "camera": {"resolution": [640, 360], "jpeg_quality": 85},
-                "storage": {"min_free_mb": 0, "thumbnail_width": 160},
+                "storage": {"min_free_mb": 0, "thumbnail_width": 160, "usb": NO_USB},
                 "live": {"width": 320, "height": 180},
             }, f)
         self.camera = MockCamera()
@@ -316,7 +319,8 @@ class TestSettingsTransfer(Base):
 
         other_cfg = self.tmp / "other.yaml"
         with open(other_cfg, "w", encoding="utf-8") as f:
-            yaml.safe_dump({"camera_id": "other-cam", "data_dir": str(self.tmp / "other")}, f)
+            yaml.safe_dump({"camera_id": "other-cam", "data_dir": str(self.tmp / "other"),
+                            "storage": {"usb": NO_USB}}, f)
         other = CaptureService(other_cfg, MockCamera(), mock=True)
         res = other.import_settings(yaml.safe_load(text))
         cfg = other.cfg

@@ -8,3 +8,7 @@
 *.pdf binary
 *.dng binary
 *.npz binary
+
+# Everything under device/ runs on the Pi: always LF, even in a Windows checkout
+# (scp copies the working tree; CR breaks udev rules and shebangs).
+device/** text=auto eol=lf

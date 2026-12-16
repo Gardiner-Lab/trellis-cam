@@ -111,8 +111,9 @@ DEFAULTS = {
         "host": "0.0.0.0",
         "port": 8080,
     },
-    # Guided setup wizard (/setup, setup_wizard.py). false: the camera page opens the wizard
-    # on first boot (only while no photos exist yet); "Start experiment" sets it to true.
+    # Guided setup wizard (/setup, setup_wizard.py). false: never set up.
+    # A browser opening the camera page goes to the wizard whenever no experiment is running
+    # (not set up yet, or schedule paused); "Start experiment" sets this to true.
     "setup_completed": False,
     # Written by the wizard (no personal data: operator = initials only).
     "experiment": {

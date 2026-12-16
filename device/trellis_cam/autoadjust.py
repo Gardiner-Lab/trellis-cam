@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from datetime import datetime
 
 WB_MODES = ("locked", "reference", "daily", "auto")
@@ -825,6 +826,9 @@ class ExposureController:
                 "reason": reason}
 
 
+CLOCK_SLACK_S = 60.0  # timestamps further than this in the future are treated as clock steps
+
+
 class DailyTrigger:
     """Lights-on detection for the 'daily' modes.
 
@@ -842,8 +846,21 @@ class DailyTrigger:
         self.last_done = last_done
         self.forced = False
 
+    def _clamp(self, now: float) -> None:
+        """Pull timestamps that lie in the future back to ``now``: after the wall clock is stepped
+        backwards (phone / NTP correction of a clock that was ahead, or an RTC that was wrong at
+        boot) a stored ``last_done`` in the future would block the daily run until the clock caught
+        up with it again (possibly weeks), and a future ``light_since`` would never "settle"."""
+        if self.last_done is not None and self.last_done > now + CLOCK_SLACK_S:
+            self.last_done = float(now)
+        if self.light_since is not None and self.light_since > now:
+            self.light_since = float(now)
+        if self.dark_since is not None and self.dark_since > now:
+            self.dark_since = float(now)
+
     def observe(self, ts: float, is_light: bool) -> None:
         ts = float(ts)
+        self._clamp(ts)
         if is_light:
             self.dark_since = None
             if self.light_since is None:
@@ -859,6 +876,7 @@ class DailyTrigger:
         self.forced = True
 
     def due(self, now: float) -> bool:
+        self._clamp(now)
         if self.light_since is None or self.dark_since is not None:
             return False
         if now - self.light_since < self.p["settle_minutes"] * 60.0:
@@ -1163,7 +1181,8 @@ class AutoAdjuster:
             return
         ld = state.get("daily_last_done")
         if isinstance(ld, (int, float)):
-            self.daily.last_done = float(ld)
+            # A run stamped in the future (clock stepped back since) counts as "just now".
+            self.daily.last_done = min(float(ld), time.time())
         if isinstance(state.get("wb_lock"), dict):
             self.wb_lock = dict(state["wb_lock"])
         ref = state.get("focus_reference_fom")

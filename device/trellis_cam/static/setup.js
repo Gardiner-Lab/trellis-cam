@@ -15,6 +15,7 @@
   /* ================================================================ strings */
   var T = {
     title: "Trellis Cam setup",
+    hdr: "Cam setup",
     expert: "Expert mode",
     loading: "Loading…",
     stepOf: "Step {n} of {total}: {name}",
@@ -22,6 +23,8 @@
     skipConfirm: "Skip this step?\n\n{warn}\n\nYou can come back later with \"Re-run setup\".",
     skipped: "Skipped: {warn}",
     cannotReach: "Cannot reach the camera: {msg}",
+    offline: "Lost connection to the camera. Is your phone still on the camera's Wi-Fi? Then try again.",
+    testWorking: "Taking test photo (about {s} s: combining {n} shots)…",
     ok: "✓", warn: "⚠",
     names: { welcome: "Welcome & clock", experiment: "Experiment", storage: "Storage", framing: "Framing",
       focus: "Focus", lights: "Lights & dark-skip", colour: "Colour & exposure", quality: "Image quality",
@@ -45,8 +48,10 @@
     w_clock_h: "Clock",
     w_clock_ok: "Camera clock agrees with this phone ({drift}).",
     w_clock_synced: "Camera clock is synchronised over the internet (NTP).",
-    w_clock_set: "Camera clock was off by {drift} s and has been set from this phone.",
-    w_clock_bad: "Camera clock differs from this phone by {drift} s and could not be set: {msg}",
+    w_clock_set: "Camera clock was off by {drift} and has been set from this phone.",
+    w_clock_bad: "Camera clock differs from this phone by {drift} and could not be set: {msg}",
+    w_clock_ask: "Camera clock differs from this phone by {drift}. If this phone shows the right time, set the camera clock from it.",
+    w_clock_ntp_diff: "Camera clock is synchronised over the internet (NTP) but differs from this phone by {drift}: check the phone's clock.",
     w_clock_btn: "Set camera clock from this phone",
     w_tz: "Camera time zone", w_tz_phone: "This phone",
     w_tz_diff: "The camera and this phone are in different time zones (UTC{a} vs UTC{b}). Folder dates use the camera's zone.",
@@ -212,7 +217,7 @@
   function api(path, method, body) {
     var opts = { method: method || "GET", cache: "no-store", headers: {} };
     if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-    return fetch(path, opts).then(function (r) {
+    return fetch(path, opts).catch(function () { throw new Error(T.offline); }).then(function (r) {
       return r.text().then(function (txt) {
         var j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = null; }
         if (!r.ok || (j && j.ok === false)) { throw new Error((j && (j.error || j.reason)) || ("HTTP " + r.status)); }
@@ -240,10 +245,21 @@
     return h < 1 ? "less than 1 h" : days < 2 ? "about " + Math.round(h) + " h" : "about " + Math.floor(days) + " days";
   }
   function num(v, d) { return v == null || isNaN(v) ? T.none : Number(v).toFixed(d == null ? 0 : d); }
+  /* A decorative icon from the sprite (static/icons.svg, tools/make_cam_icons.py). */
+  var ICONS = "/static/icons.svg?v=" + encodeURIComponent(document.body.getAttribute("data-v") || "");   /* versioned: cached */
+  function ic(n) { return "<svg class='ic' aria-hidden='true' focusable='false'><use href='" + ICONS + "#i-" + n + "'/></svg>"; }
+  var STEP_ICONS = { welcome: "camera", experiment: "plant", storage: "usb", framing: "frame", focus: "focus", lights: "sun",
+                     colour: "chart", quality: "image", schedule: "calendar", start: "play" };
+  /* The step's icon before its heading; again whenever a step redraws itself (storage plan, ...). */
+  function stepIcon() {
+    var h2 = $("step").querySelector("h2"), n = STEP_ICONS[STEP_IDS[S.i]];
+    if (h2 && n && !h2.querySelector(".ic")) { h2.insertAdjacentHTML("afterbegin", ic(n)); }
+  }
+  if (window.MutationObserver) { new MutationObserver(stepIcon).observe($("step"), { childList: true }); }
   function notice(msg, kind) {
     var box = $("notices");
     if (!msg) { box.innerHTML = ""; return; }
-    box.innerHTML = "<div class='notice " + (kind || "ok") + "'>" + esc(msg) + "</div>";
+    box.innerHTML = "<div class='notice " + (kind || "ok") + "'>" + ic(kind === "warn" || kind === "err" ? "alert" : "shield") + esc(msg) + "</div>";
   }
   function setCheck(kind, text) {
     var c = $("check");
@@ -395,30 +411,35 @@
       });
     }
   };
+  /* Camera clock vs this phone (static/clock.js): set on its own only when the camera clock is clearly
+     wrong and behind; otherwise the button "Set camera clock from this phone" (syncClock(true)). */
   function syncClock(force) {
     var st = S.st || {};
-    var serverMs = st.server_epoch_ms || Date.parse(st.now_utc);
-    var drift = (Date.now() - serverMs) / 1000;
+    var p = window.TrellisClock ? window.TrellisClock.plan(st, Date.now()) : { action: "none", drift: 0, canSet: true, driftText: "" };
+    var drift = p.drift || 0, dtxt = p.driftText || "";
     function show(kind, text, extra) {
       S.clock = { ok: kind === "ok", drift: Math.round(drift * 10) / 10, text: text, set: extra && extra.set };
       if ($("w-clock")) { $("w-clock").innerHTML = "<div class='notice " + (kind === "ok" ? "ok" : "warn") + "'>" + esc(text) + "</div>"; }
       setCheck(kind, text);
       if ($("w-clock-btn")) {
-        $("w-clock-btn").innerHTML = kind === "ok" ? "" : "<button class='btn big' id='w-sync'>" + esc(T.w_clock_btn) + "</button>";
+        $("w-clock-btn").innerHTML = kind === "ok" || !p.canSet ? "" : "<button class='btn big' id='w-sync'>" + esc(T.w_clock_btn) + "</button>";
         if ($("w-sync")) { $("w-sync").addEventListener("click", function () { syncClock(true); }); }
       }
     }
-    if (st.time_synced && !force) { show("ok", T.w_clock_synced); return Promise.resolve(); }
-    if (Math.abs(drift) <= 5 && !force) { show("ok", t("w_clock_ok", { drift: (drift >= 0 ? "+" : "") + drift.toFixed(1) + " s" })); return Promise.resolve(); }
-    return api("/api/time", "POST", { epoch_ms: Date.now() }).then(function (r) {
-      if (r && r.set) {
-        show("ok", t("w_clock_set", { drift: Math.round(drift) }), { set: true });
+    if (!force && p.action === "none") {
+      show("ok", st.time_synced ? T.w_clock_synced : t("w_clock_ok", { drift: dtxt }));
+      return Promise.resolve();
+    }
+    if (st.time_synced) { show("warn", t("w_clock_ntp_diff", { drift: dtxt })); return Promise.resolve(); }
+    if (!force && p.action === "ask") { show("warn", t("w_clock_ask", { drift: dtxt })); return Promise.resolve(); }
+    return window.TrellisClock.set(!!force).then(function (r) {
+      if (r.set) {
+        show("ok", t("w_clock_set", { drift: dtxt }), { set: true });
         return refresh();
       }
-      if (Math.abs(drift) <= 5) { show("ok", t("w_clock_ok", { drift: drift.toFixed(1) + " s" })); return null; }
-      show("warn", t("w_clock_bad", { drift: Math.round(drift), msg: (r && r.reason) || "" }));
+      show("warn", r.cancelled ? t("w_clock_ask", { drift: dtxt }) : t("w_clock_bad", { drift: dtxt, msg: r.reason || "" }));
       return null;
-    }).catch(function (e) { show("warn", t("w_clock_bad", { drift: Math.round(drift), msg: e.message })); });
+    }).catch(function (e) { show("warn", t("w_clock_bad", { drift: dtxt, msg: e.message })); });
   }
 
   /* ---------------------------------------------------------------- 2 experiment */
@@ -454,7 +475,7 @@
     }
   };
   function saveExperiment() {
-    return api("/api/setup/experiment", "POST", S.exp).then(function (r) { S.exp.camera_id = r.camera_id; $("title").textContent = T.title + " · " + r.camera_id; return r; });
+    return api("/api/setup/experiment", "POST", S.exp).then(function (r) { S.exp.camera_id = r.camera_id; $("title").textContent = T.hdr + " · " + r.camera_id; return r; });
   }
 
   /* ---------------------------------------------------------------- 3 storage */
@@ -969,7 +990,8 @@
     next: null
   };
   function testCapture() {
-    var b = $("t-btn"), go = $("t-start"); b.disabled = true; go.disabled = true; $("t-res").innerHTML = "<p class='small'>" + esc(T.working) + "</p>";
+    var b = $("t-btn"), go = $("t-start"); b.disabled = true; go.disabled = true; var tn = Math.max(1, Number((S.quality || {}).frames) || 1);
+    $("t-res").innerHTML = "<p class='small' role='status'>" + esc(t("testWorking", { n: tn, s: Math.max(3, Math.round(2 + tn * 2)) })) + "</p>";
     api("/api/setup/test_capture", "POST", { phone_epoch_ms: Date.now() }).then(function (r) { S.test = r; showTest(r); })
       .catch(function (e) { $("t-res").innerHTML = "<div class='notice err'>" + esc(e.message) + "</div>"; setCheck("warn", e.message); })
       .then(function () { b.disabled = false; go.disabled = false; });
@@ -1040,6 +1062,7 @@
     progress();
     setCheck(null); notice("");
     STEPS[id].render($("step"));
+    stepIcon();
     $("back").disabled = S.i === 0;
     $("next").style.display = STEPS[id].next ? "" : "none";
     $("skip").style.display = "";
@@ -1049,7 +1072,8 @@
   }
   function record(id, res) {
     S.results[id] = res;
-    return api("/api/setup/step", "POST", { step: id, result: res.result, summary: res.summary, values: res.values }).catch(function () {});
+    /* a failed save is shown and the wizard stays on the step (the result must not be lost silently) */
+    return api("/api/setup/step", "POST", { step: id, result: res.result, summary: res.summary, values: res.values });
   }
   $("next").addEventListener("click", function () {
     var id = STEP_IDS[S.i], step = STEPS[id];
@@ -1064,10 +1088,12 @@
   $("skip").addEventListener("click", function () {
     var id = STEP_IDS[S.i], w = T.skipWarn[id];
     if (S.busy || !confirm(t("skipConfirm", { warn: w }))) { return; }
-    record(id, { result: "skipped", summary: w, values: {} });
-    if (S.i === STEP_IDS.length - 1) { window.location.href = "/?nosetup=1"; return; }
-    show(S.i + 1);
-    notice(t("skipped", { warn: w }), "warn");
+    S.busy = true;
+    record(id, { result: "skipped", summary: w, values: {} }).then(function () {
+      if (S.i === STEP_IDS.length - 1) { window.location.href = "/?nosetup=1"; return; }
+      show(S.i + 1);
+      notice(t("skipped", { warn: w }), "warn");
+    }).catch(function (e) { notice(e.message, "err"); }).then(function () { S.busy = false; });
   });
 
   /* ================================================================ boot */
@@ -1078,7 +1104,7 @@
     });
   }
   function boot() {
-    document.title = T.title; $("title").textContent = T.title; $("expert").textContent = T.expert;
+    document.title = T.title; $("title").textContent = T.hdr; $("expert").textContent = T.expert;
     $("back").textContent = T.back; $("skip").textContent = T.skip; $("next").textContent = T.next;
     refresh().then(function (r) {
       var c = S.cfg, cam = c.camera || {}, sch = c.schedule || {}, exp = c.experiment || {};
@@ -1092,7 +1118,7 @@
       S.quality = S.rerun ? { frames: (cam.averaging || {}).frames || 1, raw: !!(cam.raw || {}).enabled, jpeg: cam.jpeg_quality || 93 }
         : { frames: 4, raw: true, jpeg: cam.jpeg_quality || 93 };   /* recommended for this user group */
       S.pausedBySetup = false;
-      $("title").textContent = T.title + (c.camera_id ? " · " + c.camera_id : "");
+      $("title").textContent = T.hdr + (c.camera_id ? " · " + c.camera_id : "");
       var m = /[?&]step=(\d+)/.exec(window.location.search);
       show(m ? Number(m[1]) - 1 : 0);
     }).catch(function (e) {

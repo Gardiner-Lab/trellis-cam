@@ -27,6 +27,7 @@ through this module's command line (``python3 -I usb_storage.py select``).
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import json
@@ -665,11 +666,165 @@ def read_csv(path: Path) -> tuple:
         return [], []
 
 
+def read_csv_header(path: Path) -> list:
+    """The header row of a CSV ([] if missing / empty / unreadable). Reads only the first record."""
+    try:
+        with open(path, "r", newline="", encoding="utf-8") as f:
+            return list(next(csv.reader(f), None) or [])
+    except (OSError, csv.Error, UnicodeDecodeError):
+        return []
+
+
+def _records(f, end=None):
+    """Yield (offset, raw bytes, fields) for each CSV record of binary file ``f`` from its current
+    position, up to byte ``end`` (None = EOF). ``raw`` is the record exactly as stored (also a
+    record with quoted line breaks), so filtered copies keep the file byte-for-byte."""
+    pos = f.tell()
+    pending = []
+
+    def lines():
+        while end is None or f.tell() < end:
+            line = f.readline()
+            if not line:
+                return
+            pending.append(line)
+            yield line.decode("utf-8", "replace")
+
+    for rec in csv.reader(lines()):
+        raw = b"".join(pending)
+        pending.clear()
+        yield pos, raw, rec
+        pos += len(raw)
+
+
+def index_csv_column(path: Path, column: str, want) -> tuple:
+    """Stream ``path`` once: (header, {value: byte offset of its first record}) for the rows whose
+    ``column`` value satisfies ``want(value)``. Memory is bounded by the matches, not the file
+    (captures.csv reaches tens of MB after a few months; csv.DictReader over all of it took
+    ~128 MB at 43k rows)."""
+    index = {}
+    try:
+        with open(path, "rb") as f:
+            it = _records(f)
+            first = next(it, None)
+            if first is None:
+                return [], index
+            header = first[2]
+            if column not in header:
+                return header, index
+            ci = header.index(column)
+            for off, _raw, rec in it:
+                if len(rec) > ci:
+                    v = rec[ci]
+                    if v not in index and want(v):
+                        index[v] = off
+            return header, index
+    except OSError:
+        return [], index
+
+
+def csv_column_values(path: Path, column: str, among=None) -> set:
+    """Set of ``column`` values in ``path`` (streamed); only those in ``among`` if given."""
+    out = set()
+    try:
+        with open(path, "rb") as f:
+            it = _records(f)
+            first = next(it, None)
+            if first is None or column not in first[2]:
+                return out
+            ci = first[2].index(column)
+            for _off, _raw, rec in it:
+                if len(rec) > ci and (among is None or rec[ci] in among):
+                    out.add(rec[ci])
+    except OSError:
+        pass
+    return out
+
+
+def read_csv_rows_at(path: Path, header: list, offsets) -> list:
+    """Rows (dicts keyed by ``header``) of the records starting at ``offsets`` (from
+    index_csv_column), in the given order. Valid while the file is only appended to."""
+    out = []
+    with open(path, "rb") as f:
+        for off in offsets:
+            f.seek(off)
+            rec = next(_records(f), None)
+            if rec is None:
+                continue
+            fields = rec[2]
+            out.append({k: (fields[i] if i < len(fields) else None) for i, k in enumerate(header)})
+    return out
+
+
+def _filtered_copy(src, out, ci: int, drop: set, end=None) -> int:
+    dropped = 0
+    first = True
+    for _off, raw, rec in _records(src, end):
+        if not first and len(rec) > ci and rec[ci] in drop:
+            dropped += 1
+            continue
+        first = False
+        if raw and not raw.endswith(b"\n"):
+            raw += b"\r\n"
+        out.write(raw)
+    return dropped
+
+
+def rewrite_csv_without(path: Path, column: str, drop: set, lock=None) -> int:
+    """Atomically drop every row whose ``column`` is in ``drop`` from ``path`` (temp file + fsync
+    + rename). Copy-on-write: the bulk of the file is copied WITHOUT ``lock`` (writers only append
+    under it); the lock is held just to copy rows appended meanwhile and swap the files. Returns
+    the number of rows dropped (0 = file untouched)."""
+    path = Path(path)
+    lock = lock if lock is not None else contextlib.nullcontext()
+    if not drop:
+        return 0
+    with lock:
+        try:
+            st = os.stat(path)
+        except OSError:
+            return 0
+    header = read_csv_header(path)
+    if column not in header:
+        return 0
+    ci = header.index(column)
+    tmp = path.with_name(path.name + ".part")
+    end = st.st_size
+    with open(tmp, "wb") as out:
+        with open(path, "rb") as src:
+            dropped = _filtered_copy(src, out, ci, drop, end)
+    if not dropped:
+        os.unlink(tmp)
+        return 0
+    with lock:
+        try:
+            st2 = os.stat(path)
+            same = (st2.st_ino, st2.st_dev) == (st.st_ino, st.st_dev) and st2.st_size >= end
+            with open(tmp, "r+b" if same else "wb") as out:
+                with open(path, "rb") as src:
+                    if same:  # only the rows appended since: raw copy (never dropped: they are new)
+                        out.seek(0, os.SEEK_END)
+                        src.seek(end)
+                        shutil.copyfileobj(src, out)
+                    else:  # replaced meanwhile (should not happen): redo it all under the lock
+                        dropped = _filtered_copy(src, out, ci, drop)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+        fsync_dir(path.parent)
+    return dropped
+
+
 def append_csv_rows(path: Path, rows: list, default_fields: list) -> int:
-    """Append ``rows`` (dicts) to ``path`` with fsync, keeping an existing header. Returns the count."""
+    """Append ``rows`` (dicts) to ``path`` with fsync, keeping an existing header. Returns the count.
+    Only the header of an existing file is read."""
     if not rows:
         return 0
-    header, _ = read_csv(path)
+    header = read_csv_header(path)
     write_header = not header
     fields = header or list(default_fields)
     with open(path, "a", newline="", encoding="utf-8") as f:

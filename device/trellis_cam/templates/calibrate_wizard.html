@@ -3,87 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d3b2a">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1a16" media="(prefers-color-scheme: dark)">
 <meta name="format-detection" content="telephone=no">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <title>Measurement calibration - Trellis Cam</title>
-{% raw %}
-<style>
-:root{--bg:#f4f6f3;--card:#fff;--ink:#1b241e;--muted:#5d6b62;--line:#dfe5e0;--accent:#2f6b45;--accent-ink:#fff;--warn:#8a5a00;--warn-bg:#fff4d6;--err:#a12020;--err-bg:#fde5e5;--ok-bg:#e3f3e8}
-@media (prefers-color-scheme:dark){:root{--bg:#101512;--card:#18201b;--ink:#e6ece8;--muted:#9aa89f;--line:#2b362f;--accent:#4f9a6a;--accent-ink:#06110a;--warn:#ffd27a;--warn-bg:#3a2e10;--err:#ff9a9a;--err-bg:#3a1515;--ok-bg:#16301f}}
-*{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
-header{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);padding:env(safe-area-inset-top) 0 0}
-header .bar{display:flex;align-items:center;gap:.5rem;padding:.55rem .8rem}
-header h1{font-size:1.05rem;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-header a{color:var(--accent-ink);font-size:.9rem}
-.steps{display:flex;gap:2px;padding:0 .8rem .5rem}
-.steps span{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.3)}
-.steps span.done{background:rgba(255,255,255,.75)}.steps span.on{background:#fff}
-main{max-width:720px;margin:0 auto;padding:.7rem .7rem 5rem}
-section{display:none}section.on{display:block}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem;margin-bottom:.8rem}
-.card h2{font-size:1.05rem;margin:0 0 .5rem}
-.card h3{font-size:.95rem;margin:.6rem 0 .3rem}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;min-height:44px;padding:.5rem .9rem;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;text-decoration:none;cursor:pointer}
-.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.btn:disabled{opacity:.5}
-.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
-.grow{flex:1}
-.notice{border-radius:10px;padding:.6rem .8rem;margin:.5rem 0;font-size:.92rem}
-.notice.warn{background:var(--warn-bg);color:var(--warn)}.notice.err{background:var(--err-bg);color:var(--err)}.notice.ok{background:var(--ok-bg)}
-ol,ul{padding-left:1.2rem;margin:.3rem 0}li{margin:.2rem 0}
-.hint{font-size:.83rem;color:var(--muted)}
-.f{display:flex;flex-direction:column;gap:.2rem;margin-bottom:.6rem}
-.f label{font-size:.86rem;color:var(--muted)}
-input[type=number],input[type=text],select{font:inherit;font-size:16px;padding:.5rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px;width:100%}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
-#live{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;margin-bottom:.6rem}
-#live img{width:100%;height:100%;object-fit:contain;display:block}
-#live-msg{position:absolute;left:0;right:0;bottom:0;color:#ccc;font-size:.85rem;text-align:center;padding:.4rem}
-#live-img:not([src]){visibility:hidden}
-#ovl{position:absolute;inset:0;pointer-events:none}
-.ov-box{position:absolute;border:2px dashed rgba(255,230,0,.9);border-radius:4px;color:#ffe600;font-size:.75rem;text-shadow:0 0 3px #000;padding:2px 4px}
-.ov-cell{position:absolute;border:1px solid rgba(255,255,255,.5);color:#fff;font-size:.8rem;text-shadow:0 0 3px #000;display:flex;align-items:center;justify-content:center}
-.ov-cell.ok{background:rgba(47,160,80,.35)}
-.zones{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;max-width:330px}
-.zones button{min-height:52px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:.85rem}
-.zones button.ok{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.zones button.guess{outline:2px dashed var(--accent);outline-offset:-4px}
-.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:5px;margin-top:.5rem}
-.shots figure{margin:0;position:relative}
-.shots img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:5px;background:#0002}
-.shots figcaption{font-size:.72rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shots .x{position:absolute;right:2px;top:2px;border:0;border-radius:5px;background:#000a;color:#fff;font-size:.8rem;padding:2px 7px;min-height:28px}
-.shots .lvl{position:absolute;left:3px;top:3px;font-size:.65rem;font-weight:700;border-radius:3px;padding:0 3px;color:#fff;background:#2f6b45}
-.shots .lvl.warn{background:#8a5a00}
-.checks{list-style:none;padding:0;margin:.4rem 0;font-size:.9rem}
-.checks li{padding:.15rem 0}.checks li.warn::before{content:"\26A0  ";color:var(--warn)}.checks li.ok::before{content:"\2713  ";color:var(--accent)}
-.nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:.5rem .7rem calc(.5rem + env(safe-area-inset-bottom));display:flex;gap:.5rem;z-index:6}
-.nav .btn{flex:1}
-#roi-wrap{position:relative;display:inline-block;max-width:100%;touch-action:none}
-#roi-img{max-width:100%;display:block;border-radius:6px}
-#roi-box{position:absolute;border:2px solid #ffe600;box-shadow:0 0 0 1px #000;display:none;pointer-events:none}
-table.sum{border-collapse:collapse;width:100%;font-size:.92rem}table.sum td{border-bottom:1px solid var(--line);padding:.35rem .2rem}
-code,pre{font-size:.82rem;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.1rem .3rem;word-break:break-all}
-pre{padding:.5rem;white-space:pre-wrap}
-</style>
-{% endraw %}
+<link rel="stylesheet" href="/static/trellis.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/cam.css?v={{ asset_v }}">
 </head>
-<body>
-<header>
-  <div class="bar"><h1 id="title">Measurement calibration</h1><a href="/">Back to camera</a></div>
+<body class="page-calib" data-v="{{ asset_v }}">
+{% macro ic(n) %}<svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg?v={{ asset_v }}#i-{{ n }}"/></svg>{% endmacro %}
+<header class="cam-head">
+  <div class="tt-bar">
+    <a class="tt-home" href="/?nosetup=1" title="Trellis Cam"><svg class="mark" aria-hidden="true" focusable="false"><use href="/static/icons.svg?v={{ asset_v }}#i-mark"/></svg><span>Trellis</span></a>
+    <h1 id="title">Measurement calibration</h1><a class="hdr-link" href="/">Back to camera</a>
+  </div>
   <div class="steps" id="progress"></div>
 </header>
 <main>
   <div id="live-card" class="card" style="display:none">
     <div id="live"><img id="live-img" alt=""><div id="ovl"></div><div id="live-msg">Live view is off: tap Start live view to aim.</div></div>
-    <div class="row"><button class="btn grow" id="live-btn">Start live view</button></div>
+    <div class="row"><button class="btn grow" id="live-btn">{{ ic("live") }}<span class="lbl">Start live view</span></button></div>
   </div>
 
   <!-- 0: intro -->
   <section id="s-intro" data-step="intro">
     <div class="card">
-      <h2>Calibrate measurements</h2>
+      <h2>{{ ic("ruler") }}Calibrate measurements</h2>
       <p>This wizard takes <b>calibration photos</b> so the analysis on your computer can report true <b>millimetres</b>, remove <b>lens distortion</b>, make <b>colours consistent</b> and correct <b>uneven lighting</b>. The camera only takes the photos; the computer does the maths (<code>python -m trellis_calib</code>).</p>
       <p class="hint">Not the same as <b>Calibrate &amp; lock</b> (exposure, white balance and focus), which you do first in the setup wizard. Every step below can be skipped. Calibration photos are kept apart in a <code>_calibration</code> folder and never appear in the timelapse or the analysis.</p>
       <div id="intro-checks"></div>
@@ -105,7 +51,7 @@ pre{padding:.5rem;white-space:pre-wrap}
   <!-- 1: scale -->
   <section id="s-scale" data-step="scale">
     <div class="card">
-      <h2>1. Scale (mm per pixel)</h2>
+      <h2>{{ ic("ruler") }}1. Scale (mm per pixel)</h2>
       <ol>
         <li>Print the scale bar at <b>100 % / Actual size</b>, then measure the bar (0-120 mm; 0-300 or 0-420 mm on the A3 / A2 bar) with a steel ruler.</li>
         <li>Lay it flat on the tray, facing the camera, <b>at canopy height</b> (on a block as high as the leaves you will measure), near the centre.</li>
@@ -125,7 +71,7 @@ pre{padding:.5rem;white-space:pre-wrap}
   <!-- 2: distortion -->
   <section id="s-distortion" data-step="distortion">
     <div class="card">
-      <h2>2. Lens distortion (checkerboard)</h2>
+      <h2>{{ ic("grid") }}2. Lens distortion (checkerboard)</h2>
       <ol>
         <li>Print the checkerboard at <b>100 %</b> and check it: 10 squares must measure <b>10 &times; the square size</b> (250 mm on A4, 350 mm on A3, 500 mm on A2). Enter the real square size below.</li>
         <li>Hold the board at about plant distance (a Camera Module 3 high above the tray: anywhere it looks sharp, closer is fine). Take <b>10-20 shots</b>, moving it so it is seen in <b>every zone</b> of the frame, including the corners, and <b>tilt</b> it up to 30-45&deg; in different directions.</li>
@@ -146,7 +92,7 @@ pre{padding:.5rem;white-space:pre-wrap}
   <!-- 3: colour -->
   <section id="s-colour" data-step="colour">
     <div class="card">
-      <h2>3. Colour chart</h2>
+      <h2>{{ ic("chart") }}3. Colour chart</h2>
       <ol>
         <li>Place the chart in the tray at plant height, lit by the <b>same light as the plants</b>, not shaded.</li>
         <li>Tilt it 10-20&deg; so lamp reflections miss the lens. The white patch must not clip.</li>
@@ -162,7 +108,7 @@ pre{padding:.5rem;white-space:pre-wrap}
   <!-- 4: flat field -->
   <section id="s-flat" data-step="flat">
     <div class="card">
-      <h2>4. Flat field (vignetting + uneven light)</h2>
+      <h2>{{ ic("sun") }}4. Flat field (vignetting + uneven light)</h2>
       <ol>
         <li>Cover the <b>whole tray</b> with a uniform <b>matte</b> white or light-grey sheet (card, foam board). No wrinkles, shadows or glare.</li>
         <li>Take <b>2-3 shots</b>, shifting the sheet a little between them.</li>
@@ -177,7 +123,7 @@ pre{padding:.5rem;white-space:pre-wrap}
   <!-- 5: reference -->
   <section id="s-reference" data-step="reference">
     <div class="card">
-      <h2>5. Reference patch (optional)</h2>
+      <h2>{{ ic("label") }}5. Reference patch (optional)</h2>
       <p>If a permanent grey card or PTFE tab stays in the frame for the whole experiment, mark it so its colour can be tracked against this calibration.</p>
       <div class="row"><button class="btn" id="roi-snap">Get snapshot</button><span class="hint">then drag a box over the patch</span></div>
       <div id="roi-wrap"><img id="roi-img" alt=""><div id="roi-box"></div></div>
@@ -190,13 +136,13 @@ pre{padding:.5rem;white-space:pre-wrap}
   <!-- 6: summary -->
   <section id="s-summary" data-step="summary">
     <div class="card">
-      <h2>6. Summary</h2>
+      <h2>{{ ic("steps") }}6. Summary</h2>
       <table class="sum" id="sum-table"></table>
       <div class="shots" id="sum-shots"></div>
       <div class="row" style="margin-top:.7rem"><button class="btn primary grow" id="finish-btn">Finish session</button></div>
       <div id="finish-out"></div>
     </div>
-    <div class="card"><h2>Copy to your computer</h2>
+    <div class="card"><h2>{{ ic("save") }}Copy to your computer</h2>
       <ol>
         <li>Download the session ZIP (above), or copy the camera's whole data folder (USB stick / SD).</li>
         <li>Unzip it <b>into the dataset folder</b>, so you get <code>&lt;dataset&gt;/_calibration/&lt;session&gt;/</code> next to the day folders and <code>events.csv</code>.</li>
@@ -258,20 +204,51 @@ pre{padding:.5rem;white-space:pre-wrap}
   };
 
   // ---------------------------------------------------------------- live view + overlays
+  /* Live view: MJPEG, or refreshed snapshots (/api/preview.jpg) when no first frame arrives within
+     2.5 s (antivirus web shields / proxies can buffer the stream) - remembered for the session,
+     the same rule as the camera page. */
+  var LIVE_KEY = "trellisLiveMode";
+  function snapMode() { try { return sessionStorage.getItem(LIVE_KEY) === "snapshot"; } catch (e) { return false; } }
+  function liveMsg(t) { $("#live-msg").textContent = t; $("#live-msg").style.display = t ? "" : "none"; }
+  function snap() {
+    if (!S.live || !S.snap) { return; }
+    $("#live-img").src = "/api/preview.jpg?w=960&t=" + Date.now();
+  }
+  function useSnap() {
+    S.snap = true;
+    try { sessionStorage.setItem(LIVE_KEY, "snapshot"); } catch (e) {}
+    liveMsg("Using snapshot mode (stream blocked)");
+    snap();
+  }
   function startLive() {
     var img = $("#live-img");
-    img.onerror = function () { img.removeAttribute("src"); $("#live-msg").textContent = "Live view unavailable."; $("#live-msg").style.display = ""; S.live = false; $("#live-btn").textContent = "Start live view"; };
-    img.src = "/live.mjpg?t=" + Date.now();
-    $("#live-msg").style.display = "none";
-    S.live = true;
-    $("#live-btn").textContent = "Stop live view";
+    S.live = true; S.snap = snapMode(); S.gotFrame = false;
+    clearTimeout(S.frameTimer);
+    img.onload = function () {
+      if (!S.live) { return; }
+      if (S.snap) { setTimeout(snap, 300); } else if (img.naturalWidth > 1) { S.gotFrame = true; }
+    };
+    img.onerror = function () {
+      if (!S.live) { return; }
+      if (S.snap) { setTimeout(snap, 2000); return; }
+      clearTimeout(S.frameTimer);
+      img.removeAttribute("src"); liveMsg("Live view unavailable."); S.live = false; $("#live-btn .lbl").textContent = "Start live view";
+    };
+    if (S.snap) { liveMsg("Using snapshot mode (stream blocked)"); snap(); }
+    else {
+      img.src = "/live.mjpg?t=" + Date.now();
+      liveMsg("");
+      S.frameTimer = setTimeout(function () { if (S.live && !S.snap && !S.gotFrame && !(img.naturalWidth > 1)) { useSnap(); } }, 2500);
+    }
+    $("#live-btn .lbl").textContent = "Stop live view";
   }
   function stopLive() {
     var img = $("#live-img");
+    S.live = false; clearTimeout(S.frameTimer);
     img.removeAttribute("src");
+    $("#live-msg").textContent = "Live view is off: tap Start live view to aim.";
     $("#live-msg").style.display = "";
-    S.live = false;
-    $("#live-btn").textContent = "Start live view";
+    $("#live-btn .lbl").textContent = "Start live view";
   }
   $("#live-btn").onclick = function () { if (S.live) { stopLive(); } else { startLive(); } };
   document.addEventListener("visibilitychange", function () { if (document.hidden) { stopLive(); } });

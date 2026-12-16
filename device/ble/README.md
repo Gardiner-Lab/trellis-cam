@@ -195,6 +195,21 @@ over BLE restarts the countdown. A hotspot that is on at boot (`install.sh --hot
 goes down by any other means, the BLE session ends. `auto_off_minutes = 0` disables
 auto-off entirely.
 
+A hotspot switched **on from the web UI** (Settings → Connectivity, root helper
+`/usr/local/sbin/trellis-net`) is persistent: trellis-net touches `/run/trellis/hotspot-web-on`
+(`WEB_HOTSPOT_MARKER`) and, when that marker is newer than the start of the current BLE session,
+the session ends and auto-off is cancelled. A later BLE off/on starts a fresh session (the old
+marker is then older), so auto-off applies again. The web UI "hotspot off" removes the marker.
+
+### Web UI switches
+
+The camera page has **Hotspot** and **Bluetooth** switches (Settings → Connectivity). The
+Bluetooth switch runs `systemctl enable|disable --now trellis-ble` through trellis-net (sudoers:
+`trellis-net status`, `hotspot on|off`, `ble on|off` only). Safety rule: Bluetooth can only be
+switched off while the hotspot starts at boot, and the hotspot only off while Bluetooth is
+enabled, so a power cycle always leaves a way back in. Without this service installed
+(`install.sh --no-ble`) the Bluetooth switch shows "Not installed".
+
 ## Using it
 
 ### toggle.html (Chrome on Android / desktop)

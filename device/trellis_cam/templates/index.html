@@ -3,95 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d3b2a">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1a16" media="(prefers-color-scheme: dark)">
 <meta name="format-detection" content="telephone=no">
 <title>Trellis Cam</title>
-{% raw %}
-<style>
-:root{--bg:#f4f6f3;--card:#fff;--ink:#1b241e;--muted:#5d6b62;--line:#dfe5e0;--accent:#2f6b45;--accent-ink:#fff;--warn:#8a5a00;--warn-bg:#fff4d6;--err:#a12020;--err-bg:#fde5e5;--ok-bg:#e3f3e8}
-@media (prefers-color-scheme:dark){:root{--bg:#101512;--card:#18201b;--ink:#e6ece8;--muted:#9aa89f;--line:#2b362f;--accent:#4f9a6a;--accent-ink:#06110a;--warn:#ffd27a;--warn-bg:#3a2e10;--err:#ff9a9a;--err-bg:#3a1515;--ok-bg:#16301f}}
-*{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
-header{position:sticky;top:0;z-index:5;background:var(--accent);color:var(--accent-ink);padding:env(safe-area-inset-top) 0 0}
-header .bar{display:flex;align-items:center;gap:.5rem;padding:.55rem .8rem}
-header h1{font-size:1.05rem;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#dot{width:.7rem;height:.7rem;border-radius:50%;background:#9c9;display:inline-block}
-#dot.paused{background:#fc6}#dot.error{background:#f66}
-nav{display:flex;background:var(--card);border-bottom:1px solid var(--line)}
-nav button{flex:1;border:0;background:none;color:var(--muted);padding:.7rem .2rem;font:inherit;font-size:.92rem;border-bottom:3px solid transparent}
-nav button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
-main{max-width:900px;margin:0 auto;padding:.7rem .7rem 4rem}
-section{display:none}section.on{display:block}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem;margin-bottom:.8rem}
-.card h2{font-size:1rem;margin:0 0 .6rem}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;min-height:44px;padding:.5rem .9rem;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;text-decoration:none;cursor:pointer}
-.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.btn:disabled{opacity:.5}
-.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
-.grow{flex:1}
-.notice{border-radius:10px;padding:.6rem .8rem;margin-bottom:.7rem;font-size:.92rem}
-.notice.warn{background:var(--warn-bg);color:var(--warn)}.notice.err{background:var(--err-bg);color:var(--err)}.notice.ok{background:var(--ok-bg)}
-#live-wrap{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
-#live-wrap.big{position:fixed;inset:0;z-index:20;border-radius:0;aspect-ratio:auto}
-#live-img{width:100%;height:100%;object-fit:contain;display:block}
-#live-msg{position:absolute;color:#ccc;font-size:.95rem;text-align:center;padding:1rem}
-#grid{position:absolute;inset:0;pointer-events:none;display:none;background-image:linear-gradient(to right,transparent calc(33.33% - 1px),rgba(255,255,255,.45) calc(33.33% - 1px),rgba(255,255,255,.45) 33.33%,transparent 33.33%,transparent calc(66.66% - 1px),rgba(255,255,255,.45) calc(66.66% - 1px),rgba(255,255,255,.45) 66.66%,transparent 66.66%),linear-gradient(to bottom,transparent calc(33.33% - 1px),rgba(255,255,255,.45) calc(33.33% - 1px),rgba(255,255,255,.45) 33.33%,transparent 33.33%,transparent calc(66.66% - 1px),rgba(255,255,255,.45) calc(66.66% - 1px),rgba(255,255,255,.45) 66.66%,transparent 66.66%)}
-#grid.on{display:block}
-#roi-box{position:absolute;border:2px dashed #ffd54a;background:rgba(255,213,74,.15);pointer-events:none;display:none;box-sizing:border-box}
-#live-wrap.drawing{cursor:crosshair;touch-action:none}
-dl.kv{display:grid;grid-template-columns:auto 1fr;gap:.25rem .8rem;margin:0;font-size:.94rem}
-dl.kv dt{color:var(--muted)}dl.kv dd{margin:0;word-break:break-word}
-#last-thumb{width:100%;max-width:480px;border-radius:8px;display:block;margin-bottom:.6rem;background:#0001}
-form .f{display:flex;flex-direction:column;gap:.2rem;margin-bottom:.65rem}
-form label{font-size:.88rem;color:var(--muted)}
-form input[type=number],form input[type=text],form input[type=time],form select{font:inherit;font-size:16px;padding:.5rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px;width:100%}
-form .two{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
-.chk{display:flex;align-items:center;gap:.5rem;min-height:40px}
-.chk input{width:22px;height:22px}
-fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 .8rem;padding:.6rem .7rem}
-legend{font-weight:600;padding:0 .3rem}
-.hint{font-size:.82rem;color:var(--muted)}
-.days{list-style:none;margin:0;padding:0}
-.days li{display:flex;align-items:center;gap:.5rem;border-bottom:1px solid var(--line);padding:.35rem 0}
-.days li:last-child{border-bottom:0}
-.days a.day{flex:1;color:var(--ink);text-decoration:none;padding:.5rem 0;font-weight:600}
-.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:4px}
-.thumbs figure{margin:0;position:relative;cursor:pointer}
-.thumbs img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:4px;background:#0002}
-.thumbs figcaption{position:absolute;left:3px;bottom:3px;font-size:.7rem;background:#000a;color:#fff;border-radius:3px;padding:0 3px}
-.thumbs .dng{position:absolute;right:3px;top:3px;font-size:.65rem;font-weight:700;background:#2f6b45;color:#fff;border-radius:3px;padding:0 3px}
-.thumbs .med{position:absolute;left:3px;top:3px;font-size:.65rem;font-weight:700;background:#8a5a00;color:#fff;border-radius:3px;padding:0 3px}
-.medium{font-size:.7rem;font-weight:700;border-radius:3px;padding:0 4px;margin-left:.3rem;background:#555;color:#fff}
-.medium.usb{background:#2f5f8a}.medium.sd{background:#8a5a00}
-.safe{color:#2f6b45;font-weight:700}
-.warnhint{color:var(--err)}
-#viewer{position:fixed;inset:0;z-index:30;background:#000;display:none;flex-direction:column}
-#viewer.on{display:flex}
-#viewer .vimg{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
-#viewer img{max-width:100%;max-height:100%;object-fit:contain}
-#viewer .vbar{display:flex;gap:.4rem;padding:.5rem;padding-bottom:calc(.5rem + env(safe-area-inset-bottom));background:#111;color:#ddd;flex-wrap:wrap;align-items:center}
-#viewer .vbar .btn{background:#222;color:#eee;border-color:#333}
-#vmeta{font-size:.78rem;color:#bbb;width:100%}
-.muted{color:var(--muted)}
-.small{font-size:.85rem}
-.hist{width:100%;max-width:480px;height:64px;display:block;background:var(--bg);border:1px solid var(--line);border-radius:6px;margin:.3rem 0}
-.hist rect{fill:var(--accent)}.hist rect.clip{fill:var(--err)}
-#focus-img{width:100%;max-width:640px;display:none;border-radius:8px;background:#000;image-rendering:pixelated}
-.events{list-style:none;margin:0;padding:0;font-size:.88rem}
-.events li{border-bottom:1px solid var(--line);padding:.3rem 0}
-.events li:last-child{border-bottom:0}
-.events .t{color:var(--muted);font-size:.8rem}
-input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
-</style>
-{% endraw %}
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/trellis.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/cam.css?v={{ asset_v }}">
 </head>
-<body>
-<header><div class="bar"><span id="dot"></span><h1 id="title">Trellis Cam</h1><span class="small" id="hdr-next"></span></div></header>
-<nav>
-  <button data-tab="live" class="on">Live</button>
-  <button data-tab="status">Status</button>
-  <button data-tab="settings">Settings</button>
-  <button data-tab="gallery">Gallery</button>
+<body class="page-main" data-v="{{ asset_v }}">
+{% macro ic(n) %}<svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg?v={{ asset_v }}#i-{{ n }}"/></svg>{% endmacro %}
+<header class="cam-head"><div class="tt-bar">
+  <a class="tt-home" href="/?nosetup=1" title="Trellis Cam"><svg class="mark" aria-hidden="true" focusable="false"><use href="/static/icons.svg?v={{ asset_v }}#i-mark"/></svg><span>Trellis</span></a>
+  <h1 id="title">Cam</h1>
+  <span class="st-pill" id="st-pill" role="status"></span>
+</div></header>
+<nav class="tabs" aria-label="Pages">
+  <button data-tab="live" class="on">{{ ic("live") }}Live</button>
+  <button data-tab="status">{{ ic("status") }}Status</button>
+  <button data-tab="settings">{{ ic("gear") }}Settings</button>
+  <button data-tab="gallery">{{ ic("image") }}Gallery</button>
 </nav>
 <main>
   <div id="notices"></div>
@@ -105,7 +36,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         <div id="live-msg">Live view is off.<br>Tap <b>Start live view</b> to aim and focus.</div>
       </div>
       <div class="row" style="margin-top:.6rem">
-        <button class="btn primary grow" id="live-toggle">Start live view</button>
+        <button class="btn primary grow" id="live-toggle">{{ ic("live") }}<span class="lbl">Start live view</span></button>
         <button class="btn" id="grid-toggle" title="Rule-of-thirds grid">Grid</button>
         <button class="btn" id="big-toggle" title="Full screen">Full screen</button>
       </div>
@@ -114,26 +45,27 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         <button class="btn primary" id="roi-save" disabled>Save patch</button>
         <button class="btn" id="roi-cancel">Cancel</button>
       </div>
+      <p class="small muted" id="live-note" hidden></p>
       <p class="hint" id="live-hint">The stream stops automatically when you leave this tab or lock the phone. Live view uses the camera; scheduled captures still run.</p>
     </div>
     <div class="card">
       <h2>Quick actions</h2>
       <div class="row">
-        <button class="btn primary" data-act="capture">Capture now</button>
-        <button class="btn" data-act="pause" id="pause-btn">Pause schedule</button>
+        <button class="btn primary" data-act="capture">{{ ic("camera") }}Capture now</button>
+        <button class="btn" data-act="pause" id="pause-btn">{{ ic("pause") }}<span class="lbl">Pause schedule</span></button>
       </div>
       <p class="small muted" id="quick-status"></p>
     </div>
     <div class="card">
-      <h2>Exposure check</h2>
-      <div class="row"><button class="btn" data-check="exposure">Check exposure</button><span class="small muted">No photo is saved.</span></div>
+      <h2>{{ ic("sun") }}Exposure check</h2>
+      <div class="row"><button class="btn" data-check="exposure">{{ ic("sun") }}Check exposure</button><span class="small muted">No photo is saved.</span></div>
       <div class="exp-result"></div>
       <p class="hint">Do this before <b>Calibrate &amp; lock</b> with the grow lights at their normal level. The histogram should not pile up at the right edge (clipped highlights lose leaf detail and colour).</p>
     </div>
     <div class="card">
-      <h2>Focus check</h2>
+      <h2>{{ ic("focus") }}Focus check</h2>
       <div class="row">
-        <button class="btn" id="focus-btn">Focus check</button>
+        <button class="btn" id="focus-btn">{{ ic("focus") }}Focus check</button>
         <button class="btn" id="lens-minus" title="Lens position -0.1 dioptre (focus further away)">&minus;0.1</button>
         <button class="btn" id="lens-plus" title="Lens position +0.1 dioptre (focus closer)">+0.1</button>
       </div>
@@ -145,32 +77,33 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
 
   <section id="tab-status">
     <div class="card">
-      <h2>Last capture</h2>
-      <a id="last-link" href="#"><img id="last-thumb" alt="No capture yet"></a>
+      <h2>{{ ic("image") }}Last capture</h2>
+      <a id="last-link" href="#"><img id="last-thumb" alt="Last capture"></a>
       <dl class="kv" id="last-kv"></dl>
       <div id="last-hist"></div>
     </div>
     <div class="card">
-      <h2>Status</h2>
+      <h2>{{ ic("status") }}Status</h2>
       <dl class="kv" id="status-kv"></dl>
       <p class="small warnhint" id="calib-focus-warn" hidden></p>
+      <p class="small muted" id="net-summary" hidden></p>
     </div>
     <div class="card" id="aa-card">
-      <h2>Automatic adjustment</h2>
+      <h2>{{ ic("sun") }}Automatic adjustment</h2>
       <dl class="kv" id="aa-kv"></dl>
       <p class="small warnhint" id="aa-st-warn"></p>
       <div class="row">
-        <button class="btn" data-aa="lock">Set colour &amp; lock</button>
+        <button class="btn" data-aa="lock">{{ ic("lock") }}Set colour &amp; lock</button>
         <button class="btn" data-aa="recal">Recalibrate now</button>
       </div>
       <p class="hint" id="aa-st-raw"></p>
     </div>
     <div class="card" id="usb-card" style="display:none">
-      <h2>USB stick</h2>
+      <h2>{{ ic("usb") }}USB stick</h2>
       <dl class="kv" id="usb-kv"></dl>
       <div class="row">
-        <button class="btn" id="usb-eject">Eject USB stick</button>
-        <button class="btn" id="usb-mount" style="display:none">Mount USB stick</button>
+        <button class="btn danger" id="usb-eject">{{ ic("eject") }}Eject USB stick</button>
+        <button class="btn" id="usb-mount" style="display:none">{{ ic("usb") }}Mount USB stick</button>
         <button class="btn" id="usb-migrate" style="display:none">Move photos from SD to USB</button>
       </div>
       <p class="small" id="usb-msg"></p>
@@ -179,11 +112,11 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     <div class="card">
       <h2>Actions</h2>
       <div class="row">
-        <button class="btn primary" data-act="capture">Capture now</button>
-        <button class="btn" data-act="calibrate">Calibrate &amp; lock</button>
-        <button class="btn" data-act="pause" id="pause-btn2">Pause schedule</button>
-        <a class="btn" href="/setup">Setup wizard</a>
-        <a class="btn" href="/calibrate" title="Scale, lens distortion, colour chart and flat-field shots for measurements">Measurement calibration</a>
+        <button class="btn primary" data-act="capture">{{ ic("camera") }}Capture now</button>
+        <button class="btn" data-act="calibrate">{{ ic("lock") }}Calibrate &amp; lock</button>
+        <button class="btn" data-act="pause" id="pause-btn2">{{ ic("pause") }}<span class="lbl">Pause schedule</span></button>
+        <a class="btn" href="/setup">{{ ic("steps") }}Setup wizard</a>
+        <a class="btn" href="/calibrate" title="Scale, lens distortion, colour chart and flat-field shots for measurements">{{ ic("ruler") }}Measurement calibration</a>
       </div>
       <div class="row" style="margin-top:.5rem">
         <span class="small muted">Lock only:</span>
@@ -195,27 +128,27 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       <p class="small"><a href="/download/captures.csv">Download captures.csv</a> · <a href="/download/events.csv">events.csv</a></p>
     </div>
     <div class="card">
-      <h2>Event log</h2>
+      <h2>{{ ic("history") }}Event log</h2>
       <ul class="events" id="events"><li class="muted">—</li></ul>
       <p class="hint">Calibrations, settings changes, pauses, clock corrections and restarts: anything that can cause a jump in the data. Saved to events.csv.</p>
     </div>
   </section>
 
   <section id="tab-settings">
-    <form id="settings" class="card" autocomplete="off">
+    <form id="settings" class="card" autocomplete="off" novalidate>
       <fieldset><legend>Schedule</legend>
         <div class="chk"><input type="checkbox" id="s-enabled" data-path="schedule.enabled" data-type="bool"><label for="s-enabled">Scheduled capture enabled</label></div>
         <div class="f"><label for="s-interval">Interval (seconds)</label><input type="number" id="s-interval" min="10" step="1" inputmode="numeric" data-path="schedule.interval_seconds" data-type="int"><span class="hint" id="s-interval-h"></span></div>
         <div class="chk"><input type="checkbox" id="s-hours-on"><label for="s-hours-on">Only capture between these local times</label></div>
         <div class="two"><div class="f"><label for="s-h0">From</label><input type="time" id="s-h0"></div><div class="f"><label for="s-h1">Until</label><input type="time" id="s-h1"></div></div>
         <div class="chk"><input type="checkbox" id="s-dark" data-path="schedule.skip_dark.enabled" data-type="bool"><label for="s-dark">Skip scheduled photos when it's dark (lights off)</label></div>
-        <div class="two"><div class="f"><label for="s-dark-b">Min. brightness (0–255)</label><input type="number" id="s-dark-b" min="0" max="255" step="1" inputmode="decimal" data-path="schedule.skip_dark.min_brightness" data-type="float"></div><div class="f"><label for="s-dark-l">Min. light (lux)</label><input type="number" id="s-dark-l" min="0" step="0.5" inputmode="decimal" data-path="schedule.skip_dark.min_lux" data-type="float"></div></div>
+        <div class="two"><div class="f"><label for="s-dark-b">Min. brightness (0–255)</label><input type="number" id="s-dark-b" min="0" max="255" step="1" inputmode="decimal" data-path="schedule.skip_dark.min_brightness" data-type="float"></div><div class="f"><label for="s-dark-l">Min. light (lux)</label><input type="number" id="s-dark-l" min="0" step="any" inputmode="decimal" data-path="schedule.skip_dark.min_lux" data-type="float"></div></div>
         <span class="hint" id="s-dark-h"></span>
       </fieldset>
       <fieldset id="aa-fs"><legend>Automatic adjustment (colour, brightness, focus)</legend>
         <div class="row">
-          <button class="btn primary" type="button" data-aa="lock">Set colour &amp; lock</button>
-          <div class="chk"><input type="checkbox" id="aa-card"><label for="aa-card">A grey or white card is under the camera</label></div>
+          <button class="btn primary" type="button" data-aa="lock">{{ ic("lock") }}Set colour &amp; lock</button>
+          <div class="chk"><input type="checkbox" id="aa-card-chk"><label for="aa-card-chk">A grey or white card is under the camera</label></div>
         </div>
         <p class="hint">One tap: the camera measures colour and brightness, then locks them. Tip: for a neutral result, hold any grey or white card flat under the camera during this step, then remove it.</p>
         <div class="f"><label for="aa-wb">White balance (colour)</label><select id="aa-wb" data-path="camera.auto_adjust.white_balance"><option value="locked">locked (recommended)</option><option value="daily">daily: for changing light</option><option value="reference">reference: advanced, grey card in view</option><option value="auto">auto: not for research</option></select><span class="hint" id="aa-wb-h"></span></div>
@@ -237,7 +170,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         <div class="f"><label for="e-mode">Mode</label><select id="e-mode" data-path="camera.exposure.mode"><option value="auto">auto</option><option value="manual">manual</option></select></div>
         <div class="two">
           <div class="f"><label for="e-us">Exposure time (µs)</label><input type="number" id="e-us" min="1" step="1" inputmode="numeric" data-path="camera.exposure.exposure_time_us" data-type="int"></div>
-          <div class="f"><label for="e-gain">Analogue gain</label><input type="number" id="e-gain" min="1" step="0.01" inputmode="decimal" data-path="camera.exposure.analogue_gain" data-type="float"></div>
+          <div class="f"><label for="e-gain">Analogue gain</label><input type="number" id="e-gain" min="1" step="any" inputmode="decimal" data-path="camera.exposure.analogue_gain" data-type="float"></div>
         </div>
         <div class="row"><button class="btn" type="button" data-check="exposure">Check exposure</button><span class="hint">Checks the <i>saved</i> settings (save first).</span></div>
         <div class="exp-result"></div>
@@ -245,13 +178,13 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       <fieldset><legend>White balance</legend>
         <div class="f"><label for="w-mode">Mode</label><select id="w-mode" data-path="camera.white_balance.mode"><option value="auto">auto</option><option value="manual">manual</option></select></div>
         <div class="two">
-          <div class="f"><label for="w-r">Red gain</label><input type="number" id="w-r" min="0" step="0.01" inputmode="decimal" data-path="camera.white_balance.colour_gains.0" data-type="float"></div>
-          <div class="f"><label for="w-b">Blue gain</label><input type="number" id="w-b" min="0" step="0.01" inputmode="decimal" data-path="camera.white_balance.colour_gains.1" data-type="float"></div>
+          <div class="f"><label for="w-r">Red gain</label><input type="number" id="w-r" min="0" step="any" inputmode="decimal" data-path="camera.white_balance.colour_gains.0" data-type="float"></div>
+          <div class="f"><label for="w-b">Blue gain</label><input type="number" id="w-b" min="0" step="any" inputmode="decimal" data-path="camera.white_balance.colour_gains.1" data-type="float"></div>
         </div>
       </fieldset>
       <fieldset><legend>Focus</legend>
         <div class="f"><label for="f-mode">Mode</label><select id="f-mode" data-path="camera.focus.mode"><option value="auto">auto (focus before each shot)</option><option value="continuous">continuous</option><option value="manual">manual</option></select></div>
-        <div class="f"><label for="f-lens">Lens position (dioptres = 1 / distance in m)</label><input type="number" id="f-lens" min="0" max="15" step="0.05" inputmode="decimal" data-path="camera.focus.lens_position" data-type="float"><span class="hint" id="f-lens-h"></span></div>
+        <div class="f"><label for="f-lens">Lens position (dioptres = 1 / distance in m)</label><input type="number" id="f-lens" min="0" max="15" step="any" inputmode="decimal" data-path="camera.focus.lens_position" data-type="float"><span class="hint" id="f-lens-h"></span></div>
       </fieldset>
       <fieldset><legend>Image</legend>
         <div class="f"><label for="i-id">Camera ID (used in file names)</label><input type="text" id="i-id" data-path="camera_id" autocapitalize="off" spellcheck="false"></div>
@@ -271,14 +204,30 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         <div class="chk"><input type="checkbox" id="u-mig" data-path="storage.usb.auto_migrate" data-type="bool"><label for="u-mig">Move photos from the SD card to a stick automatically</label></div>
         <span class="hint">Plug in any USB stick (exFAT recommended, formatting optional). With several sticks, the one with the most free space is used; when it is full the next one takes over.</span>
       </fieldset>
-      <div class="row"><button class="btn primary grow" type="submit">Save settings</button><button class="btn" type="button" id="settings-reload">Reset</button></div>
+      <div class="row"><button class="btn primary grow" type="submit">{{ ic("shield") }}Save settings</button><button class="btn" type="button" id="settings-reload">Reset</button></div>
       <p class="small" id="settings-msg"></p>
       <p class="hint" id="auto-values"></p>
     </form>
+    <div class="card" id="net-card">
+      <h2>{{ ic("wifi") }}Connectivity</h2>
+      <div class="sw-row">
+        {{ ic("wifi") }}
+        <div class="sw-txt"><b id="net-hs-label">Hotspot</b><span id="net-hs-info">Checking…</span></div>
+        <button type="button" class="sw" id="net-hs" role="switch" aria-checked="false" aria-labelledby="net-hs-label" aria-describedby="net-hs-info" disabled></button>
+      </div>
+      <div class="sw-row">
+        {{ ic("bluetooth") }}
+        <div class="sw-txt"><b id="net-ble-label">Bluetooth</b><span id="net-ble-info">Checking…</span></div>
+        <button type="button" class="sw" id="net-ble" role="switch" aria-checked="false" aria-labelledby="net-ble-label" aria-describedby="net-ble-info" disabled></button>
+      </div>
+      <dl class="kv" id="net-kv" style="margin-top:.5rem"></dl>
+      <p class="small" id="net-msg" role="status" aria-live="polite"></p>
+      <p class="hint">Hotspot: the camera makes its own Wi-Fi network (open <span class="net-url-hs">10.42.0.1</span> after joining it). Off: it joins your saved Wi-Fi network instead (open <span class="net-url-local">camera.local</span>). The camera has one Wi-Fi radio, so switching drops whoever is connected over Wi-Fi. Bluetooth lets you switch the hotspot on from your phone (Bluetooth page / nRF Connect) when you cannot reach this page. Safety rule: the hotspot-at-boot and Bluetooth can't both be off, so a power cycle always gives you a way back in.</p>
+    </div>
     <div class="card">
       <h2>Copy settings to another camera</h2>
       <div class="row">
-        <a class="btn" href="/api/config/export" download>Export settings</a>
+        <a class="btn" href="/api/config/export" download>{{ ic("save") }}Export settings</a>
         <a class="btn" href="/api/config/export?format=json" download>JSON</a>
       </div>
       <div class="f" style="margin-top:.6rem"><label for="import-file" class="small muted">Import a settings file (camera + schedule; camera ID, storage and network settings are not changed):</label>
@@ -289,12 +238,12 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
 
   <section id="tab-gallery">
     <div class="card" id="days-card">
-      <h2>Days</h2>
+      <h2>{{ ic("calendar") }}Days</h2>
       <ul class="days" id="days"></ul>
       <p class="small" style="margin:.6rem 0 0">Logs: <a href="/download/captures.csv">captures.csv</a> · <a href="/download/skipped.csv">skipped.csv</a> · <a href="/download/events.csv">events.csv</a> <span class="muted">(also inside every day ZIP under _meta/)</span></p>
     </div>
     <div class="card" id="day-card" style="display:none">
-      <div class="row" style="margin-bottom:.6rem"><button class="btn" id="day-back">&larr; Days</button><b class="grow" id="day-title"></b><a class="btn" id="day-zip" href="#">ZIP</a><a class="btn" id="day-zip-raw" href="#" style="display:none" title="ZIP including the RAW .dng files (large)">ZIP + RAW</a></div>
+      <div class="row" style="margin-bottom:.6rem"><button class="btn" id="day-back">&larr; Days</button><b class="grow" id="day-title"></b><a class="btn" id="day-zip" href="#">{{ ic("save") }}ZIP</a><a class="btn" id="day-zip-raw" href="#" style="display:none" title="ZIP including the RAW .dng files (large)">{{ ic("save") }}ZIP + RAW</a></div>
       <div class="thumbs" id="thumbs"></div>
     </div>
   </section>
@@ -305,7 +254,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   <div class="vbar">
     <button class="btn" id="v-prev">&larr;</button>
     <button class="btn" id="v-next">&rarr;</button>
-    <a class="btn" id="v-dl" href="#">Download</a>
+    <a class="btn" id="v-dl" href="#">{{ ic("save") }}Download</a>
     <a class="btn" id="v-raw" href="#" style="display:none">DNG</a>
     <span class="grow"></span>
     <button class="btn" id="v-close">Close</button>
@@ -313,8 +262,9 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   </div>
 </div>
 
-{% raw %}
 <script src="/static/alerts.js"></script>
+<script src="/static/clock.js?v={{ asset_v }}"></script>
+{% raw %}
 <script>
 (function () {
   "use strict";
@@ -323,10 +273,15 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   var CLOCK_RECHECK_MS = 5 * 60 * 1000;   /* re-check Pi vs phone clock while the page is open */
   var CLIP_WARN_HIGH = 1.0, CLIP_WARN_LOW = 5.0;   /* % of pixels; same as capture.py */
   var state = { status: null, cfg: null, tab: "live", live: false, liveMode: "mjpeg", liveTimer: null,
+                liveFrameTimer: null, liveGotFrame: false, liveBlocked: false, pausedSince: undefined,
                 resumeLive: false, clockChecked: false, lastClockCheck: 0, frames: [], vIndex: -1, day: null,
                 focusUrl: null };
 
   function $(id) { return document.getElementById(id); }
+  /* A decorative icon from the sprite (static/icons.svg, tools/make_cam_icons.py), and a button label beside one. */
+  var ICONS = "/static/icons.svg?v=" + encodeURIComponent(document.body.getAttribute("data-v") || "");
+  function ic(n) { return "<svg class='ic' aria-hidden='true' focusable='false'><use href='" + ICONS + "#i-" + n + "'/></svg>"; }
+  function setLabel(el, text) { var l = el.querySelector(".lbl"); if (l) { l.textContent = text; } else { el.textContent = text; } }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 
@@ -344,13 +299,30 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
 
   if (window.TrellisAlerts) { window.TrellisAlerts.managed(); }  // the banner follows this page's status poll
 
-  function notice(msg, kind, id) {
+  /* A banner at the top of every tab; with an id it stays until cleared (notice("", "", id)).
+     btn: optional {label, onClick, primary} for an action button inside it. */
+  function notice(msg, kind, id, btn) {
     var box = $("notices"), el = id ? document.getElementById("n-" + id) : null;
     if (!msg) { if (el) { el.parentNode.removeChild(el); } return; }
+    var key = (kind || "") + "|" + msg + "|" + (btn ? btn.label : "");
+    if (el && el.getAttribute("data-k") === key) { return el; }   /* unchanged: keep the button (and its focus) */
     if (!el) { el = document.createElement("div"); if (id) { el.id = "n-" + id; } box.appendChild(el); }
+    el.setAttribute("data-k", key);
     el.className = "notice " + (kind || "ok");
-    el.textContent = msg;
+    el.innerHTML = "<span>" + ic(/warn|err/.test(kind || "") ? "alert" : "shield") + esc(msg) + "</span>";
+    if (btn) {
+      var row = document.createElement("div"), b = document.createElement("button");
+      row.className = "nbtn"; b.type = "button"; b.className = "btn" + (btn.primary ? " primary" : "");
+      b.innerHTML = (btn.icon ? ic(btn.icon) : "") + esc(btn.label);
+      b.addEventListener("click", function () { btn.onClick(b); });
+      row.appendChild(b); el.appendChild(row);
+    }
     if (!id) { setTimeout(function () { if (el.parentNode) { el.parentNode.removeChild(el); } }, 6000); }
+    return el;
+  }
+  function hhmm(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
   function fmtTime(iso) {
@@ -403,9 +375,17 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       (w ? "<b style='color:var(--err)'>" + esc(w) + "</b> · " : "") + esc(clipText(hi, lo)) + "</div>";
   }
 
+  /* Icons for some status rows ("Disk free" shows the medium being saved to). */
+  var KV_ICONS = { "Schedule": "calendar", "Disk free": "storage", "SD card": "sd", "Pi clock": "clock",
+                   "Real-time clock": "clock", "Sensor temperature": "thermo", "Light (last frame)": "sun" };
+  function kvIcon(label) {
+    var n = KV_ICONS[label];
+    if (n === "storage") { n = state.status && state.status.storage_medium === "usb" ? "usb" : "sd"; }
+    return n ? ic(n) : "";
+  }
   function kv(el, rows) {
     el.innerHTML = rows.filter(function (r) { return r; }).map(function (r) {
-      return "<dt>" + esc(r[0]) + "</dt><dd>" + (r[2] ? r[1] : esc(r[1])) + "</dd>"; }).join("");
+      return "<dt>" + kvIcon(r[0]) + esc(r[0]) + "</dt><dd>" + (r[2] ? r[1] : esc(r[1])) + "</dd>"; }).join("");
   }
 
   /* ---------------------------------------------------------------- tabs */
@@ -416,9 +396,9 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     Array.prototype.forEach.call(document.querySelectorAll("main section"), function (s) {
       s.classList.toggle("on", s.id === "tab-" + name); });
     if (name !== "live") { stopLive(); }
-    if (name === "settings") { loadConfig(); }
+    if (name === "settings") { loadConfig(); loadNet(); }
     if (name === "gallery" && !state.day) { loadDays(); }
-    if (name === "status") { refreshStatus(); loadEvents(); }
+    if (name === "status") { refreshStatus(); loadEvents(); loadNet(); }
   }
   Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
     b.addEventListener("click", function () { showTab(b.getAttribute("data-tab")); }); });
@@ -426,13 +406,49 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   /* ---------------------------------------------------------------- live view */
   var img = $("live-img");
   function setLiveUi() {
-    $("live-toggle").textContent = state.live ? "Stop live view" : "Start live view";
+    setLabel($("live-toggle"), state.live ? "Stop live view" : "Start live view");
     $("live-msg").style.display = state.live ? "none" : "";
+  }
+  /* Antivirus web shields and proxies (e.g. Sophos) can buffer the endless MJPEG stream so the
+     browser never shows a frame: without a first frame within LIVE_FIRST_FRAME_MS, switch to
+     snapshots (/api/preview.jpg) and remember that for this browser session. */
+  var LIVE_FIRST_FRAME_MS = 2500, LIVE_MODE_KEY = "trellisLiveMode";
+  try { if (sessionStorage.getItem(LIVE_MODE_KEY) === "snapshot") { state.liveMode = "snapshot"; state.liveBlocked = true; } } catch (e) { /* private mode */ }
+  function liveNote() {
+    var n = $("live-note");
+    n.hidden = state.liveMode !== "snapshot" || !state.liveBlocked;
+    if (!n.hidden && !n.firstChild) {
+      n.innerHTML = "Using snapshot mode (stream blocked). <button type='button' class='btn small' id='live-retry'>Try the stream again</button>";
+      $("live-retry").addEventListener("click", function () {
+        try { sessionStorage.removeItem(LIVE_MODE_KEY); } catch (e) { /* private mode */ }
+        state.liveMode = "mjpeg"; state.liveBlocked = false; n.hidden = true;
+        if (state.live) { stopLive(); }
+        startLive();
+      });
+    }
+  }
+  function useSnapshots() {
+    state.liveMode = "snapshot"; state.liveBlocked = true;
+    try { sessionStorage.setItem(LIVE_MODE_KEY, "snapshot"); } catch (e) { /* private mode */ }
+    liveNote(); pollSnapshot();
   }
   function startLive() {
     if (state.live) { return; }
+    if (state.liveMode === "snapshot" && !state.liveBlocked) { state.liveMode = "mjpeg"; }
     state.live = true; setLiveUi();
-    if (state.liveMode === "mjpeg") { img.src = "/live.mjpg?t=" + Date.now(); } else { pollSnapshot(); }
+    clearTimeout(state.liveFrameTimer);
+    if (state.liveMode === "mjpeg") {
+      state.liveGotFrame = false;
+      img.src = "/live.mjpg?t=" + Date.now();
+      state.liveFrameTimer = setTimeout(function () {
+        if (!(state.live && state.liveMode === "mjpeg" && !state.liveGotFrame && !(img.naturalWidth > 1))) { return; }
+        /* switch (and remember) only when the camera answers: then the stream itself is held back */
+        cameraReachable().then(function (up) {
+          if (!state.live || state.liveMode !== "mjpeg" || state.liveGotFrame || img.naturalWidth > 1) { return; }
+          if (up) { useSnapshots(); } else { liveOffline(); }
+        });
+      }, LIVE_FIRST_FRAME_MS);
+    } else { liveNote(); pollSnapshot(); }
     clearTimeout(state.liveTimer);
     state.liveTimer = setTimeout(function () {
       stopLive(); $("live-msg").innerHTML = "Live view stopped after 10 minutes.<br>Tap <b>Start live view</b> to continue.";
@@ -440,7 +456,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   }
   function stopLive() {
     if (!state.live) { return; }
-    state.live = false; clearTimeout(state.liveTimer);
+    state.live = false; clearTimeout(state.liveTimer); clearTimeout(state.liveFrameTimer);
     img.src = BLANK;  /* closes the MJPEG connection -> camera stream stops on the Pi */
     setLiveUi();
   }
@@ -450,18 +466,31 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     img.src = "/api/preview.jpg?w=" + w + "&t=" + Date.now();
   }
   img.addEventListener("load", function () {
+    if (state.live && state.liveMode === "mjpeg" && img.naturalWidth > 1) { state.liveGotFrame = true; }
     if (state.live && state.liveMode === "snapshot") { setTimeout(pollSnapshot, 300); }
   });
   img.addEventListener("error", function () {
     if (!state.live) { return; }
     if (state.liveMode === "mjpeg") {
-      state.liveMode = "snapshot";   /* some in-app / captive browsers can't show MJPEG */
-      $("live-hint").textContent = "Live stream unavailable in this browser — showing refreshed snapshots instead.";
-      pollSnapshot();
+      clearTimeout(state.liveFrameTimer);
+      cameraReachable().then(function (up) {
+        if (!state.live || state.liveMode !== "mjpeg") { return; }
+        if (!up) { liveOffline(); return; }
+        state.liveMode = "snapshot";   /* some in-app / captive browsers can't show MJPEG (this page only) */
+        $("live-hint").textContent = "Live stream unavailable in this browser — showing refreshed snapshots instead.";
+        pollSnapshot();
+      });
     } else {
       setTimeout(pollSnapshot, 2000);
     }
   });
+  function cameraReachable() {
+    return fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.ok; }, function () { return false; });
+  }
+  function liveOffline() {
+    stopLive();
+    $("live-msg").innerHTML = "Can't reach the camera.<br>Check your phone is on the camera's Wi-Fi, then tap <b>Start live view</b>.";
+  }
   $("live-toggle").addEventListener("click", function () { if (state.live) { stopLive(); } else { startLive(); } });
   $("grid-toggle").addEventListener("click", function () { $("grid").classList.toggle("on"); });
   $("big-toggle").addEventListener("click", function () { $("live-wrap").classList.toggle("big"); });
@@ -477,10 +506,20 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   /* ---------------------------------------------------------------- status */
   function renderStatus(st) {
     state.status = st;
-    $("title").textContent = "Trellis · " + (st.camera_id || "camera") + (st.mock ? " (mock)" : "");
-    var dot = $("dot"); dot.className = st.error ? "error" : (st.enabled ? "" : "paused");
-    $("hdr-next").textContent = st.enabled ? (st.next_capture_utc ? "next " + fmtRel(st.next_capture_utc) : "") : "paused";
-    ["pause-btn", "pause-btn2"].forEach(function (id) { $(id).textContent = st.enabled ? "Pause schedule" : "Resume schedule"; });
+    $("title").textContent = "Cam · " + (st.camera_id || "camera") + (st.mock ? " (mock)" : "");
+    var pill = $("st-pill");
+    pill.className = "st-pill" + (st.error ? " error" : st.enabled ? "" : " paused");
+    pill.innerHTML = st.error ? "Error" : !st.enabled ? "Paused" :
+      st.next_capture_utc ? "<span class='long'>Running · </span>next " + esc(hhmm(st.next_capture_utc)) : "Running";
+    pill.title = st.error ? "Camera error: " + st.error : !st.enabled ? "Scheduled photos are paused" :
+      st.next_capture_utc ? "Scheduled photos are running; next " + fmtRel(st.next_capture_utc) : "Scheduled photos are running";
+    renderPaused(st);
+    ["pause-btn", "pause-btn2"].forEach(function (id) {
+      var b = $(id), want = st.enabled ? "pause" : "play";
+      setLabel(b, st.enabled ? "Pause schedule" : "Resume schedule");
+      var u = b.querySelector("use");
+      if (u && b.getAttribute("data-ic") !== want) { b.setAttribute("data-ic", want); u.setAttribute("href", ICONS + "#i-" + want); }
+    });
 
     var lc = st.last_capture;
     if (lc) {
@@ -531,7 +570,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         (st.storage_estimate.days_remaining != null ? " · " + fmtLeft(st.storage_estimate.days_remaining) + " left" : "")] : null,
       ["Disk free", (st.disk_free_mb == null ? "—" : fmtFree(st.disk_free_mb)) + (st.storage_medium ? " (" + ((st.storage && st.storage.active_name) || mediumName(st.storage_medium)) + ")" : "")],
       st.storage ? ["Saving to", mediumName(st.storage.active) + (st.storage.warning ? " — <b style='color:var(--warn,#b07000)'>" + esc(st.storage.warning) + "</b>" : ""), true] : null,
-      ["Pi clock", fmtTime(st.now_utc) + (st.time_synced ? " (NTP synced)" : " (not NTP synced)")],
+      ["Pi clock", fmtTime(st.now_utc) + clockRow(st)],
       st.timezone || st.utc_offset ? ["Pi time zone", (st.timezone || "?") + (st.utc_offset ? " (UTC" + st.utc_offset + ")" : "")] : null,
       st.rtc_present != null ? ["Real-time clock", st.rtc_present ? "present (/dev/rtc0)" : "none — the clock needs NTP or this phone after a power cut"] : null,
       ["Camera", st.mock ? "mock (no camera hardware)" : "Camera Module"],
@@ -597,7 +636,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       return [(s.active ? "★ " : "") + "Stick " + name, (s.free_mb != null ? fmtFree(s.free_mb) + " free of " + fmtFree(s.size_mb || 0) : "—") +
         (s.fstype ? " · " + esc(s.fstype) : "") + (s.active ? " · <b>saving here</b>" : s.usable ? " · standby" : " · " + esc(s.reason || "not usable")) +
         (s.days_remaining != null && s.usable ? " · " + fmtLeft(s.days_remaining) : "") +
-        (!s.active ? " <button class='btn small' data-eject='" + esc(s.key) + "'>Eject</button>" : ""), true];
+        (!s.active ? " <button class='btn small danger' data-eject='" + esc(s.key) + "'>" + ic("eject") + "Eject</button>" : ""), true];
     });
   }
   function renderUsb(sto) {
@@ -665,24 +704,45 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       function (r) { return "Moving " + r.total + " photos…"; });
   });
 
+  /* Camera clock vs this phone (static/clock.js): set automatically only when the camera clock is
+     clearly wrong and behind; otherwise ask, with a button (never automatic with NTP or an RTC). */
+  function clockPlan(st) {
+    return window.TrellisClock ? window.TrellisClock.plan(st, Date.now()) : { action: "none", reason: "unknown", drift: 0 };
+  }
+  function clockGap(p) { return window.TrellisClock.fmtDrift(Math.abs(p.drift)).slice(1) + (p.drift > 0 ? " behind" : " ahead of"); }
+  function clockRow(st) {
+    if (st.time_synced) { return " (NTP synced)"; }
+    var p = clockPlan(st);
+    return p.reason === "unknown" ? " (not NTP synced)" : p.action === "none" ? " (not NTP synced; agrees with this phone)"
+      : " (not NTP synced; " + clockGap(p) + " this phone)";
+  }
   function checkClock(st) {
-    if (st.time_synced) { notice("", "", "clock"); return; }
-    var serverMs = st.server_epoch_ms || Date.parse(st.now_utc);
-    var drift = (Date.now() - serverMs) / 1000;
-    if (Math.abs(drift) <= 5) {
-      notice("The Pi clock is not NTP-synced, but it agrees with this phone (within 5 s).", "warn", "clock");
+    var p = clockPlan(st);
+    if (p.action === "none") { notice("", "", "clock"); return; }
+    if (p.action === "auto") {
+      window.TrellisClock.set(false).then(function (r) {
+        if (r.set) {
+          notice("The camera clock was " + clockGap(p) + " this phone and has been set from it. Check your phone shows the correct time.", "warn", "clock");
+          loadEvents(); refreshStatus();
+        } else { askClock(p, r.reason); }
+      }).catch(function (e) { askClock(p, e.message); });
       return;
     }
-    api("/api/time", "POST", { epoch_ms: Date.now() }).then(function (r) {
-      if (r && r.set) {
-        notice("The Pi clock was off by " + Math.round(drift) + " s and has been set from this phone's clock. Check your phone shows the correct time.", "warn", "clock");
-        refreshStatus();
-      } else {
-        notice("Pi clock is not NTP-synced and differs from this phone by " + Math.round(drift) + " s. " + ((r && r.reason) || ""), "warn", "clock");
-      }
-    }).catch(function (e) {
-      notice("Pi clock is off by " + Math.round(drift) + " s and could not be corrected: " + e.message.replace(/\.$/, "") + ". Photo timestamps will be wrong.", "err", "clock");
-    });
+    askClock(p);
+  }
+  function askClock(p, why) {
+    var msg = p.reason === "ntp" ? "The camera clock is synchronised over the internet (NTP) but is " + clockGap(p) + " this phone: check the phone's clock."
+      : "The camera clock is " + clockGap(p) + " this phone" + (p.reason === "rtc" ? " (the camera has a real-time clock)" : "") + ".";
+    if (why) { msg += " " + String(why).replace(/\.?$/, "."); }
+    if (p.canSet) { msg += " If this phone shows the right time, set the camera clock from it."; }
+    notice(msg, "warn", "clock", p.canSet ? { label: "Set camera clock from this phone", icon: "clock", onClick: function (b) {
+      b.disabled = true;
+      window.TrellisClock.set(true).then(function (r) {
+        if (r.set) { notice("", "", "clock"); notice("Camera clock set from this phone.", "ok"); loadEvents(); refreshStatus(); }
+        else if (!r.cancelled) { notice("Camera clock not set: " + r.reason, "err"); }
+      }).catch(function (e) { notice("Camera clock not set: " + e.message, "err"); })
+        .then(function () { b.disabled = false; });
+    } } : null);
   }
 
   /* friendly names for every event the camera writes to events.csv (raw name kept in a tooltip) */
@@ -702,7 +762,9 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     auto_adjust_failed: "Auto-adjust failed", auto_adjust_recalibrate: "Auto-adjust restarted",
     focus_drift: "Focus drift detected", set_colour_lock: "Colour set & locked", setup: "Setup wizard",
     calibration_session_start: "Calibration session started", calibration_session: "Calibration session finished",
-    calibration_focus_lock: "Focus locked for measurement" };
+    calibration_focus_lock: "Focus locked for measurement",
+    hotspot_on: "Hotspot switched on", hotspot_off: "Hotspot switched off",
+    ble_on: "Bluetooth switched on", ble_off: "Bluetooth switched off" };
   function eventText(e) {
     var d = e.details || {}, t = EVENT_LABELS[e.event] || e.event, extra = "";
     if (e.event === "calibrate" || e.event === "auto_adjust_daily") {
@@ -727,9 +789,143 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   }
 
   function refreshStatus() {
-    return api("/api/status").then(renderStatus).catch(function (e) {
-      notice("Cannot reach the camera: " + e.message, "err", "conn"); throw e;
-    }).then(function () { notice("", "", "conn"); }, function () {});
+    return api("/api/status").then(renderStatus).then(function () { state.offline = false; notice("", "", "conn"); }, function (e) {
+      var network = e instanceof TypeError;   /* fetch() itself failed: no connection */
+      var pill = $("st-pill");
+      pill.className = "st-pill offline"; pill.textContent = "Offline"; pill.title = "The camera does not answer";
+      var ssid = net.st && net.st.hotspot && net.st.hotspot.active ? net.st.hotspot.ssid : net.st && net.st.wifi ? net.st.wifi.ssid : "";
+      notice(network ? "Lost connection to the camera. Is your phone still on the " + (ssid ? ssid + " " : "camera's ") + "Wi-Fi? Retrying…"
+        : "The camera answered with an error: " + e.message, "err", "conn",
+        { label: "Retry", icon: "refresh", onClick: function (b) { b.disabled = true; refreshStatus().then(function () { b.disabled = false; }); } });
+      state.offline = true;
+    });
+  }
+
+  /* ---------------------------------------------------------------- connectivity (hotspot / Bluetooth) */
+  var net = { st: null, busy: false, pending: false };
+  function netSaved(st) {
+    return (st.known_wifi_saved || []).map(function (w) { return w.ssid || w.name; }).filter(function (x) { return x; });
+  }
+  function netHost(st) { return (st.hostname || "camera").toLowerCase(); }
+  /* The camera's own addresses, with this page's scheme (plain HTTP; the camera has no HTTPS). */
+  var URL_HS = location.protocol + "//10.42.0.1";
+  function urlLocal(st) { return location.protocol + "//" + netHost(st) + ".local"; }
+  function renderNet(st) {
+    net.st = st;
+    var hsBtn = $("net-hs"), bleBtn = $("net-ble");
+    Array.prototype.forEach.call(document.querySelectorAll(".net-url-hs"), function (el) { el.textContent = URL_HS; });
+    Array.prototype.forEach.call(document.querySelectorAll(".net-url-local"), function (el) { el.textContent = urlLocal(st || {}); });
+    if (!st || !st.available) {
+      hsBtn.disabled = bleBtn.disabled = true;
+      $("net-hs-info").textContent = $("net-ble-info").textContent = "Not available";
+      $("net-kv").innerHTML = "";
+      $("net-msg").textContent = (st && st.reason) || "Network controls are not available.";
+      $("net-summary").hidden = true;
+      return;
+    }
+    var hs = st.hotspot || {}, ble = st.ble || {}, wifi = st.wifi || {}, saved = netSaved(st);
+    hsBtn.setAttribute("aria-checked", String(!!hs.active));
+    hsBtn.disabled = net.busy || net.pending || !hs.configured;
+    $("net-hs-info").textContent = !hs.configured ? "Not set up yet (once over SSH: sudo /opt/trellis-cam/hotspot.sh up <name> <password>)"
+      : hs.active ? "On: " + (hs.ssid || "?") + " · " + (hs.clients || 0) + " connected" + (hs.autoconnect ? " · starts at boot" : "")
+      : "Off" + (hs.autoconnect ? " (starts at boot)" : "") + (hs.ssid ? " · network name " + hs.ssid : "");
+    bleBtn.setAttribute("aria-checked", String(!!(ble.enabled || ble.active)));
+    bleBtn.disabled = net.busy || !ble.installed;
+    $("net-ble-info").textContent = !ble.installed ? "Not installed" : ble.active ? "On" + (ble.enabled ? "" : " (not at boot)") : (ble.enabled ? "Enabled, not running" : "Off");
+    kv($("net-kv"), [
+      ["Wi-Fi joined", wifi.ssid ? esc(wifi.ssid) : (hs.active ? "none (hotspot mode)" : "none")],
+      ["Saved Wi-Fi", saved.length ? esc(saved.join(", ")) : "none"],
+      st.ethernet ? ["Ethernet", "connected"] : null,
+      ["Address", hs.active ? esc(URL_HS) + " (hotspot)" : esc(urlLocal(st))]
+    ]);
+    var sum = hs.active ? "Hotspot on (" + (hs.ssid || "?") + ", " + (hs.clients || 0) + " connected)"
+      : wifi.ssid ? "Wi-Fi: " + wifi.ssid : st.ethernet ? "Ethernet" : "No network";
+    sum += " · Bluetooth " + (!ble.installed ? "not installed" : ble.active ? "on" : "off");
+    $("net-summary").textContent = sum; $("net-summary").hidden = false;
+  }
+  function loadNet() {
+    if (net.pending) { return Promise.resolve(); }
+    return api("/api/network").then(renderNet).catch(function (e) { renderNet({ available: false, reason: e.message }); });
+  }
+  /* What happens next, in words: shown before the hotspot is switched. */
+  function hotspotConfirmText(on, st) {
+    var hs = st.hotspot || {}, wifi = st.wifi || {}, saved = netSaved(st);
+    var hsName = hs.ssid || "the camera's hotspot";
+    if (on) {
+      if (st.client_via_hotspot) { return null; }
+      var t = (wifi.ssid ? "The camera leaves " + wifi.ssid + " in about 3 seconds" : "In about 3 seconds the camera")
+        + " and starts its own Wi-Fi network " + hsName + " (also at every boot).\n\n";
+      t += "This page will stop responding. On your phone, join " + hsName + " and open " + URL_HS;
+      if (st.ethernet) { t += "\n\n(Over Ethernet the camera stays reachable at " + urlLocal(st) + ".)"; }
+      return t + "\n\nSwitch the hotspot on?";
+    }
+    var where = saved.length ? saved.join(" or ") : "";
+    var t2 = st.client_via_hotspot
+      ? "Your phone will disconnect from " + hsName + " in about 3 seconds."
+      : "The hotspot " + hsName + " stops in about 3 seconds; phones connected to it are disconnected.";
+    if (where) {
+      t2 += "\n\nThe camera then joins " + where + ". Connect your phone to that network and open " + urlLocal(st);
+    } else {
+      t2 += "\n\nWARNING: no Wi-Fi network is saved on the camera. It will be reachable only over Bluetooth (switch the hotspot back on from the Bluetooth page)" + (st.ethernet ? " or Ethernet." : ".");
+    }
+    t2 += "\n\nThe hotspot no longer starts at boot; Bluetooth stays on so you can switch it back on.";
+    return t2 + "\n\nSwitch the hotspot off?";
+  }
+  function netSwitch(kind, on) {
+    var st = net.st;
+    if (!st || !st.available || net.busy) { return; }
+    var q = null;
+    if (kind === "hotspot") { q = hotspotConfirmText(on, st); }
+    else if (!on) { q = "Turn Bluetooth off? You will not be able to switch the hotspot on from your phone over Bluetooth. The hotspot still starts at every boot."; }
+    if (q && !confirm(q)) { return; }
+    net.busy = true; renderNet(st);
+    $("net-msg").textContent = "Switching…";
+    api("/api/network/" + kind, "POST", { on: on }).then(function (r) {
+      var msg = (r && r.message) || "Done.";
+      if (kind === "hotspot" && r && r.scheduled) {
+        net.pending = true;
+        msg += on ? " This page stops responding now: join " + ((st.hotspot || {}).ssid || "the hotspot") + " and open " + URL_HS
+          : (netSaved(st).length ? " Reconnect your phone to " + netSaved(st).join(" or ") + " and open " + urlLocal(st) : "");
+      }
+      $("net-msg").textContent = msg; notice(msg, "ok");
+      loadEvents();
+    }).catch(function (e) {
+      $("net-msg").innerHTML = "<span style='color:var(--err)'>" + esc(e.message) + "</span>";
+    }).then(function () {
+      net.busy = false;
+      if (net.pending) { renderNet(st); } else { loadNet(); }
+    });
+  }
+  $("net-hs").addEventListener("click", function () { netSwitch("hotspot", this.getAttribute("aria-checked") !== "true"); });
+  $("net-ble").addEventListener("click", function () { netSwitch("ble", this.getAttribute("aria-checked") !== "true"); });
+
+  /* ---------------------------------------------------------------- pause guard */
+  var PAUSE_Q = "Pause photos? No photos are taken until you tap Resume.";
+  function setSchedule(en) {
+    return api("/api/config", "POST", { schedule: { enabled: en } }).then(function (cfg) {
+      state.cfg = cfg; state.pausedSince = undefined;
+      notice(en ? "Photos resumed." : "Photos paused.", "ok");
+    });
+  }
+  /* While paused: a banner on every tab, "Photos PAUSED since HH:MM", with a Resume button.
+     The time is the latest schedule_paused event (looked up once per pause). */
+  function renderPaused(st) {
+    if (st.enabled) { state.pausedSince = undefined; notice("", "", "paused"); return; }
+    if (state.pausedSince === undefined) {
+      state.pausedSince = null;
+      api("/api/events?n=200").then(function (r) {
+        var ev = ((r && r.events) || []).filter(function (e) { return e.event === "schedule_paused"; });
+        state.pausedSince = ev.length ? ev[ev.length - 1].timestamp_utc : "";
+        if (state.status && !state.status.enabled) { renderPaused(state.status); }
+      }).catch(function () { state.pausedSince = ""; });
+    }
+    var since = state.pausedSince ? hhmm(state.pausedSince) : "";
+    notice("Photos PAUSED" + (since ? " since " + since : "") + ": no scheduled photos are taken.", "warn paused", "paused", {
+      label: "Resume photos", icon: "play", primary: true, onClick: function (b) {
+        b.disabled = true;
+        setSchedule(true).catch(function (e) { notice(e.message, "err"); })
+          .then(function () { b.disabled = false; loadEvents(); return refreshStatus(); });
+      } });
   }
 
   /* ---------------------------------------------------------------- actions */
@@ -761,9 +957,9 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
         });
       } else if (act === "pause") {
         var en = !(state.status && state.status.enabled);
+        if (!en && !confirm(PAUSE_Q)) { return; }
         busy(same, true);
-        p = api("/api/config", "POST", { schedule: { enabled: en } }).then(function (cfg) {
-          state.cfg = cfg; notice(en ? "Schedule resumed." : "Schedule paused.", "ok"); });
+        p = setSchedule(en);
       }
       p.catch(function (e) { notice(e.message, "err"); })
         .then(function () { busy(same, false); if (state.tab === "status") { loadEvents(); } return refreshStatus(); });
@@ -996,13 +1192,13 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       if (act === "lock") {
         if (!confirm("Set colour & lock: the camera measures colour and brightness for a few seconds, then locks them.\n\nThe lights must be on as during the experiment. A grey or white card under the camera gives the most neutral result.")) { return; }
         busy(same, true); notice("Measuring colour… a few seconds.", "ok");
-        p = api("/api/auto_adjust/set_colour_lock", "POST", { card: $("aa-card").checked }).then(function (cfg) {
+        p = api("/api/auto_adjust/set_colour_lock", "POST", { card: $("aa-card-chk").checked }).then(function (cfg) {
           var c = cfg && cfg.calibration;
           if (cfg) { delete cfg.calibration; state.cfg = cfg; fillForm(cfg); }
           if (c && c.warning) { notice(c.warning, "warn", "aalock"); }
           else if (c && c.settled === false) { notice("Locked, but the camera was still adjusting (flickering or changing light?). Try again with steady light.", "warn", "aalock"); }
           else { notice("", "", "aalock"); notice("Colour " + (c && c.parts && c.parts.indexOf("exposure") >= 0 ? "and brightness " : "") + "locked (" + (c && c.referenced === "card" ? "from the grey/white card" : "camera white balance") + ").", "ok"); }
-          $("aa-card").checked = false;
+          $("aa-card-chk").checked = false;
         });
       } else {
         busy(same, true);
@@ -1157,6 +1353,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
     }, { passive: true });
   })();
   document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $("live-wrap").classList.contains("big")) { $("live-wrap").classList.remove("big"); $("big-toggle").focus(); return; }
     if (!$("viewer").classList.contains("on")) { return; }
     if (e.key === "ArrowLeft") { openViewer(state.vIndex - 1); }
     else if (e.key === "ArrowRight") { openViewer(state.vIndex + 1); }

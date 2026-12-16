@@ -47,6 +47,11 @@
 #      storage had never been installed (then "false" was just the old default, saved by the web
 #      UI); if it had been installed, an explicit enabled: false is kept. Formatting a stick is
 #      optional: sudo bash device/usb_storage.sh prepare /dev/sdX
+#   8. Installs device/trellis-net.sh as the root-owned helper /usr/local/sbin/trellis-net and
+#      /etc/sudoers.d/trellis-net allowing <user> to run EXACTLY "trellis-net status",
+#      "trellis-net hotspot on|off" and "trellis-net ble on|off" (web UI Settings > Connectivity
+#      switches). With --no-ble the Bluetooth switch reports "not installed". The helper refuses
+#      any change that would leave neither the hotspot-at-boot nor Bluetooth on.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -59,6 +64,8 @@ USB_UNIT_DST="/etc/systemd/system/trellis-usb-mount.service"
 USB_RULE_DST="/etc/udev/rules.d/99-trellis-usb.rules"
 USB_SUDOERS_DST="/etc/sudoers.d/trellis-usb"
 USB_MOUNT_POINT="/media/trellis-usb"
+NET_HELPER="/usr/local/sbin/trellis-net"
+NET_SUDOERS_DST="/etc/sudoers.d/trellis-net"
 
 ORIG_ARGS=("$@")
 TARGET_USER="${SUDO_USER:-}"
@@ -81,7 +88,7 @@ while [ $# -gt 0 ]; do
         --ssid) SSID="${2:?--ssid needs a value}"; shift ;;
         --password) PASSWORD="${2:?--password needs a value}"; shift ;;
         --user) TARGET_USER="${2:?--user needs a value}"; shift ;;
-        -h|--help) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
     shift
@@ -186,6 +193,22 @@ else
     echo "warning: sudoers rule failed validation; clock setting from the UI will not work" >&2
 fi
 rm -f "$SUDOERS_TMP"
+
+echo "==> Network helper + sudoers rule (web UI Hotspot / Bluetooth switches)"
+install -m 0755 -o root -g root "$SCRIPT_DIR/trellis-net.sh" "$NET_HELPER.tmp"
+mv "$NET_HELPER.tmp" "$NET_HELPER"
+NET_SUDOERS_TMP="$(mktemp)"
+cat >"$NET_SUDOERS_TMP" <<NETSUDO
+# Installed by trellis-cam install.sh: the web UI reads the network state and switches the
+# hotspot / Bluetooth toggle. Exact argument lists only (no wildcards).
+$TARGET_USER ALL=(root) NOPASSWD: $NET_HELPER status, $NET_HELPER hotspot on, $NET_HELPER hotspot off, $NET_HELPER ble on, $NET_HELPER ble off
+NETSUDO
+if visudo -cqf "$NET_SUDOERS_TMP"; then
+    install -m 0440 -o root -g root "$NET_SUDOERS_TMP" "$NET_SUDOERS_DST"
+else
+    echo "warning: network sudoers rule failed validation; the Hotspot / Bluetooth switches will not work" >&2
+fi
+rm -f "$NET_SUDOERS_TMP"
 
 # storage.usb in config.yaml: one-time upgrade of a pre-plug-and-play file, --usb-label,
 # --no-usb-storage. Prints the effective label. Other keys are untouched.
@@ -336,6 +359,7 @@ echo "Done. Service status: $(systemctl is-active trellis-cam.service || true)"
 echo "  Logs:      journalctl -u trellis-cam -f"
 echo "  Web UI:    http://$(hostname).local/  (same network)  or  http://10.42.0.1/  (hotspot)"
 echo "  Hotspot:   sudo $APP_DIR/hotspot.sh up|down|status"
+echo "  Switches:  web UI Settings > Connectivity (Hotspot / Bluetooth); state: sudo trellis-net status"
 echo "  Health:    sudo bash $APP_DIR/diagnose.sh   (PASS/WARN/FAIL summary + support bundle)"
 if [ "$BLE" = 1 ]; then
     echo "  Bluetooth: journalctl -u trellis-ble -f   (PIN in /etc/trellis/ble.conf; new PIN: sudo bash $SCRIPT_DIR/ble/install_ble.sh --new-pin)"

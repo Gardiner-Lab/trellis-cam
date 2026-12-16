@@ -27,6 +27,7 @@
     s.id = "trellis-alerts-css";
     s.textContent = "#trellis-alerts{position:sticky;top:0;z-index:50;margin:0;padding:0}" +
       ".ta{display:flex;gap:.6rem;align-items:flex-start;padding:.65rem .9rem;font:inherit;font-size:.95rem;line-height:1.35;border-bottom:1px solid rgba(0,0,0,.15)}" +
+      ".ta .ic{flex:none;width:1.35em;height:1.35em;margin-top:.05em;--ic1:currentColor;--ic2:currentColor}" +
       ".ta b{display:block}.ta .ta-t{flex:1;min-width:0;overflow-wrap:anywhere}" +
       ".ta-critical{background:#b3261e;color:#fff}.ta-warning{background:#f6c343;color:#2b2100}.ta-ok{background:#1e7d32;color:#fff}" +
       ".ta button{flex:none;font:inherit;font-size:.85rem;padding:.3rem .7rem;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;min-height:36px}" +
@@ -52,6 +53,9 @@
     el.className = "ta ta-" + level;
     el.setAttribute("role", level === "critical" ? "alert" : "status");
     if (code) { el.setAttribute("data-code", code); }
+    /* decorative icon from the sprite (static/icons.svg): alert, or a tick for "resolved" */
+    el.innerHTML = "<svg class='ic' aria-hidden='true' focusable='false'><use href='/static/icons.svg?v=" + encodeURIComponent(document.body.getAttribute("data-v") || "") + "#i-" +
+      (level === "ok" ? "shield" : "alert") + "'/></svg>";
     var t = document.createElement("div");
     t.className = "ta-t";
     var b = document.createElement("b");

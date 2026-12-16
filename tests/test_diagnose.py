@@ -217,6 +217,39 @@ class BashTests(unittest.TestCase):
                 r = run_bash(f'DT_COMPATIBLE="{path.as_posix()}"; is_bcm2712 && echo yes || echo no')
                 self.assertEqual(r.stdout.decode().strip(), expect, path.name)
 
+    def published(self, journal: str) -> str:
+        r = run_bash("avahi_published_name", stdin=journal)
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        return r.stdout.decode("utf-8").strip()
+
+    def test_avahi_published_name(self):
+        ok = "Server startup complete. Host name is Trellis-CAM1.local. Local service cookie is 3141592.\n"
+        self.assertEqual(self.published(ok), "Trellis-CAM1.local")
+        # After a hotspot -> Wi-Fi switch (seen on a real Pi 5): the conflict renames the host.
+        conflict = ok + "Joining mDNS multicast group on interface wlan0.IPv4 with address 192.168.1.20.\n" \
+                        "Host name conflict, retrying with Trellis-CAM1-2\n"
+        self.assertEqual(self.published(conflict), "Trellis-CAM1-2.local")
+        renamed = conflict + "Server startup complete. Host name is Trellis-CAM1-2.local. Local service cookie is 1.\n"
+        self.assertEqual(self.published(renamed), "Trellis-CAM1-2.local")
+        # Restarted avahi-daemon: the real name again.
+        self.assertEqual(self.published(renamed + ok), "Trellis-CAM1.local")
+        self.assertEqual(self.published("Network interface enumeration completed.\n"), "")
+
+    def test_avahi_name_matches(self):
+        def m(host, pub):
+            return run_bash(f'avahi_name_matches "{host}" "{pub}" && echo y || echo n').stdout.decode().strip()
+        self.assertEqual(m("Trellis-CAM1", "Trellis-CAM1.local"), "y")
+        self.assertEqual(m("Trellis-CAM1", "trellis-cam1.local"), "y")
+        self.assertEqual(m("Trellis-CAM1", "Trellis-CAM1-2.local"), "n")
+        self.assertEqual(m("Trellis-CAM1", ""), "n")
+
+    def test_checks_network_helper_and_avahi(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        for needle in ('NET_HELPER="/usr/local/sbin/trellis-net"', 'NET_SUDOERS="/etc/sudoers.d/trellis-net"',
+                       '"Network helper"', '"Network sudoers rule"', "sudo systemctl restart avahi-daemon",
+                       "journalctl -u avahi-daemon -b"):
+            self.assertIn(needle, text)
+
 
 if __name__ == "__main__":
     unittest.main()
