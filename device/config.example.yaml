@@ -171,7 +171,8 @@ pots:
   # crop -> 24 pots x 144 photos/day = ~140-280 MB/day (size 384 or quality 85 roughly halves it).
   crops:
     enabled: true           # only acts when pots.enabled is true
-    margin: 0.15            # added on each side, as a fraction of the pot's larger side
+    margin: 0               # extra room on each side, as a fraction of the pot's larger side. 0 = the pot
+                            # itself, so neighbouring pots stay out; raise it (e.g. 0.15) once leaves outgrow the rim
     size: 512               # output square, px
     quality: 90             # JPEG quality 50-100
 

@@ -77,7 +77,7 @@ CONFIG_DEFAULTS = {
     # worker thread from the full-resolution JPEG; needs a reference layout.
     "crops": {
         "enabled": True,
-        "margin": 0.15,  # added on every side, as a fraction of the pot's larger bbox side
+        "margin": 0.0,  # extra room on every side, as a fraction of the pot's larger bbox side; 0 keeps neighbouring pots out
         "size": 512,  # output square side (px)
         "quality": 90,
     },
@@ -142,7 +142,7 @@ def _validate_crops(c) -> dict:
     if c is None:
         c = {}
     if not isinstance(c, dict):
-        raise ValueError("pots.crops must be a mapping like {enabled: true, margin: 0.15, size: 512}")
+        raise ValueError("pots.crops must be a mapping like {enabled: true, margin: 0, size: 512}")
     unknown = set(c) - set(CONFIG_DEFAULTS["crops"])
     if unknown:
         raise ValueError(f"pots.crops: unknown key(s) {', '.join(sorted(unknown))}")
@@ -325,7 +325,7 @@ def identify(dets: list, reference=None, size=None) -> dict:
             "extra": [dets[j] for j in extra], "reference": True, "shift_px": list(shift)}
 
 
-def crop_window(bbox, img_size, margin: float = 0.15, ref_size=None) -> list:
+def crop_window(bbox, img_size, margin: float = 0.0, ref_size=None) -> list:
     """Fixed square crop window [x1, y1, x2, y2] (ints, px of an img_size image) around a
     reference bbox (given in ref_size px; default img_size): side = larger bbox side x (1 + 2 x
     margin), centred on the bbox, shifted (not shrunk) to stay inside the frame; capped at the
@@ -345,7 +345,7 @@ def crop_window(bbox, img_size, margin: float = 0.15, ref_size=None) -> list:
     return [left, top, left + side, top + side]
 
 
-def crop_windows(reference, img_size, margin: float = 0.15) -> dict:
+def crop_windows(reference, img_size, margin: float = 0.0) -> dict:
     """{pot id: window} for every pot of the reference layout (present or not in this frame)."""
     if not reference or not reference.get("items"):
         return {}
@@ -369,7 +369,7 @@ def crop_paths(medium_dir, stem: str) -> list:
     return out
 
 
-def save_crops(photo: Path, reference: dict, margin: float = 0.15, size: int = 512, quality: int = 90,
+def save_crops(photo: Path, reference: dict, margin: float = 0.0, size: int = 512, quality: int = 90,
                out_root=None) -> int:
     """Crop every reference pot's fixed window from the full-resolution photo and save
     <out_root>/pots/<id>/<stem>.jpg (atomic; out_root defaults to the photo's folder). The windows

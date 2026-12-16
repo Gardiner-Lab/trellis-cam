@@ -260,7 +260,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(config_mod.DEFAULTS["pots"]["backend"], "auto")
         cfg = pots.validate_config(None)
         self.assertEqual(set(cfg), {"enabled", "backend", "model_path", "every_n_captures", "max_threads", "crops"})
-        self.assertEqual(cfg["crops"], {"enabled": True, "margin": 0.15, "size": 512, "quality": 90})
+        self.assertEqual(cfg["crops"], {"enabled": True, "margin": 0.0, "size": 512, "quality": 90})
 
     def test_validation(self):
         self.assertEqual(pots.validate_config({"max_threads": 4.0})["max_threads"], 4)
