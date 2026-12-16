@@ -293,6 +293,10 @@ def create_app(service) -> Flask:
     from .timelapse import make_blueprint as _timelapse_blueprint
 
     app.register_blueprint(_timelapse_blueprint(service))
+    # Leaf check: /api/leaves*, /leaves/crop/<pot>/<stem>.jpg, /leaves.js (leaves.py).
+    from .leaves import make_blueprint as _leaves_blueprint
+
+    app.register_blueprint(_leaves_blueprint(service))
 
     @app.get("/")
     def index():

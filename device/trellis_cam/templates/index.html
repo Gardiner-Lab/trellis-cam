@@ -299,6 +299,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
       <div class="thumbs" id="thumbs"></div>
     </div>
     <div class="card" id="tl-card" style="display:none"></div>
+    <div class="card" id="leaves-card" style="display:none"></div>
   </section>
 </main>
 
@@ -318,6 +319,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
 {% raw %}
 <script src="/static/alerts.js"></script>
 <script src="/timelapse.js"></script>
+<script src="/leaves.js"></script>
 <script>
   /* Day ZIPs: pot crops are included unless "Include pot crops" is unticked (?crops=0). */
   document.addEventListener("click", function (e) {
@@ -1180,6 +1182,7 @@ input[type=file]{font:inherit;font-size:.9rem;max-width:100%}
   /* ---------------------------------------------------------------- boot */
   refreshStatus().then(function () { if (state.status) { loadConfig(); loadAa(); } });
   if (location.hash === "#settings") { showTab("settings"); }   /* "Expert mode" link from /setup */
+  if (location.hash === "#gallery") { showTab("gallery"); }     /* link to the gallery cards (timelapse, leaf check) */
   setInterval(function () { if (!document.hidden) { refreshStatus(); } }, 10000);
 })();
 </script>

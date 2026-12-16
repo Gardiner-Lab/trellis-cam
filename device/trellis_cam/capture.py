@@ -48,6 +48,7 @@ from . import usb_storage
 from . import autoadjust
 from . import pots as pots_mod
 from . import timelapse as timelapse_mod
+from . import leaves as leaves_mod
 from .camera import MAX_AVERAGE_FRAMES, CaptureAborted, averaging_peak_mb, normalize_parts
 
 log = logging.getLogger(__name__)
@@ -739,6 +740,8 @@ class CaptureService:
         self.timelapse = timelapse_mod.TimelapseService(
             lambda: self.cfg, self.storage_roots, lambda: self.data_dir / timelapse_mod.TL_DIR,
             self.config_path.parent, log_event=self.log_event)
+        # Leaf check (leaves.py): reads leaf results from any medium; no model runs here.
+        self.leaves = leaves_mod.LeafCheck(self.storage_roots, lambda: self.data_dir)
         if self._cfg["storage"]["usb"]["enabled"]:
             self._refresh_usb(self._cfg)
         self.camera.configure(self._cfg["camera"], self._cfg["live"])
