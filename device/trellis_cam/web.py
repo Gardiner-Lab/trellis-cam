@@ -10,6 +10,7 @@ joined to the camera's hotspot.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import io
 import ipaddress
 import json
@@ -327,6 +328,17 @@ def create_app(service) -> Flask:
     from .network import make_blueprint as _network_blueprint
 
     app.register_blueprint(_network_blueprint(service))
+    # Picture-quality checks for the wizard and the Live tab: /api/quality/* (focus_tools.py:
+    # zone sharpness, tilt, haze, focus sweep, focus peaking; image_checks.py: glare, light
+    # evenness, flicker, camera shake, noise). Optional: the app starts without either module.
+    for _mod in ("focus_tools", "image_checks"):
+        try:
+            _m = importlib.import_module(f".{_mod}", __package__)
+            app.register_blueprint(_m.make_blueprint(service))
+        except ModuleNotFoundError:  # not in this build: those checks show "Not checked"
+            app.logger.info("picture-quality module %s not installed", _mod)
+        except Exception:  # broken module: never stops the camera page
+            app.logger.warning("picture-quality module %s failed to load", _mod, exc_info=True)
 
     @app.get("/")
     def index():

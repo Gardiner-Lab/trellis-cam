@@ -78,6 +78,66 @@ MAX_AVERAGE_FRAMES = 16  # uint16 accumulator: 16 * 255 = 4080 fits comfortably
 PREVIEW_MIN_INTERVAL_S = 0.3  # /api/preview.jpg: a JPEG this fresh is shared by all callers
 PREVIEW_LOCK_TIMEOUT_S = 15.0  # a preview request gives up after waiting this long for the camera
 PREVIEW_CACHE_WIDTHS = 4
+# Picture-quality bursts (image_checks.py): small consecutive frames for flicker / vibration /
+# noise analysis. Bounded so a burst never holds the camera lock for long or uses much RAM.
+MAX_BURST_FRAMES = 16
+MAX_BURST_WIDTH = 1280
+MAX_BURST_EVERY = 4
+
+
+def _luma_u8(rgb):
+    """uint8 luma (H, W) of a uint8 (H, W, 3) array (BT.601 weights, integer maths)."""
+    import numpy as np
+
+    a = rgb.astype(np.uint16)
+    return ((a[..., 0] * 77 + a[..., 1] * 150 + a[..., 2] * 29 + 128) >> 8).astype(np.uint8)
+
+
+# Focus tools (focus_tools.py): temporary lens moves of the focus sweep, per-zone crops.
+LENS_SETTLE_MAX_FRAMES = 10  # set_lens_override: frames to wait for the lens to reach the target
+LENS_SETTLE_TOL_D = 0.05  # reported LensPosition within this many dioptres = arrived
+
+
+def zone_boxes(width: int, height: int, grid: int, size: int) -> list:
+    """grid x grid (x0, y0, x1, y1) crop boxes of side <= ``size`` centred in each cell."""
+    out = []
+    for i in range(grid):
+        row = []
+        for j in range(grid):
+            cx0, cx1 = round(j * width / grid), round((j + 1) * width / grid)
+            cy0, cy1 = round(i * height / grid), round((i + 1) * height / grid)
+            s = max(1, min(int(size), cx1 - cx0, cy1 - cy0))
+            x0, y0 = (cx0 + cx1 - s) // 2, (cy0 + cy1 - s) // 2
+            row.append((x0, y0, x0 + s, y0 + s))
+        out.append(row)
+    return out
+
+
+def _luma_crop_f32(view, box):
+    """float32 luma (1/4 R + 1/2 G + 1/4 B: the same for BGR buffers) of one crop of an RGB view."""
+    import numpy as np
+
+    x0, y0, x1, y1 = box
+    c = view[y0:y1, x0:x1, :3].astype(np.float32)
+    return 0.25 * c[..., 0] + 0.5 * c[..., 1] + 0.25 * c[..., 2]
+
+
+def _defocus_strips(img: Image.Image, strips) -> Image.Image:
+    """Mock optics: Gaussian blur radius (720p px) per vertical strip, left to right."""
+    strips = list(strips or ())
+    if not strips or max(strips) <= 0.05:
+        return img
+    w, h = img.size
+    s = h / 720.0
+    out = img.copy()
+    blurred = {}
+    for k, b in enumerate(strips):
+        r = round(b * s, 2)
+        if r not in blurred:
+            blurred[r] = img.filter(ImageFilter.GaussianBlur(radius=r)) if r > 0.05 else img
+        x0, x1 = round(k * w / len(strips)), round((k + 1) * w / len(strips))
+        out.paste(blurred[r].crop((x0, 0, x1, h)), (x0, 0))
+    return out
 
 
 class CaptureAborted(Exception):
@@ -407,6 +467,38 @@ class Camera:
 
     def focus_crop(self, width: int = FOCUS_CROP_SIZE[0], height: int = FOCUS_CROP_SIZE[1]) -> tuple:
         """(JPEG bytes of a 1:1 full-resolution centre crop, metadata) for judging focus."""
+        raise NotImplementedError
+
+    def burst(self, n: int, width: int = 640, luma: bool = True, every: int = 1) -> list:
+        """[(small frame array, metadata)] of ``n`` frames for picture-quality checks (nothing is
+        saved). ``luma``: uint8 (H, W) luma, else uint8 (H, W, 3) RGB; at most ``width`` px wide
+        (<= MAX_BURST_WIDTH). ``every``: keep every k-th camera frame (spreads a burst over more
+        time). Generic fallback: repeated preview_image() calls (not strictly consecutive);
+        Picamera2Camera / MockCamera override it with real consecutive frames."""
+        import numpy as np
+
+        n = max(1, min(int(n), MAX_BURST_FRAMES))
+        width = max(16, min(int(width), MAX_BURST_WIDTH))
+        out = []
+        for _ in range(n):
+            img, md = self.preview_image(width)
+            arr = np.asarray(img.convert("RGB"))
+            out.append((_luma_u8(arr) if luma else arr, md))
+        return out
+
+    def zone_crops(self, grid: int = 3, size: int = 384) -> tuple:
+        """(grid x grid list of float32 luma arrays, metadata): a 1:1 full-resolution crop of side
+        <= ``size`` from the centre of each grid cell (focus_tools). Only the crops are copied."""
+        raise NotImplementedError
+
+    def lens_range(self):
+        """(min, max) lens position in dioptres, or None if the lens has no focus motor."""
+        return None
+
+    def set_lens_override(self, lens_position) -> None:
+        """Temporarily move the lens to ``lens_position`` dioptres (manual focus) without changing
+        the configuration; None returns to the configured focus. The focus sweep holds
+        ``self._lock`` around a series of moves."""
         raise NotImplementedError
 
     def close(self) -> None:
@@ -905,6 +997,79 @@ class Picamera2Camera(Camera):
         arr, md = self._grab_main(crop)
         return _encode_jpeg(Image.fromarray(arr), 92), md
 
+    def burst(self, n: int, width: int = 640, luma: bool = True, every: int = 1) -> list:
+        """Consecutive frames (see Camera.burst): the camera lock is held for the whole burst
+        (live view keeps running; preview / capture calls wait at most ~n x every frames), one
+        request is held at a time and only a strided subsample of each mapped main buffer is
+        copied (never the 12 MP frame)."""
+        import numpy as np
+
+        n = max(1, min(int(n), MAX_BURST_FRAMES))
+        width = max(16, min(int(width), MAX_BURST_WIDTH))
+        every = max(1, min(int(every), MAX_BURST_EVERY))
+        out = []
+        with self._lock:
+            if not self._started:
+                raise RuntimeError("camera not configured")
+            self._drop_frames()
+            for _ in range(n):
+                for _skip in range(every - 1):
+                    self.picam2.capture_metadata()
+                request = self.picam2.capture_request()
+                try:
+                    md = dict(request.get_metadata())
+                    with self._main_view(request) as view:
+                        step = max(1, -(-view.shape[1] // width))  # ceil: result <= width
+                        small = np.ascontiguousarray(view[::step, ::step, :3])
+                finally:
+                    request.release()
+                out.append((_luma_u8(small) if luma else small, json_safe(md)))
+        return out
+
+    def zone_crops(self, grid: int = 3, size: int = 384):
+        grid = max(1, int(grid))
+
+        def crops(view):
+            h, w = view.shape[:2]
+            return [[_luma_crop_f32(view, b) for b in row] for row in zone_boxes(w, h, grid, size)]
+
+        return self._grab_main(crops)
+
+    def lens_range(self):
+        try:
+            r = self.picam2.camera_controls.get("LensPosition")
+        except Exception:
+            return None
+        if not r:
+            return None
+        return float(r[0]), float(r[1])
+
+    def set_lens_override(self, lens_position) -> None:
+        with self._lock:
+            if not self._started:
+                raise RuntimeError("camera not configured")
+            if lens_position is None:
+                if self._cam_cfg is not None:
+                    self._apply_controls(self._cam_cfg)
+                return
+            if "LensPosition" not in self.picam2.camera_controls:
+                raise RuntimeError("this camera has no focus motor")
+            from libcamera import controls as lc
+
+            target = float(lens_position)
+            self.picam2.set_controls({"AfMode": lc.AfModeEnum.Manual, "LensPosition": target})
+            # Wait until the reported position arrives (the VCM moves within a few frames), then
+            # one more frame so the next grab is exposed entirely at the new position.
+            arrived = False
+            for i in range(LENS_SETTLE_MAX_FRAMES):
+                lp = self.picam2.capture_metadata().get("LensPosition")
+                if i >= 1 and lp is not None and abs(float(lp) - target) <= LENS_SETTLE_TOL_D:
+                    arrived = True
+                    break
+            if arrived:
+                self.picam2.capture_metadata()
+            self._settle = 0
+
     def calibrate(self, parts=None) -> dict:
         parts = normalize_parts(parts)
         af_ok = None
@@ -1107,6 +1272,116 @@ def render_plant(width: int, height: int, t: float, brightness: float = 1.0,
     return img
 
 
+# -- synthetic picture-quality problems for MockCamera (image_checks.py tests / demos) ------
+MOCK_SCENE_DEFAULTS = {
+    "glare": [[0.62, 0.20, 0.08, 0.06], [0.18, 0.70, 0.05, 0.04]],  # saturated boxes x, y, w, h (0-1)
+    "gradient": {"side": "right", "drop": 0.35},  # side: left|right|top|bottom|top-left|...; drop 0-1
+    "flicker": {"hz": 100.0, "depth": 0.5, "readout_s": 0.03},  # PWM-dimmed LEDs on 50 Hz mains
+    "shake": 3.0,  # random whole-frame shift per frame, +-px of the rendered frame
+    "noise": 6.0,  # Gaussian sensor noise sigma (0-255); replaces render_plant's +-5 noise
+    "base": "tray",  # evenly coloured seedling tray instead of the plant on a wall gradient
+}
+
+
+def parse_mock_scene(spec) -> dict:
+    """``"tray,glare,flicker,noise=4,shake=2"`` -> quality_scene dict (defaults for bare names).
+    Unknown names are ignored. A dict is copied through."""
+    if isinstance(spec, dict):
+        return copy.deepcopy(spec)
+    out = {}
+    for part in str(spec or "").split(","):
+        name, _, val = part.strip().partition("=")
+        name = name.strip().lower()
+        if name == "tray":
+            name, val = "base", ""
+        if name not in MOCK_SCENE_DEFAULTS:
+            continue
+        default = copy.deepcopy(MOCK_SCENE_DEFAULTS[name])
+        if val and isinstance(default, float):
+            with contextlib.suppress(ValueError):
+                default = float(val)
+        elif val and name == "flicker":
+            with contextlib.suppress(ValueError):
+                default["depth"] = float(val)
+        elif val and name == "gradient":
+            default["side"] = val.strip()
+        out[name] = default
+    return out
+
+
+_TRAY_CACHE = {}
+
+
+def _render_tray(width: int, height: int, brightness: float = 1.0, gains: tuple = (1.0, 1.0)) -> Image.Image:
+    """Static, evenly lit seedling tray: dark soil with fixed fine texture + a grid of seedlings."""
+    import numpy as np
+
+    key = (int(width), int(height))
+    base = _TRAY_CACHE.get(key)
+    if base is None:
+        rng = np.random.default_rng(1234)  # fixed texture: identical in every frame
+        tex = rng.normal(0.0, 6.0, size=(height, width, 1))
+        soil = np.array([96.0, 78.0, 62.0]) + tex
+        img = Image.fromarray(np.clip(soil, 0, 255).astype(np.uint8))
+        d = ImageDraw.Draw(img)
+        nx, ny = 8, 5
+        r = max(2.0, min(width / nx, height / ny) * 0.18)
+        for j in range(ny):
+            for i in range(nx):
+                cx, cy = (i + 0.5) * width / nx, (j + 0.5) * height / ny
+                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(70, 150, 55))
+        base = np.asarray(img).astype(np.float32)
+        if len(_TRAY_CACHE) > 8:
+            _TRAY_CACHE.clear()
+        _TRAY_CACHE[key] = base
+    mul = np.array([brightness * gains[0], brightness, brightness * gains[1]], dtype=np.float32)
+    return Image.fromarray(np.clip(base * mul, 0, 255).astype(np.uint8))
+
+
+def _apply_mock_scene(img: Image.Image, scene: dict, cam_cfg: dict, t: float) -> Image.Image:
+    """Uneven light, grow-light flicker banding, glare spots, sensor noise and frame shake."""
+    import numpy as np
+
+    w, h = img.size
+    a = np.asarray(img).astype(np.float32)
+    g = scene.get("gradient")
+    if g:
+        side, drop = str(g.get("side", "right")), float(g.get("drop", 0.35))
+        x = np.linspace(0.0, 1.0, w)[None, :]
+        y = np.linspace(0.0, 1.0, h)[:, None]
+        ramp = np.zeros((h, w), np.float32)
+        parts = 0
+        for word, r in (("right", x), ("left", 1 - x), ("bottom", y), ("top", 1 - y)):
+            if word in side:
+                ramp = ramp + r
+                parts += 1
+        if parts:
+            a *= (1.0 - drop * ramp / parts)[..., None]
+    f = scene.get("flicker")
+    if f:
+        exp = cam_cfg.get("exposure", {})
+        e_s = (float(exp.get("exposure_time_us", 20000)) if exp.get("mode") == "manual" else 15000.0) / 1e6
+        hz, depth = float(f.get("hz", 100.0)), float(f.get("depth", 0.5))
+        t_row = t + np.arange(h, dtype=np.float64) / h * float(f.get("readout_s", 0.03))
+        # each row integrates the light over its exposure: amplitude * sinc(hz * exposure)
+        m = 1.0 + depth * np.sinc(hz * e_s) * np.sin(2 * np.pi * hz * (t_row + e_s / 2))
+        a *= m.astype(np.float32)[:, None, None]
+    for box in scene.get("glare") or ():
+        x0, y0, bw, bh = (float(v) for v in box)
+        a[int(y0 * h):int(round((y0 + bh) * h)), int(x0 * w):int(round((x0 + bw) * w))] = 255.0
+    sigma = scene.get("noise", 3.0 if scene.get("base") == "tray" else 0)  # tray: plant-like noise
+    rng = np.random.default_rng()
+    if sigma:
+        a += rng.normal(0.0, float(sigma), size=(h, w, 1)).astype(np.float32)
+    out = np.clip(np.rint(a), 0, 255).astype(np.uint8)
+    shake = scene.get("shake")
+    if shake:
+        amp = int(round(float(shake)))
+        dy, dx = (int(v) for v in rng.integers(-amp, amp + 1, size=2))
+        out = np.roll(out, (dy, dx), axis=(0, 1))
+    return Image.fromarray(out)
+
+
 class MockCamera(Camera):
     """Synthetic camera for development and tests (no hardware needed)."""
 
@@ -1140,6 +1415,15 @@ class MockCamera(Camera):
         self.noise_sigma = float(os.environ.get("TRELLIS_MOCK_NOISE", "0") or 0)
         self.frames_grabbed = 0  # full-resolution frames produced by capture() (tests)
         self._raw_active = False
+        # Synthetic picture-quality problems for image_checks.py (tests / dev demos), see
+        # parse_mock_scene(); TRELLIS_MOCK_SCENE="tray,glare,gradient,flicker,shake,noise=6".
+        self.quality_scene = parse_mock_scene(os.environ.get("TRELLIS_MOCK_SCENE", ""))
+        # Focus tools: simulated mount tilt (the in-focus lens position changes by this many
+        # dioptres from the left edge to the right edge; shown on the "tray" scene), a camera
+        # without focus motor (HQ Camera) and the focus sweep's temporary lens position.
+        self.focus_tilt = 0.0
+        self.lens_motor = True
+        self._lens_override = None
 
     @property
     def raw_supported(self) -> bool:
@@ -1172,8 +1456,9 @@ class MockCamera(Camera):
             g = wb.get("colour_gains", [2.0, 1.6])
             gains = (float(g[0]) / 2.05, float(g[1]) / 1.58)
         blur = 0.0
-        if focus.get("mode") == "manual":
-            blur = abs(float(focus.get("lens_position", 2.0)) - self._af_lens) * 3.0
+        lens = self._lens_now(cam_cfg)
+        if lens is not None:
+            blur = abs(lens - self._af_lens) * 3.0
         # Auto exposure compensates for dim light (up to a limit); locked exposure does not.
         light = self.scene_light if exp.get("mode") == "manual" else min(1.0, self.scene_light * 8)
         return brightness * light, gains, blur
@@ -1191,7 +1476,8 @@ class MockCamera(Camera):
             cg = [float(x) for x in wb.get("colour_gains", [2.0, 1.6])]
         else:
             cg = [round(2.05 + jitter, 4), round(1.58 - jitter, 4)]
-        lens = float(focus.get("lens_position", 2.0)) if focus.get("mode") == "manual" else round(self._af_lens + jitter, 4)
+        lens = self._lens_now(cam_cfg)
+        lens = lens if lens is not None else round(self._af_lens + jitter, 4)
         # Focus figure of merit (contrast): peaks at the true focus, falls off with the error.
         err = abs(lens - self._af_lens)
         fom = int((150 + 1650 * math.exp(-((err / 0.25) ** 2))) * (1 + jitter))
@@ -1212,11 +1498,32 @@ class MockCamera(Camera):
             "FrameWallTime": frame_time,
         }
 
-    def _render(self, width: int, height: int, cam_cfg: dict, noise: bool = True) -> Image.Image:
+    def _lens_now(self, cam_cfg: dict):
+        """Lens position of the simulated optics: the focus sweep's override, a locked (manual)
+        lens, or None (autofocus: sharp at the centre)."""
+        if self._lens_override is not None:
+            return float(self._lens_override)
+        focus = cam_cfg.get("focus", {})
+        if focus.get("mode") == "manual":
+            return float(focus.get("lens_position", 2.0))
+        return None
+
+    def _focus_blur_strips(self, cam_cfg: dict, n: int = 8) -> list:
+        lens = self._lens_now(cam_cfg)
+        lens = self._af_lens if lens is None else lens
+        return [abs(lens - (self._af_lens + self.focus_tilt * ((k + 0.5) / n - 0.5))) * 3.0 for k in range(n)]
+
+    def _render(self, width: int, height: int, cam_cfg: dict, noise: bool = True, t=None) -> Image.Image:
         brightness, gains, blur = self._scene_params(cam_cfg)
-        t = time.time()
+        t = time.time() if t is None else t
         label = "MOCK  " + datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
-        img = render_plant(width, height, t, brightness, gains, blur, noise, label)
+        scene = self.quality_scene or {}
+        if scene.get("base") == "tray":
+            img = _defocus_strips(_render_tray(width, height, brightness, gains), self._focus_blur_strips(cam_cfg))
+        else:
+            img = render_plant(width, height, t, brightness, gains, blur, noise and "noise" not in scene, label)
+        if scene:
+            img = _apply_mock_scene(img, scene, cam_cfg, t)
         if self.hot_spot:  # saturated lamp / reflection, ~6% of the frame
             d = ImageDraw.Draw(img)
             d.ellipse([width * 0.70, height * 0.12, width * 0.92, height * 0.47], fill=(255, 255, 255))
@@ -1313,6 +1620,58 @@ class MockCamera(Camera):
             md = self._metadata(cam_cfg, time.time())
         return img, json_safe(md)
 
+    def burst(self, n: int, width: int = 640, luma: bool = True, every: int = 1) -> list:
+        """Consecutive simulated frames (see Camera.burst), FrameDuration apart in simulated
+        sensor time, so quality_scene flicker / shake behave like a real burst."""
+        import numpy as np
+
+        n = max(1, min(int(n), MAX_BURST_FRAMES))
+        width = max(16, min(int(width), MAX_BURST_WIDTH))
+        every = max(1, min(int(every), MAX_BURST_EVERY))
+        out = []
+        with self._lock:
+            if self._cam_cfg is None:
+                raise RuntimeError("camera not configured")
+            cam_cfg = copy.deepcopy(self._cam_cfg)
+            w, h = cam_cfg.get("resolution", [4608, 2592])
+            width = min(width, int(w))
+            height = max(1, round(int(h) * width / int(w)))
+            t0, ns0 = time.time(), time.monotonic_ns()
+            for k in range(n):
+                md = self._metadata(cam_cfg, t0)
+                dt = k * every * md["FrameDuration"] / 1e6
+                md["SensorTimestamp"] = ns0 + int(dt * 1e9)
+                md["FrameWallTime"] = t0 + dt
+                arr = np.asarray(self._render(width, height, cam_cfg, t=t0 + dt))
+                out.append((_luma_u8(arr) if luma else np.array(arr), json_safe(md)))
+                time.sleep(self.FRAME_S)
+        return out
+
+    def zone_crops(self, grid: int = 3, size: int = 384):
+        import numpy as np
+
+        grid = max(1, int(grid))
+        with self._lock:
+            if self._cam_cfg is None:
+                raise RuntimeError("camera not configured")
+            cam_cfg = copy.deepcopy(self._cam_cfg)
+            w, h = (int(v) for v in cam_cfg.get("resolution", [4608, 2592]))
+            # render at <= 1920 px wide (a 12 MP mock frame takes seconds); crops scale with it
+            k = min(1.0, 1920.0 / w)
+            w, h, size = max(1, round(w * k)), max(1, round(h * k)), max(8, round(int(size) * k))
+            view = np.asarray(self._render(w, h, cam_cfg))
+            md = self._metadata(cam_cfg, time.time())
+        return [[_luma_crop_f32(view, b) for b in row] for row in zone_boxes(w, h, grid, size)], json_safe(md)
+
+    def lens_range(self):
+        return (0.0, 15.0) if self.lens_motor else None
+
+    def set_lens_override(self, lens_position) -> None:
+        with self._lock:
+            if lens_position is not None and not self.lens_motor:
+                raise RuntimeError("this camera has no focus motor")
+            self._lens_override = None if lens_position is None else float(lens_position)
+
     def focus_crop(self, width: int = FOCUS_CROP_SIZE[0], height: int = FOCUS_CROP_SIZE[1]):
         with self._lock:
             if self._cam_cfg is None:
@@ -1394,4 +1753,5 @@ class MockCamera(Camera):
 
 __all__ = ["Camera", "Picamera2Camera", "MockCamera", "make_camera", "json_safe", "KEY_METADATA", "render_plant",
            "save_jpeg", "wait_settled", "normalize_parts", "CALIBRATE_PARTS", "FOCUS_CROP_SIZE",
-           "CaptureAborted", "MAX_AVERAGE_FRAMES", "averaging_peak_mb", "save_mock_raw"]
+           "CaptureAborted", "MAX_AVERAGE_FRAMES", "averaging_peak_mb", "save_mock_raw",
+           "MAX_BURST_FRAMES", "MAX_BURST_WIDTH", "parse_mock_scene"]

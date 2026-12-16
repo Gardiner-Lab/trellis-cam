@@ -1,7 +1,8 @@
 /* Trellis Cam - storage alert banner ("USB stick nearly full" / "USB stick full"), shared by the
  * camera page (all tabs), the setup wizard and the calibration wizard.
  *
- * Driven by /api/status -> storage.alerts [{level, code, message, since, ...}]. The camera page calls
+ * Driven by /api/status -> storage.alerts [{level, code, message, since, ...}] (also the camera's
+ * sharpness_drift warning "Pictures getting blurry", with a fix_url link to the wizard's Focus step). The camera page calls
  * TrellisAlerts.render(status) from its own status poll (TrellisAlerts.managed() switches the
  * self-poll off); the other pages poll /api/status here every 15 s.
  *  - warning (amber): can be dismissed for this browser session (per episode: a new episode shows again)
@@ -14,7 +15,8 @@
   "use strict";
   var KEY = "trellisAlertsDismissed", PREFIX = "⚠ ";
   var TITLES = { usb_full: "USB stick full", all_full: "Storage full", usb_nearly_full: "USB stick nearly full",
-    usb_required: "USB stick required", sd_reserve: "SD card full", sd_nearly_full: "SD card nearly full" };
+    usb_required: "USB stick required", sd_reserve: "SD card full", sd_nearly_full: "SD card nearly full",
+    sharpness_drift: "Pictures getting blurry" };
   var baseTitle = document.title.indexOf(PREFIX) === 0 ? document.title.slice(PREFIX.length) : document.title;
   var shown = {}, managed = false, timer = null;
 
@@ -31,6 +33,7 @@
       ".ta b{display:block}.ta .ta-t{flex:1;min-width:0;overflow-wrap:anywhere}" +
       ".ta-critical{background:#b3261e;color:#fff}.ta-warning{background:#f6c343;color:#2b2100}.ta-ok{background:#1e7d32;color:#fff}" +
       ".ta button{flex:none;font:inherit;font-size:.85rem;padding:.3rem .7rem;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;min-height:36px}" +
+      ".ta a.ta-fix{display:inline-flex;align-items:center;min-height:44px;margin-top:.15rem;font-weight:700;color:inherit}" +
       ".usb-badge{display:inline-block;margin-left:.5rem;padding:.05rem .5rem;border-radius:999px;background:#b3261e;color:#fff;font-size:.75rem;vertical-align:middle}";
     document.head.appendChild(s);
   }
@@ -48,7 +51,7 @@
     return b;
   }
 
-  function item(level, title, msg, code, since) {
+  function item(level, title, msg, code, since, fix) {
     var el = document.createElement("div");
     el.className = "ta ta-" + level;
     el.setAttribute("role", level === "critical" ? "alert" : "status");
@@ -62,7 +65,13 @@
     b.textContent = title;
     var m = document.createElement("span");
     m.textContent = msg;
-    t.appendChild(b); t.appendChild(m); el.appendChild(t);
+    t.appendChild(b); t.appendChild(m);
+    if (fix && fix.url && /^\/[A-Za-z0-9/?=&_.-]*$/.test(fix.url)) {   /* e.g. sharpness_drift: "Re-run Focus in the setup wizard" */
+      var br = document.createElement("br"), a = document.createElement("a");
+      a.className = "ta-fix"; a.href = fix.url; a.textContent = fix.text || "Fix";
+      t.appendChild(br); t.appendChild(a);
+    }
+    el.appendChild(t);
     if (level === "warning" && code) {
       var btn = document.createElement("button");
       btn.type = "button";
@@ -103,7 +112,8 @@
     for (i = 0; i < all.length; i++) {
       var a = all[i];
       if (a.level === "warning" && d[a.code] && d[a.code] === (a.since || "1")) { continue; }
-      b.appendChild(item(a.level, TITLES[a.code] || "Storage", " " + a.message, a.code, a.since));
+      b.appendChild(item(a.level, TITLES[a.code] || "Storage", " " + a.message, a.code, a.since,
+        a.fix_url ? { url: a.fix_url, text: a.action } : null));
     }
     if (resolved.length) {
       var ok = item("ok", "Resolved", " " + resolved.map(function (c) { return TITLES[c] || c; }).join(", ") +

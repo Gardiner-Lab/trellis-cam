@@ -32,12 +32,14 @@
       <div id="live-wrap">
         <img id="live-img" alt="">
         <div id="grid"></div>
+        <img id="peak-img" alt="">
         <div id="roi-box"></div>
         <div id="live-msg">Live view is off.<br>Tap <b>Start live view</b> to aim and focus.</div>
       </div>
       <div class="row" style="margin-top:.6rem">
         <button class="btn primary grow" id="live-toggle">{{ ic("live") }}<span class="lbl">Start live view</span></button>
         <button class="btn" id="grid-toggle" title="Rule-of-thirds grid">Grid</button>
+        <button class="btn" id="peak-toggle" type="button" aria-pressed="false" title="Focus peaking: sharp edges turn green">{{ ic("focus") }}Peaking</button>
         <button class="btn" id="big-toggle" title="Full screen">Full screen</button>
       </div>
       <div class="row" id="roi-bar" style="display:none;margin-top:.5rem">
@@ -376,12 +378,24 @@
   }
 
   /* Icons for some status rows ("Disk free" shows the medium being saved to). */
-  var KV_ICONS = { "Schedule": "calendar", "Disk free": "storage", "SD card": "sd", "Pi clock": "clock",
+  var KV_ICONS = { "Schedule": "calendar", "Picture sharpness": "focus", "Disk free": "storage", "SD card": "sd", "Pi clock": "clock",
                    "Real-time clock": "clock", "Sensor temperature": "thermo", "Light (last frame)": "sun" };
   function kvIcon(label) {
     var n = KV_ICONS[label];
     if (n === "storage") { n = state.status && state.status.storage_medium === "usb" ? "usb" : "sd"; }
     return n ? ic(n) : "";
+  }
+  /* Sharpness of the saved photos vs the first photos after setup (capture.SharpnessDrift). */
+  function sharpText(sh) {
+    if (sh.reference == null) {
+      return esc("measuring the reference: " + (sh.reference_photos || 0) + " of " + (sh.reference_needed || 3) + " photos after setup");
+    }
+    var d = sh.drop_pct;
+    var txt = d == null ? "reference set" : d < 1 ? "as sharp as after setup" : Math.round(d) + "% below the photos after setup";
+    if (sh.alert) {
+      return "<b style='color:var(--warn)'>" + esc("Getting blurry: " + txt) + "</b> <a href='/setup?step=5'>Re-run Focus</a>";
+    }
+    return esc(txt + (sh.last && sh.last.timestamp ? " (checked " + fmtTime(new Date(sh.last.timestamp * 1000).toISOString()) + ")" : ""));
   }
   function kv(el, rows) {
     el.innerHTML = rows.filter(function (r) { return r; }).map(function (r) {
@@ -408,7 +422,38 @@
   function setLiveUi() {
     setLabel($("live-toggle"), state.live ? "Stop live view" : "Start live view");
     $("live-msg").style.display = state.live ? "none" : "";
+    peakSync();
   }
+  /* Focus peaking (focus_tools.py, /api/quality/peaking.png): a transparent overlay with the sharp
+     edges in green, refreshed about once a second while the live view runs (stream or snapshots). */
+  var peak = { on: false, timer: null, polling: false };
+  function peakSync() {
+    var p = $("peak-img"), run = peak.on && state.live;
+    $("peak-toggle").setAttribute("aria-pressed", peak.on ? "true" : "false");
+    p.classList.toggle("on", run);
+    if (run && !peak.polling) { peak.polling = true; peakTick(); }
+    if (!run) { peak.polling = false; clearTimeout(peak.timer); p.removeAttribute("src"); }
+  }
+  function peakTick() {
+    if (!peak.polling) { return; }
+    var w = Math.max(160, Math.min(1280, Math.round(($("live-wrap").clientWidth || 640) * Math.min(2, window.devicePixelRatio || 1))));
+    $("peak-img").src = "/api/quality/peaking.png?w=" + w + "&t=" + Date.now();
+  }
+  $("peak-img").addEventListener("load", function () { clearTimeout(peak.timer); if (peak.polling) { peak.timer = setTimeout(peakTick, 1000); } });
+  $("peak-img").addEventListener("error", function () {
+    if (!peak.polling) { return; }
+    fetch("/api/quality/peaking.png?w=160", { cache: "no-store" }).then(function (r) { return r.status; }, function () { return 0; }).then(function (code) {
+      if (code === 404) {   /* this software has no focus tools: hide the button */
+        peak.on = false; peakSync(); $("peak-toggle").hidden = true;
+        notice("Focus peaking is not available in this camera software.", "warn");
+      } else if (peak.polling) { peak.timer = setTimeout(peakTick, 2000); }   /* busy (sweep running) / offline */
+    });
+  });
+  $("peak-toggle").addEventListener("click", function () {
+    peak.on = !peak.on;
+    if (peak.on && !state.live) { startLive(); }
+    peakSync();
+  });
   /* Antivirus web shields and proxies (e.g. Sophos) can buffer the endless MJPEG stream so the
      browser never shows a frame: without a first frame within LIVE_FIRST_FRAME_MS, switch to
      snapshots (/api/preview.jpg) and remember that for this browser session. */
@@ -561,6 +606,7 @@
       ["Next capture", st.enabled && st.next_capture_utc ? fmtTime(st.next_capture_utc) + " (" + fmtRel(st.next_capture_utc) + ")" : "—"],
       ["Captures", String(st.capture_count == null ? "—" : st.capture_count)],
       ["Light (last frame)", st.last_light ? "brightness " + st.last_light.brightness + (st.last_light.lux != null ? ", " + st.last_light.lux + " lux" : "") : "—"],
+      st.sharpness ? ["Picture sharpness", sharpText(st.sharpness), true] : null,
       ["Skipped (dark)", !st.skip_dark || !st.skip_dark.enabled ? "off" : String(st.skipped_dark_count || 0) + (st.last_skip ? " — last " + fmtTime(st.last_skip.timestamp_utc) : "")],
       st.averaging_frames != null ? ["Noise reduction", st.averaging_frames_effective > 1 ? "average " + st.averaging_frames_effective + " frames" +
         (st.averaging_frames_effective !== st.averaging_frames ? " (capped from " + st.averaging_frames + ")" : "") : "off"] : null,
@@ -605,7 +651,7 @@
     var sto = st.storage || {}, out = {}, se = st.storage_estimate;
     var where = sto.active_name || mediumName(sto.active || st.storage_medium || "sd");
     var banner = (sto.alerts || []).some(function (a) {
-      return (a.level === "critical" || a.level === "warning") && a.code !== "raw_paused";
+      return (a.level === "critical" || a.level === "warning") && a.code !== "raw_paused" && a.code !== "sharpness_drift";
     });
     if (sto.raw_warning) { out.rawpause = { msg: sto.raw_warning, kind: "warn" }; }
     if (sto.migration_warning) { out.migwarn = { msg: sto.migration_warning, kind: "warn" }; }
@@ -760,7 +806,8 @@
     auto_adjust: "Auto-adjust", auto_adjust_roi: "Auto-adjust reference patch set",
     auto_adjust_daily: "Daily auto-adjust", auto_adjust_daily_failed: "Daily auto-adjust failed",
     auto_adjust_failed: "Auto-adjust failed", auto_adjust_recalibrate: "Auto-adjust restarted",
-    focus_drift: "Focus drift detected", set_colour_lock: "Colour set & locked", setup: "Setup wizard",
+    focus_drift: "Focus drift detected", sharpness_drift: "Pictures getting blurry", sharpness_recovered: "Sharpness back to normal",
+    focus_sweep: "Focus set for the whole tray", image_check: "Picture check", set_colour_lock: "Colour set & locked", setup: "Setup wizard",
     calibration_session_start: "Calibration session started", calibration_session: "Calibration session finished",
     calibration_focus_lock: "Focus locked for measurement",
     hotspot_on: "Hotspot switched on", hotspot_off: "Hotspot switched off",

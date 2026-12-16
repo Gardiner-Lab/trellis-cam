@@ -187,7 +187,69 @@
     t_usb_api: "On the camera page tap Eject USB stick, wait for \"Safe to remove\", pull the stick and insert the new one (any USB stick, exFAT recommended). Photos go to another stick or the SD card meanwhile and are moved to the new stick automatically.",
     t_usb_noapi: "Pause the schedule (camera page), wait 1 minute, then shut the camera down before pulling the stick.",
     t_rerun: "Re-run setup", t_open: "Open camera page",
-    yes: "yes", no: "no", none: "—", usbName: "USB stick", sdName: "SD card"
+    yes: "yes", no: "no", none: "—", usbName: "USB stick", sdName: "SD card",
+    /* picture-quality checks (focus_tools.py / image_checks.py via /api/quality/*) */
+    q_st: { ok: "Good", warn: "Look at this", bad: "Fix this", not_checked: "Not checked" },
+    q_busy: "The camera is busy with another check. Try again in a few seconds.",
+    q_failed: "This check could not run: {msg}",
+    q_na: "This camera's software has no picture checks yet.",
+    /* step 4 */
+    fq_h: "Picture check",
+    fq_lead: "Checks sharpness across the tray, light evenness and bright reflections (about 5 s).",
+    fq_btn: "Check picture", fq_again: "Check again", fq_working: "Checking the picture…",
+    fq_show: "Show on the picture", fq_sharp: "Sharpness", fq_light: "Light", fq_off: "Off",
+    fq_sharp_t: "Sharpness across the tray", fq_even_t: "Light evenness", fq_glare_t: "Reflections",
+    fq_legend_sharp: "Each square: sharpness compared with the sharpest part (green good, amber soft, red very soft, grey too little detail to judge).",
+    fq_legend_light: "Each square: light compared with the brightest part. Dashed boxes: bright reflections.",
+    /* step 5 */
+    fo_lead_sweep: "Focus for the whole tray: the camera tries 10 focus positions and picks the one where every part of the tray is sharpest, leaving room for the plants to grow.",
+    fo_plant: "How tall will the plants get? (cm)",
+    fo_plant_h: "The tallest you expect during this experiment. The focus is set so the soil and the leaves at this height are both sharp.",
+    fo_sweep: "Focus for the whole tray",
+    fo_sweeping: "Testing 10 focus positions… about 15 s",
+    fo_set: "Focus set", fo_set_v: "{cm} from the lens (focus position {lp})",
+    fo_depth: "Sharp from {from} up to {to} above the soil.",
+    fo_depth_soil: "Sharp from the soil up to {to} above it.",
+    fo_curve_t: "Sharpness of the softest part at each focus position",
+    fo_curve_x: "focus position: far ← → near", fo_curve_chosen: "chosen",
+    fo_curve_rows: "The numbers", fo_curve_lp: "Focus position", fo_curve_s: "Softest part",
+    fo_quick_h: "Quick alternative", fo_quick_d: "Autofocus on the middle of the picture only, then lock.",
+    fo_zones_h: "Sharpness across the tray",
+    fo_peak: "Focus peaking", fo_peak_d: "Sharp edges turn green on the picture.",
+    fo_haze: "The picture looks hazy everywhere",
+    fo_hq_h: "Focus by hand",
+    fo_hq_steps: "1. Loosen the focus ring's lock screw. 2. Turn the ring slowly; watch the squares below turn green and the peaking edges light up. 3. Stop where most squares are green (the corners count too). 4. Tighten the lock screw without turning the ring.",
+    fo_hq_live: "Live sharpness (updates every 2 s)", fo_hq_start: "Start live sharpness", fo_hq_stop: "Stop live sharpness",
+    fo_more: "Centre sharpness meter",
+    fo_plant_notes: "From your notes: {cm} cm.",
+    /* step 6 */
+    lf_h: "Grow-light flicker",
+    lf_lead: "Some LED drivers flicker too fast to see but cause dark bands or brightness jumps in photos.",
+    lf_btn: "Check grow lights for flicker", lf_working: "Checking for flicker… about 2 s",
+    lf_use: "Use flicker-safe exposure ({ms} ms)",
+    lf_used: "Exposure set to {ms} ms (flicker-safe). Step 7 keeps it when it locks the colour.",
+    lf_brighter: "At this exposure the picture is about {pct}% brighter: check for washed-out areas after step 7.",
+    lf_darker: "At this exposure the picture is about {pct}% darker (the gain is at its limit): add light if it looks grainy.",
+    /* step 7 */
+    c_flicker_keep: "Keeps the flicker-safe exposure of {ms} ms from step 6.",
+    c_flicker_dark: "The flicker-safe exposure makes the picture about {pct}% darker (the gain is at its limit). Add light, or go back to step 6 and check again.",
+    /* step 8 */
+    qn_h: "Grain (noise)", qn_working: "Measuring the grain…",
+    qn_pre: "Noise reduction set to the recommended {n}.",
+    qn_mem: "This board's memory limits noise reduction to {n} frames.",
+    qv_h: "Camera shake", qv_lead: "Averaging only works if the camera is perfectly still (fans, pumps, doors).",
+    qv_btn: "Check for camera shake", qv_working: "Hold still — checking for camera shake, 2 s",
+    /* step 10 */
+    rc_h: "Picture quality report",
+    rc_all: "All good", rc_n: "{n} things to look at", rc_1: "1 thing to look at", rc_unchecked: "{n} not checked",
+    rc_fix: "Fix", rc_run: "Run", rc_never_block: "You can start anyway: nothing here blocks the experiment.",
+    rc_back: "Back to the report card",
+    rc_names: { focus: "Focus", tilt: "Tilt", haze: "Haze", exposure: "Exposure", glare: "Reflections",
+      evenness: "Light evenness", flicker: "Flicker", vibration: "Camera shake", noise: "Grain & averaging" },
+    rc_take_test: "Take the test photo below.",
+    rc_focus_af: "Focus locked with autofocus (middle of the picture only).",
+    rc_focus_af_a: "For the whole tray: run \"Focus for the whole tray\" in step 5.",
+    rc_focus_worst: "Softest part {pct}% of its best."
   };
 
   function t(key, vars) {
@@ -208,7 +270,10 @@
     colour: null, mode: "locked", card: false,
     quality: { frames: 4, raw: true, jpeg: 93 },
     start: "now", startAt: "", test: null, live: false, liveMode: "mjpeg", pausedBySetup: false,
-    clock: null
+    clock: null,
+    /* picture-quality results by check: zones, sweep, glare, evenness, flicker, vibration, noise */
+    q: {}, qLayer: "sharp", plantCm: null, flickerUs: null, peak: { on: false, timer: null },
+    hqLive: { on: false, timer: null }, fromCard: false, autoChecked: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -337,10 +402,224 @@
     if (img) { img.onload = img.onerror = null; img.src = BLANK; }   /* closes the MJPEG stream */
   }
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { liveStop(); meterStop(); }
-    else if (STEP_IDS[S.i] === "framing" && $("fimg")) { liveStart($("fimg"), $("fmsg")); }
+    if (document.hidden) { liveStop(); meterStop(); peakStop(); hqLiveStop(); }
+    else if ((STEP_IDS[S.i] === "framing" || STEP_IDS[S.i] === "focus") && $("fimg")) { liveStart($("fimg"), $("fmsg")); }
   });
-  window.addEventListener("pagehide", function () { liveStop(); meterStop(); });
+  window.addEventListener("pagehide", function () { liveStop(); meterStop(); peakStop(); hqLiveStop(); });
+
+  /* ================================================================ picture-quality checks (/api/quality/*) */
+  /* Which checks this build serves (setup_wizard.detect_features -> quality_api). */
+  function hasQ(name) { return (S.feat.quality_api || []).indexOf("/api/quality/" + name) >= 0; }
+  /* A check result, or {status:"error", message} instead of throwing (409 = another check runs). */
+  /* One check at a time: the focus sweep and the burst checks queue on the camera, so the other
+     check buttons are disabled while one runs (the live-sharpness stop button stays usable). */
+  var Q_BUTTONS = ["fq-btn", "fo-sweep", "fo-af", "fo-m", "fo-p", "lf-btn", "lf-use", "qv-btn", "c-btn", "t-btn"];
+  function qBusy(delta) {
+    S.qRunning = Math.max(0, (S.qRunning || 0) + delta);
+    var off = S.qRunning > 0;
+    Q_BUTTONS.forEach(function (id) { var b = $(id); if (b) { b.disabled = off; } });
+    Array.prototype.forEach.call(document.querySelectorAll("#rc [data-run]"), function (b) { b.disabled = off; });
+  }
+  function qcall(name, method, body) {
+    var key = name.split("?")[0];
+    qBusy(1);
+    return api("/api/quality/" + name, method, body).then(function (r) { S.q[key] = r; r.at = Date.now(); qBusy(-1); return r; },
+      function (e) {
+        qBusy(-1);
+        var busy = /busy/i.test(e.message || "");
+        return { status: "error", message: busy ? T.q_busy : t("q_failed", { msg: e.message }), error: e.message };
+      });
+  }
+  /* Relative sharpness (0-1) of the softest zone that has enough detail to judge, or null. */
+  function softest(z) {
+    if (!z || !z.rel) { return null; }
+    var rel = grid2(z.rel), inf = grid2(z.informative || []), lo = null;
+    rel.forEach(function (row, i) { row.forEach(function (v, j) {
+      if (inf.length && inf[i] && inf[i][j] === false) { return; }
+      lo = lo == null ? v : Math.min(lo, v); }); });
+    return lo;
+  }
+  function stKind(s) { return s === "ok" ? "ok" : s === "bad" ? "bad" : s === "warn" ? "warn" : "na"; }
+  /* One result line: dot + status word (never colour alone) + title + message + action. */
+  function qRow(title, r, extra) {
+    if (!r) { return ""; }
+    var k = r.status === "error" ? "warn" : stKind(r.status);
+    var word = r.status === "error" ? T.q_st.warn : T.q_st[r.status] || T.q_st.not_checked;
+    var act = r.action && r.status !== "ok" && !/^nothing to do/i.test(r.action) ? "<span class='qact'>" + esc(r.action) + "</span>" : "";
+    return "<li class='qrow'><span class='qdot " + k + "' aria-hidden='true'></span><span class='qtx'><b>" + esc(title) +
+      "</b> <span class='qword " + k + "'>" + esc(word) + "</span><br>" + esc(r.message || "") + (act ? "<br>" + act : "") + (extra || "") + "</span></li>";
+  }
+  function busyHtml(text) { return "<p class='qwork' role='status'><span class='spin' aria-hidden='true'></span>" + esc(text) + "</p>"; }
+  function grid2(v) {   /* [[..],[..]] or a flat n*n list -> rows */
+    if (!v || !v.length) { return []; }
+    if (Object.prototype.toString.call(v[0]) === "[object Array]") { return v; }
+    var n = Math.round(Math.sqrt(v.length)), out = [], i;
+    for (i = 0; i < n; i++) { out.push(v.slice(i * n, i * n + n)); }
+    return out;
+  }
+  /* Sharpness / light squares and reflection boxes over the preview (fractions of the frame). */
+  function overlayHtml(layer) {
+    var html = "", z = S.q.zones, ev = S.q.evenness, gl = S.q.glare;
+    if (layer === "sharp" && z && z.rel) {
+      var rel = grid2(z.rel), inf = grid2(z.informative || []), n = rel.length;
+      rel.forEach(function (row, i) {
+        row.forEach(function (v, j) {
+          var na = inf.length && inf[i] && inf[i][j] === false;
+          var k = na ? "na" : v >= 0.6 ? "ok" : v >= 0.35 ? "warn" : "bad";
+          html += "<div class='qcell " + k + "' style='left:" + (j * 100 / n) + "%;top:" + (i * 100 / n) + "%;width:" + (100 / n) + "%;height:" + (100 / n) + "%'>" +
+            (na ? "–" : Math.round(v * 100) + "%") + "</div>";
+        });
+      });
+    } else if (layer === "light" && ev && ev.zones) {
+      var ez = grid2(ev.zones), m = ez.length;
+      ez.forEach(function (row, i) {
+        row.forEach(function (v, j) {
+          var k = v >= 0.8 ? "ok" : v >= 0.6 ? "warn" : "bad";
+          html += "<div class='qcell lt " + k + "' style='left:" + (j * 100 / m) + "%;top:" + (i * 100 / m) + "%;width:" + (100 / m) + "%;height:" + (100 / m) + "%'>" + Math.round(v * 100) + "%</div>";
+        });
+      });
+    }
+    if (layer !== "off" && gl && gl.blobs) {
+      gl.blobs.forEach(function (b) {
+        html += "<div class='qbox' style='left:" + (b.x * 100) + "%;top:" + (b.y * 100) + "%;width:" + Math.max(2, b.w * 100) + "%;height:" + Math.max(2, b.h * 100) + "%'></div>";
+      });
+    }
+    return html;
+  }
+  function overlayLabel(layer) {
+    var z = S.q.zones;
+    if (layer === "sharp" && z && z.rel) {
+      var lo = softest(z);
+      return T.fq_sharp_t + ": " + (z.message || "") + (lo != null ? " (softest square " + Math.round(lo * 100) + "%)" : "");
+    }
+    if (layer === "light" && S.q.evenness) { return T.fq_even_t + ": " + (S.q.evenness.message || ""); }
+    return "";
+  }
+  function drawOverlay() {
+    var ov = $("qov"); if (!ov) { return; }
+    ov.innerHTML = overlayHtml(S.qLayer);
+    var lab = overlayLabel(S.qLayer);
+    ov.setAttribute("aria-label", lab); ov.setAttribute("role", lab ? "img" : "presentation");
+    if ($("qlegend")) { $("qlegend").textContent = S.qLayer === "sharp" ? T.fq_legend_sharp : S.qLayer === "light" ? T.fq_legend_light : ""; }
+    Array.prototype.forEach.call(document.querySelectorAll(".seg button[data-layer]"), function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-layer") === S.qLayer ? "true" : "false"); });
+  }
+  function layerButtons() {
+    return "<div class='seg' role='group' aria-label='" + esc(T.fq_show) + "'><span class='small muted'>" + esc(T.fq_show) + "</span>" +
+      [["sharp", T.fq_sharp], ["light", T.fq_light], ["off", T.fq_off]].map(function (x) {
+        return "<button type='button' class='btn small' data-layer='" + x[0] + "' aria-pressed='false'>" + esc(x[1]) + "</button>"; }).join("") + "</div>";
+  }
+  function bindLayers() {
+    Array.prototype.forEach.call(document.querySelectorAll(".seg button[data-layer]"), function (b) {
+      b.addEventListener("click", function () { S.qLayer = b.getAttribute("data-layer"); drawOverlay(); }); });
+    drawOverlay();
+  }
+  /* The live preview with the quality overlay and the focus-peaking layer (framing and focus steps). */
+  function frameHtml(withCorners) {
+    var aspect = S.aspect || 16 / 9;
+    return "<div class='frame' id='fw' style='padding-top:" + (100 / aspect).toFixed(3) + "%'><img id='fimg' alt='Live view from the camera'>" +
+      "<img id='fpeak' class='fpeak' alt='' hidden>" + "<div class='qov' id='qov'></div>" + (withCorners || "") +
+      "<div class='msg' id='fmsg'>" + esc(T.f_live_off) + "</div></div>";
+  }
+  /* Focus peaking: poll the overlay PNG about once a second while switched on. */
+  function peakStart() {
+    var img = $("fpeak"); if (!img) { return; }
+    S.peak.on = true; img.hidden = false;
+    img.onload = img.onerror = function () { clearTimeout(S.peak.timer); if (S.peak.on) { S.peak.timer = setTimeout(peakTick, 1000); } };
+    peakTick();
+    syncPeakBtn();
+  }
+  function peakTick() {
+    var img = $("fpeak");
+    if (!S.peak.on || !img || !img.isConnected) { S.peak.on = false; return; }
+    img.src = "/api/quality/peaking.png?w=640&t=" + Date.now();
+  }
+  function peakStop() {
+    S.peak.on = false; clearTimeout(S.peak.timer);
+    var img = $("fpeak"); if (img) { img.onload = img.onerror = null; img.hidden = true; img.removeAttribute("src"); }
+    syncPeakBtn();
+  }
+  function syncPeakBtn() { var b = $("fo-peak-btn"); if (b) { b.setAttribute("aria-checked", S.peak.on ? "true" : "false"); } }
+  function peakSwitch() {
+    if (!hasQ("peaking.png")) { return ""; }
+    return "<div class='sw-row'><span class='sw-txt'><b>" + esc(T.fo_peak) + "</b><span>" + esc(T.fo_peak_d) + "</span></span>" +
+      "<button type='button' class='sw' role='switch' id='fo-peak-btn' aria-checked='false' aria-label='" + esc(T.fo_peak) + "'></button></div>";
+  }
+  function bindPeak() { if ($("fo-peak-btn")) { $("fo-peak-btn").addEventListener("click", function () { if (S.peak.on) { peakStop(); } else { peakStart(); } }); } }
+
+  /* Step 4's picture check: zones (sharpness/tilt/haze) + glare/evenness (one grab via /quick). */
+  function runPictureCheck() {
+    var box = $("fq-res"), btn = $("fq-btn");
+    if (!box) { return Promise.resolve(); }
+    if (btn) { btn.disabled = true; }
+    box.innerHTML = busyHtml(T.fq_working);
+    var jobs = [];
+    if (hasQ("zones")) { jobs.push(qcall("zones?grid=3")); }
+    var light = hasQ("quick") ? qcall("quick").then(function (r) {
+      if (r.checks) { ["glare", "evenness", "noise"].forEach(function (k) { if (r.checks[k]) { S.q[k] = r.checks[k]; S.q[k].at = Date.now(); } }); }
+      return r;
+    }) : (hasQ("evenness") ? qcall("evenness") : Promise.resolve(null)).then(function () { return hasQ("glare") ? qcall("glare") : null; });
+    jobs.push(light);
+    return Promise.all(jobs).then(function (res) {
+      runPictureCheckShow(res.filter(function (r) { return r && r.status === "error"; })[0]);
+    }).then(function () { if ($("fq-btn")) { $("fq-btn").disabled = false; $("fq-btn").textContent = T.fq_again; } });
+  }
+  function zonesSummary(z) {   /* the zones result as one row: tilt wins, else the overall verdict (haze has its own row) */
+    if (!z) { return null; }
+    if (z.tilt && z.tilt.status !== "ok") { return { status: z.tilt.status, message: z.tilt.message }; }
+    if (z.haze && z.haze.status !== "ok") { return { status: "ok", message: (z.tilt && z.tilt.message) || "" }; }
+    return { status: z.status || "ok", message: z.message };
+  }
+  function runPictureCheckShow(err) {
+      if (!$("fq-res")) { return; }
+      var z = S.q.zones;
+      var html = "<ul class='qlist'>" +
+        (z ? qRow(T.fq_sharp_t, zonesSummary(z)) : "") +
+        (z && z.haze && z.haze.status !== "ok" ? qRow(T.rc_names.haze, z.haze) : "") +
+        qRow(T.fq_even_t, S.q.evenness) + qRow(T.fq_glare_t, S.q.glare) + "</ul>" +
+        (err ? "<div class='notice warn'>" + esc(err.message) + "</div>" : "");
+      $("fq-res").innerHTML = html;
+      drawOverlay();
+  }
+
+  /* Small inline-SVG curve: sharpness of the softest zone (0-1) at each lens position. */
+  function curveSvg(sw) {
+    var xs = sw.positions || [], ys = sw.worst || [];
+    if (xs.length < 2 || ys.length !== xs.length) { return ""; }
+    var W = 300, H = 120, L = 30, R = 8, TP = 10, B = 26;
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
+    function px(v) { return L + (v - x0) / ((x1 - x0) || 1) * (W - L - R); }
+    function py(v) { return TP + (1 - Math.max(0, Math.min(1, v))) * (H - TP - B); }
+    var pts = xs.map(function (x, i) { return px(x).toFixed(1) + "," + py(ys[i]).toFixed(1); }).join(" ");
+    var ch = sw.chosen_lens_position, best = sw.best_lens_position;
+    var dots = xs.map(function (x, i) {
+      return "<circle class='cv-pt' cx='" + px(x).toFixed(1) + "' cy='" + py(ys[i]).toFixed(1) + "' r='4'><title>" + esc(T.fo_curve_lp + " " + Number(x).toFixed(2) + ": " + Math.round(ys[i] * 100) + "%") + "</title></circle>"; }).join("");
+    var cx = ch != null && ch >= x0 - 1e-6 && ch <= x1 + 1e-6 ? px(ch) : null;
+    var lo = ys.reduce(function (a, b) { return Math.min(a, b); }, 1);
+    var label = T.fo_curve_t + ". " + xs.length + " positions from " + x0.toFixed(2) + " to " + x1.toFixed(2) + "; best " + (best != null ? Number(best).toFixed(2) : "?") +
+      ", chosen " + (ch != null ? Number(ch).toFixed(2) : "?") + "; lowest " + Math.round(lo * 100) + "%.";
+    return "<figure class='curve'><figcaption class='small'>" + esc(T.fo_curve_t) + "</figcaption>" +
+      "<svg viewBox='0 0 " + W + " " + H + "' role='img' aria-label='" + esc(label) + "'>" +
+      "<line class='cv-ax' x1='" + L + "' y1='" + py(0) + "' x2='" + (W - R) + "' y2='" + py(0) + "'/>" +
+      "<line class='cv-grid' x1='" + L + "' y1='" + py(1) + "' x2='" + (W - R) + "' y2='" + py(1) + "'/>" +
+      "<text class='cv-t' x='" + (L - 4) + "' y='" + (py(1) + 4) + "' text-anchor='end'>100%</text>" +
+      "<text class='cv-t' x='" + (L - 4) + "' y='" + (py(0) + 4) + "' text-anchor='end'>0</text>" +
+      (cx != null ? "<line class='cv-ch' x1='" + cx.toFixed(1) + "' y1='" + TP + "' x2='" + cx.toFixed(1) + "' y2='" + py(0) + "'/>" +
+        "<text class='cv-t' x='" + Math.min(W - R - 2, Math.max(L + 2, cx)).toFixed(1) + "' y='" + (TP - 1) + "' text-anchor='middle'>" + esc(T.fo_curve_chosen) + "</text>" : "") +
+      "<polyline class='cv-line' points='" + pts + "'/>" + dots +
+      "<text class='cv-t' x='" + ((L + W - R) / 2) + "' y='" + (H - 6) + "' text-anchor='middle'>" + esc(T.fo_curve_x) + "</text></svg>" +
+      "<details class='help'><summary>" + esc(T.fo_curve_rows) + "</summary><table class='sum'><tr><td><b>" + esc(T.fo_curve_lp) + "</b></td><td><b>" + esc(T.fo_curve_s) + "</b></td></tr>" +
+      xs.map(function (x, i) { return "<tr><td>" + Number(x).toFixed(2) + (Math.abs(x - ch) < 1e-3 ? " (" + esc(T.fo_curve_chosen) + ")" : "") + "</td><td>" + Math.round(ys[i] * 100) + "%</td></tr>"; }).join("") +
+      "</table></details></figure>";
+  }
+  function fmtMm(mm) { return mm == null ? T.none : mm >= 1000 ? (mm / 1000).toFixed(2).replace(/0$/, "") + " m" : (mm / 10).toFixed(mm < 200 ? 1 : 0).replace(/\.0$/, "") + " cm"; }
+  /* "How tall will the plants get?": a height from the experiment notes ("up to 12 cm tall"), else 5 cm. */
+  function plantFromNotes(notes) {
+    var m = /(\d+(?:[.,]\d+)?)\s*cm\b[^.\n]{0,25}\b(tall|high|height)|\b(tall|high|height|grow\w*)\b[^.\n\d]{0,25}(\d+(?:[.,]\d+)?)\s*cm\b/i.exec(notes || "");
+    if (!m) { return null; }
+    var v = parseFloat((m[1] || m[4]).replace(",", "."));
+    return v > 0 && v <= 100 ? v : null;
+  }
 
   /* ================================================================ tray outline maths (mirror of setup_wizard.tray_geometry) */
   function trayGeometry(p, aspect) {
@@ -492,7 +771,7 @@
             "<dt>" + esc(T.s_free) + "</dt><dd>" + esc(fmtMb(u.free_mb)) + "</dd><dt>" + esc(T.s_size) + "</dt><dd>" + esc(fmtMb(u.size_mb)) + "</dd></dl>"
             : "<div class='notice warn'>" + esc(T.s_usb_none) + (u.reason && u.reason !== "missing" ? " (" + esc(u.reason) + ")" : "") + "</div>");
           (sto.alerts || []).forEach(function (a) {
-            if (a.level === "critical" || a.level === "warning") {
+            if ((a.level === "critical" || a.level === "warning") && a.code !== "sharpness_drift") {
               html += "<div class='notice " + (a.level === "critical" ? "err" : "warn") + "'><b>" + esc(T.s_alert_h) + ":</b> " + esc(a.message) + "</div>";
             }
           });
@@ -566,6 +845,7 @@
       var expc = S.cfg.experiment || {};
       var distCm = expc.camera_height_mm ? Math.round(expc.camera_height_mm / 10) : "";
       var lensMm = expc.lens_focal_mm || "";
+      var q = hasQ("zones") || hasQ("quick") || hasQ("glare");
       var grid = "";
       [1, 2].forEach(function (k) {
         grid += "<line x1='" + (k * 100 / 3) + "' y1='0' x2='" + (k * 100 / 3) + "' y2='100' stroke='rgba(255,255,255,.45)' stroke-width='.3'/>" +
@@ -573,6 +853,7 @@
       });
       box.innerHTML = "<h2>" + esc(T.f_h) + "</h2><p class='lead'>" + esc(T.f_lead) + "</p>" +
         "<div class='frame' id='fw' style='padding-top:" + (100 / S.aspect).toFixed(3) + "%'><img id='fimg' alt='Live view from the camera'>" +
+        "<div class='qov' id='qov'></div>" +
         "<svg viewBox='0 0 100 100' preserveAspectRatio='none' aria-hidden='true'>" + grid +
         "<polygon id='fpoly' fill='rgba(255,210,63,.12)' stroke='#ffd23f' stroke-width='.6' vector-effect='non-scaling-stroke'/></svg>" +
         "<div class='msg' id='fmsg'>" + esc(T.f_live_off) + "</div>" +
@@ -580,6 +861,8 @@
         "</div>" +
         "<div id='flevel' class='small' style='margin-top:.4rem'></div>" +
         "<div class='row' style='margin-top:.5rem'><button class='btn' id='freset'>" + esc(T.f_reset) + "</button></div>" +
+        (q ? "<h3>" + esc(T.fq_h) + "</h3><p class='small'>" + esc(T.fq_lead) + "</p>" + layerButtons() + "<p class='hint' id='qlegend'></p>" +
+          "<button class='btn big' id='fq-btn' type='button'>" + esc(S.q.zones || S.q.glare ? T.fq_again : T.fq_btn) + "</button><div id='fq-res' aria-live='polite'></div>" : "") +
         "<p class='small'>" + esc(heightTxt) + "</p>" +
         "<div class='two'><div class='f'><label for='f-dist'>" + esc(T.f_dist) + "</label><input type='number' id='f-dist' min='20' max='300' step='1' inputmode='numeric' value='" + esc(distCm) + "'><span class='help'>" + esc(T.f_dist_h) + "</span></div>" +
         (f.variant === "hq" ? "<div class='f'><label for='f-lens'>" + esc(T.f_lens) + "</label><input type='number' id='f-lens' min='2' max='75' step='0.5' inputmode='decimal' value='" + esc(lensMm) + "'><span class='help'>" + esc(T.f_lens_h) + "</span></div>" : "") +
@@ -654,6 +937,12 @@
       optics();
       draw();
       liveStart($("fimg"), $("fmsg"));
+      if (q) {
+        bindLayers();
+        $("fq-btn").addEventListener("click", runPictureCheck);
+        if (S.q.zones || S.q.glare) { runPictureCheckShow(); }
+        else if (!S.autoChecked) { S.autoChecked = true; setTimeout(function () { if (STEP_IDS[S.i] === "framing") { runPictureCheck(); } }, 1500); }
+      }
     },
     leave: function () { liveStop(); },
     next: function () {
@@ -681,30 +970,59 @@
   STEPS.focus = {
     render: function (box) {
       var af = !!S.feat.af, fc = (S.cfg.camera || {}).focus || {};
-      box.innerHTML = "<h2>" + esc(T.fo_h) + "</h2><p class='lead'>" + esc(af ? T.fo_lead_af : T.fo_lead_hq) + "</p>" +
-        (af ? "<button class='btn primary big' id='fo-af'>" + esc(T.fo_af) + "</button><p class='small' id='fo-af-r'>" +
-          (fc.mode === "manual" ? esc(t("fo_af_done", { cm: fmtCm(fc.lens_position), lp: num(fc.lens_position, 2) })) : "") + "</p>" : "") +
-        "<h3>" + esc(T.fo_meter) + "</h3>" +
-        "<div class='row'><span class='big-num' id='fo-val'>" + esc(T.none) + "</span><span class='small muted' id='fo-peak'></span></div>" +
+      var zq = hasQ("zones"), sweep = af && hasQ("focus_sweep");
+      var res = (S.cfg.camera && S.cfg.camera.resolution) || [4608, 2592];
+      S.aspect = res[0] / res[1]; S.qLayer = "sharp";
+      if (S.plantCm == null) { S.plantCm = plantFromNotes(S.exp.notes) || 5; }
+      var notesCm = plantFromNotes(S.exp.notes);
+      var meter = "<div class='row'><span class='big-num' id='fo-val'>" + esc(T.none) + "</span><span class='small muted' id='fo-peak'></span></div>" +
         "<div class='meter' aria-hidden='true'><div class='fill' id='fo-fill' style='width:0'></div><div class='peak' id='fo-pk' style='left:calc(100% - 3px)'></div></div>" +
         "<p class='small' id='fo-state' aria-live='polite'></p>" +
-        "<button class='btn big' id='fo-meter'>" + esc(T.fo_meter_start) + "</button>" +
-        (af ? "<p class='small muted' style='margin:.6rem 0 .3rem'>" + esc(T.fo_nudge) + "</p><div class='two'><button class='btn' id='fo-m'>" + esc(T.fo_further) + "</button><button class='btn' id='fo-p'>" + esc(T.fo_closer) + "</button></div>" : "") +
-        help(T.fo_help);
+        "<button class='btn big' id='fo-meter' type='button'>" + esc(T.fo_meter_start) + "</button>";
+      var afBlock = af ? "<button class='btn " + (sweep ? "" : "primary ") + "big' id='fo-af' type='button'>" + esc(T.fo_af) + "</button><p class='small' id='fo-af-r'>" +
+          (fc.mode === "manual" && !S.q.sweep ? esc(t("fo_af_done", { cm: fmtCm(fc.lens_position), lp: num(fc.lens_position, 2) })) : "") + "</p>" +
+          "<p class='small muted' style='margin:.6rem 0 .3rem'>" + esc(T.fo_nudge) + "</p><div class='two'><button class='btn' id='fo-m' type='button'>" + esc(T.fo_further) + "</button><button class='btn' id='fo-p' type='button'>" + esc(T.fo_closer) + "</button></div>" : "";
+      var html = "<h2>" + esc(T.fo_h) + "</h2><p class='lead'>" + esc(sweep ? T.fo_lead_sweep : af ? T.fo_lead_af : T.fo_lead_hq) + "</p>";
+      if (zq) { html += frameHtml() + peakSwitch() + "<div id='fo-haze'></div>"; }
+      if (sweep) {
+        html += "<div class='f'><label for='fo-plant'>" + esc(T.fo_plant) + "</label><input type='number' id='fo-plant' min='0' max='80' step='0.5' inputmode='decimal' value='" + esc(S.plantCm) + "' aria-describedby='fo-plant-h'>" +
+          "<span class='help' id='fo-plant-h'>" + esc(T.fo_plant_h + (notesCm ? " " + t("fo_plant_notes", { cm: notesCm }) : "")) + "</span></div>" +
+          "<button class='btn primary big' id='fo-sweep' type='button'>" + esc(T.fo_sweep) + "</button><div id='fo-sw-res' aria-live='polite'></div>";
+      }
+      if (!af && zq) {
+        html += "<h3>" + esc(T.fo_hq_h) + "</h3><p class='small'>" + esc(T.fo_hq_steps) + "</p>" +
+          "<button class='btn primary big' id='fo-hq' type='button'>" + esc(T.fo_hq_start) + "</button>";
+      }
+      if (zq) { html += "<h3>" + esc(!af ? T.fo_hq_live : T.fo_zones_h) + "</h3><p class='hint'>" + esc(T.fq_legend_sharp) + "</p><div id='fo-zones' aria-live='polite'></div>"; }
+      if (sweep) { html += "<h3>" + esc(T.fo_quick_h) + "</h3><p class='small'>" + esc(T.fo_quick_d) + "</p>" + afBlock; }
+      else { html += afBlock; }
+      html += zq ? "<details class='help'><summary>" + esc(T.fo_more) + "</summary>" + meter + "</details>" : "<h3>" + esc(T.fo_meter) + "</h3>" + meter;
+      box.innerHTML = html + help(T.fo_help);
       S.focusLocked = af && fc.mode === "manual";
-      if (S.focusLocked) { setCheck("ok", t("fo_af_done", { cm: fmtCm(fc.lens_position), lp: num(fc.lens_position, 2) })); }
-      else { setCheck("info", af ? T.fo_lead_af : T.fo_lead_hq); }
+      if (S.q.sweep && S.q.sweep.status !== "error") { showSweep(S.q.sweep); }
+      else if (S.focusLocked) { setCheck("ok", t("fo_af_done", { cm: fmtCm(fc.lens_position), lp: num(fc.lens_position, 2) })); }
+      else { setCheck("info", sweep ? T.fo_lead_sweep : af ? T.fo_lead_af : T.fo_lead_hq); }
+      if (zq) {
+        liveStart($("fimg"), $("fmsg")); bindPeak(); showZones();
+        if (!S.q.zones) { refreshZones(); }
+      }
+      if (sweep) {
+        $("fo-plant").addEventListener("change", function () { var v = Number($("fo-plant").value); if (v >= 0 && v <= 80) { S.plantCm = v; } });
+        $("fo-sweep").addEventListener("click", runSweep);
+      }
+      if ($("fo-hq")) { $("fo-hq").addEventListener("click", function () { if (S.hqLive.on) { hqLiveStop(); } else { hqLiveStart(); } }); }
       if (af) {
         $("fo-af").addEventListener("click", function () {
           var b = $("fo-af"); b.disabled = true; $("fo-af-r").textContent = T.working;
           api("/api/setup/focus", "POST", { action: "auto" }).then(function (r) {
-            S.cfg.camera.focus = r.focus; S.focusLocked = true;
+            S.cfg.camera.focus = r.focus; S.focusLocked = true; S.q.sweep = null;
+            if ($("fo-sw-res")) { $("fo-sw-res").innerHTML = ""; }
             var txt = t("fo_af_done", { cm: fmtCm(r.focus.lens_position), lp: num(r.focus.lens_position, 2) });
             var bad = r.calibration && r.calibration.af_success === false;
             $("fo-af-r").textContent = txt + (bad ? " " + T.fo_af_fail : "");
             setCheck(bad ? "warn" : "ok", txt);
             S.meter.peak = 0; S.meter.n = 0;
-            if (!S.meter.on) { meterStart(); }
+            if (zq) { refreshZones(); } else if (!S.meter.on) { meterStart(); }
           }).catch(function (e) { $("fo-af-r").textContent = e.message; setCheck("warn", e.message); }).then(function () { b.disabled = false; });
         });
         [["fo-m", -0.1], ["fo-p", 0.1]].forEach(function (x) {
@@ -713,7 +1031,7 @@
             api("/api/setup/focus", "POST", { action: "lens", lens_position: lp }).then(function (r) {
               S.cfg.camera.focus = r.focus; S.focusLocked = true;
               $("fo-af-r").textContent = t("fo_af_done", { cm: fmtCm(lp), lp: lp.toFixed(2) });
-              if (!S.meter.on) { meterStart(); }
+              if (zq) { refreshZones(); } else if (!S.meter.on) { meterStart(); }
             }).catch(function (e) { notice(e.message, "err"); });
           });
         });
@@ -721,17 +1039,86 @@
       $("fo-meter").addEventListener("click", function () { if (S.meter.on) { meterStop(); } else { meterStart(); } });
       S.meter.peak = 0; S.meter.n = 0;
     },
-    leave: function () { meterStop(); },
+    leave: function () { meterStop(); peakStop(); hqLiveStop(); liveStop(); },
     next: function () {
       var m = S.meter, atPeak = m.cur != null && m.peak > 0 && m.cur >= 0.9 * m.peak && m.n >= 3;
-      var fc = (S.cfg.camera || {}).focus || {};
-      var ok = S.feat.af ? S.focusLocked : atPeak;
-      var txt = S.feat.af ? (S.focusLocked ? t("fo_af_done", { cm: fmtCm(fc.lens_position), lp: num(fc.lens_position, 2) }) : "Focus not locked")
-        : (atPeak ? T.fo_hq_ok + " " + T.fo_hq_lock : "Sharpness meter not at the peak");
-      return Promise.resolve({ result: ok ? "ok" : "warn", summary: txt,
-        values: { af: !!S.feat.af, focus: fc, sharpness: m.cur, sharpness_peak: m.peak, samples: m.n } });
+      var fc = (S.cfg.camera || {}).focus || {}, sw = S.q.sweep, z = S.q.zones;
+      var zonesOk = z && z.status === "ok";
+      var ok = S.feat.af ? S.focusLocked : (atPeak || zonesOk);
+      var txt = sw && sw.message ? sw.message : S.feat.af ? (S.focusLocked ? t("fo_af_done", { cm: fmtCm(fc.lens_position), lp: num(fc.lens_position, 2) }) : "Focus not locked")
+        : (atPeak || zonesOk ? T.fo_hq_ok + " " + T.fo_hq_lock : "Sharpness meter not at the peak");
+      var res = sw ? (sw.status === "ok" ? "ok" : "warn") : ok ? "ok" : "warn";
+      return Promise.resolve({ result: res, summary: txt,
+        values: { af: !!S.feat.af, focus: fc, sharpness: m.cur, sharpness_peak: m.peak, samples: m.n,
+          plant_height_cm: S.plantCm,
+          sweep: sw ? { chosen_lens_position: sw.chosen_lens_position, best_lens_position: sw.best_lens_position,
+            focus_distance_mm: sw.focus_distance_mm, dof: sw.dof, status: sw.status } : null,
+          zones: z ? { rel: z.rel, status: z.status, tilt: z.tilt && z.tilt.status, haze: z.haze && z.haze.status } : null } });
     }
   };
+  function runSweep() {
+    var b = $("fo-sweep"), v = Number($("fo-plant").value);
+    if (!(v >= 0 && v <= 80)) { $("fo-plant").setAttribute("aria-invalid", "true"); notice("Plant height: 0-80 cm.", "err"); return; }
+    $("fo-plant").setAttribute("aria-invalid", "false");
+    S.plantCm = v; b.disabled = true; peakStop();
+    $("fo-sw-res").innerHTML = busyHtml(T.fo_sweeping);
+    var body = { plant_height_mm: Math.round(v * 10) };
+    var ch = (S.cfg.experiment || {}).camera_height_mm;
+    if (ch) { body.camera_height_mm = ch; }
+    qcall("focus_sweep", "POST", body).then(function (r) {
+      if (r.status === "error") {
+        S.q.sweep = null;
+        $("fo-sw-res").innerHTML = "<div class='notice err'>" + esc(r.message) + "</div>"; setCheck("warn", r.message); return null;
+      }
+      S.q.sweep = r;
+      if (r.focus) { S.cfg.camera.focus = r.focus; S.focusLocked = true; }
+      if ($("fo-af-r")) { $("fo-af-r").textContent = ""; }
+      showSweep(r);
+      return refreshZones();
+    }).then(function () { if ($("fo-sweep")) { $("fo-sweep").disabled = false; } });
+  }
+  function showSweep(r) {
+    if (!$("fo-sw-res")) { return; }
+    var d = r.dof || {}, lp = r.chosen_lens_position;
+    var dist = r.focus_distance_mm ? fmtMm(r.focus_distance_mm) : fmtCm(lp);
+    var depth = d.sharp_to_mm_above_soil == null ? "" : d.sharp_from_mm_above_soil ? t("fo_depth", { from: fmtMm(d.sharp_from_mm_above_soil), to: fmtMm(d.sharp_to_mm_above_soil) })
+      : t("fo_depth_soil", { to: fmtMm(d.sharp_to_mm_above_soil) });
+    var k = r.status === "ok" ? "ok" : "warn";
+    $("fo-sw-res").innerHTML = "<div class='notice " + k + "'>" + esc((k === "ok" ? T.ok : T.warn) + " " + r.message) + "</div>" +
+      "<dl class='kv'><dt>" + esc(T.fo_set) + "</dt><dd>" + esc(t("fo_set_v", { cm: dist, lp: num(lp, 2) })) + "</dd></dl>" +
+      (depth ? "<p class='big-line'>" + esc(depth) + "</p>" : "") + curveSvg(r);
+    setCheck(k, r.message);
+  }
+  /* The zone grid as a result row + overlay; haze shown prominently above the picture. */
+  function showZones() {
+    var z = S.q.zones;
+    if ($("fo-haze")) {
+      $("fo-haze").innerHTML = z && z.haze && z.haze.status && z.haze.status !== "ok"
+        ? "<div class='notice err big' role='alert'>" + ic("alert") + "<b>" + esc(T.fo_haze) + "</b><br>" + esc(z.haze.message) + "</div>" : "";
+    }
+    if (!$("fo-zones")) { return; }
+    if (!z) { $("fo-zones").innerHTML = busyHtml(T.fq_working); return; }
+    if (z.status === "error") { $("fo-zones").innerHTML = "<div class='notice warn'>" + esc(z.message) + "</div>"; return; }
+    var lo = softest(z);
+    $("fo-zones").innerHTML = "<ul class='qlist'>" + qRow(T.fq_sharp_t, zonesSummary(z),
+      lo != null ? "<br><span class='small muted'>" + esc("Softest square: " + Math.round(lo * 100) + "% of the sharpest.") + "</span>" : "") + "</ul>";
+    drawOverlay();
+    if (!S.feat.af) { setCheck(z.status === "ok" ? "ok" : "warn", z.status === "ok" ? T.fo_hq_ok + " " + T.fo_hq_lock : (zonesSummary(z) || {}).message || z.message); }
+  }
+  function refreshZones() {
+    return qcall("zones?grid=3").then(function (r) { if (r.status === "error") { S.q.zones = r; } showZones(); });
+  }
+  function hqLiveStart() {
+    S.hqLive.on = true; if ($("fo-hq")) { $("fo-hq").textContent = T.fo_hq_stop; }
+    (function tick() {
+      if (!S.hqLive.on || STEP_IDS[S.i] !== "focus") { return; }
+      refreshZones().then(function () { if (S.hqLive.on) { S.hqLive.timer = setTimeout(tick, 2000); } });
+    })();
+  }
+  function hqLiveStop() {
+    S.hqLive.on = false; clearTimeout(S.hqLive.timer);
+    if ($("fo-hq")) { $("fo-hq").textContent = T.fo_hq_start; }
+  }
   function meterStart() {
     S.meter.on = true;
     if ($("fo-meter")) { $("fo-meter").textContent = T.fo_meter_stop; }
@@ -767,6 +1154,8 @@
         "<button class='btn primary big' id='l-off' disabled>" + esc(T.l_off) + "</button>" +
         "<button class='btn big' id='l-off-skip' disabled>" + esc(T.l_off_skip) + "</button><p class='small' id='l-off-r'></p>" +
         "<div id='l-thr'></div>" +
+        (hasQ("flicker") ? "<h3>" + esc(T.lf_h) + "</h3><p class='small'>" + esc(T.lf_lead) + "</p>" +
+          "<button class='btn big' id='lf-btn' type='button'>" + esc(T.lf_btn) + "</button><div id='lf-res' aria-live='polite'></div>" : "") +
         "<h3><label class='chk'><input type='checkbox' id='l-sched'" + (ah ? " checked" : "") + "><span>" + esc(T.l_sched) + "</span></label></h3>" +
         "<div class='two'><div class='f'><label for='l-from'>" + esc(T.l_from) + "</label><input type='time' id='l-from' value='" + esc(ah ? ah[0] : "06:00") + "'></div>" +
         "<div class='f'><label for='l-until'>" + esc(T.l_until) + "</label><input type='time' id='l-until' value='" + esc(ah ? ah[1] : "22:00") + "'></div></div>" +
@@ -790,6 +1179,10 @@
       if (S.on) { $("l-on-r").textContent = rtxt(S.on); $("l-off").disabled = false; $("l-off-skip").disabled = false; }
       if (S.off) { $("l-off-r").textContent = rtxt(S.off); }
       if (S.on) { thresholds(); } else { setCheck("info", T.l_on); }
+      if ($("lf-btn")) {
+        $("lf-btn").addEventListener("click", runFlicker);
+        if (S.q.flicker) { showFlicker(S.q.flicker); }
+      }
     },
     next: function () {
       var ah = $("l-sched").checked ? [$("l-from").value, $("l-until").value] : null;
@@ -808,6 +1201,41 @@
       });
     }
   };
+  /* The exposure step 7 must keep: chosen in step 6, or (as the flicker check promises) the
+     recommended one whenever flicker was detected. */
+  function flickerSafe() {
+    var f = S.q.flicker && S.q.flicker.status !== "error" ? S.q.flicker : null;
+    if (S.flickerUs) { return { us: S.flickerUs, period: f && f.flicker_period_us }; }
+    if (f && f.detected && f.recommended_exposure_us) { return { us: f.recommended_exposure_us, period: f.flicker_period_us }; }
+    return null;
+  }
+  function runFlicker() {
+    var b = $("lf-btn"); b.disabled = true;
+    $("lf-res").innerHTML = busyHtml(T.lf_working);
+    qcall("flicker", "POST", {}).then(function (r) {
+      if (r.status === "error") { $("lf-res").innerHTML = "<div class='notice warn'>" + esc(r.message) + "</div>"; return; }
+      showFlicker(r);
+    }).then(function () { if ($("lf-btn")) { $("lf-btn").disabled = false; } });
+  }
+  function showFlicker(r) {
+    if (!$("lf-res")) { return; }
+    var rec = r.recommended_exposure_us, ms = rec ? String(Math.round(rec / 100) / 10) : "";
+    var used = S.flickerUs && S.flickerUs === rec;
+    $("lf-res").innerHTML = "<ul class='qlist'>" + qRow(T.lf_h, r) + "</ul>" +
+      ((r.detected || r.exposure_flicker_safe === false) && rec && !used ? "<button class='btn " + (r.detected ? "primary " : "") + "big' id='lf-use' type='button'>" + esc(t("lf_use", { ms: ms })) + "</button>" : "") +
+      (used ? "<div class='notice ok'>" + esc(T.ok + " " + t("lf_used", { ms: ms })) + "</div>" : "") +
+      (used && S.flickerRatio && Math.abs(S.flickerRatio - 1) > 0.1 ? "<div class='notice warn'>" + esc(T.warn + " " + t(S.flickerRatio > 1 ? "lf_brighter" : "lf_darker",
+        { pct: Math.round(Math.abs(S.flickerRatio - 1) * 100) })) + "</div>" : "");
+    if ($("lf-use")) {
+      $("lf-use").addEventListener("click", function () {
+        var b = $("lf-use"); b.disabled = true;
+        api("/api/setup/exposure", "POST", { exposure_time_us: rec, flicker_period_us: r.flicker_period_us || undefined }).then(function (x) {
+          S.flickerUs = rec; S.flickerRatio = (x.flicker_safe || {}).brightness_ratio; S.cfg.camera.exposure = x.exposure; S.colour = null;   /* colour must be locked again with it */
+          showFlicker(r);
+        }).catch(function (e) { notice(e.message, "err"); b.disabled = false; });
+      });
+    }
+  }
   function thresholds() {
     if (!S.on) { return Promise.resolve(); }
     return api("/api/setup/dark_skip", "POST", { on: S.on, off: S.off, apply: false }).then(function (r) {
@@ -828,6 +1256,7 @@
       box.innerHTML = "<h2>" + esc(T.c_h) + "</h2><p class='lead'>" + esc(T.c_lead) + "</p>" +
         "<p class='small'>" + esc(T.c_card) + "</p>" +
         "<label class='chk'><input type='checkbox' id='c-card'" + (S.card ? " checked" : "") + "><span>" + esc(T.c_card_chk) + "</span></label>" +
+        (flickerSafe() ? "<p class='small'>" + esc(T.ok + " " + t("c_flicker_keep", { ms: Math.round(flickerSafe().us / 100) / 10 })) + "</p>" : "") +
         "<button class='btn primary big' id='c-btn'>" + esc(T.c_btn) + "</button>" +
         "<div id='c-res'></div>" +
         "<h3>" + esc(T.c_mode) + "</h3>" +
@@ -839,7 +1268,9 @@
       $("c-card").addEventListener("change", function () { S.card = $("c-card").checked; });
       $("c-btn").addEventListener("click", function () {
         var b = $("c-btn"); b.disabled = true; $("c-res").innerHTML = "<p class='small'>" + esc(T.working) + "</p>";
-        api("/api/setup/colour", "POST", { card: S.card }).then(function (r) {
+        var cb = { card: S.card }, fs = flickerSafe();
+        if (fs) { cb.exposure_time_us = fs.us; if (fs.period) { cb.flicker_period_us = fs.period; } }   /* keep step 6's flicker-safe exposure time */
+        api("/api/setup/colour", "POST", cb).then(function (r) {
           S.colour = r; S.cfg.camera.exposure = r.exposure; S.cfg.camera.white_balance = r.white_balance;
           showColour(r);
         }).catch(function (e) { $("c-res").innerHTML = "<div class='notice err'>" + esc(e.message) + "</div>"; setCheck("warn", e.message); })
@@ -866,6 +1297,7 @@
       (unsettled ? "<p class='small'>" + esc(T.c_unsettled) + "</p>" : "") +
       (r.calibration && r.calibration.referenced === "card" ? "<p class='small'>" + esc(T.ok + " " + T.c_card_used) + "</p>" : "") +
       (r.calibration && r.calibration.warning ? "<div class='notice warn'>" + esc(T.warn + " " + r.calibration.warning) + "</div>" : "") +
+      (r.flicker_safe && r.flicker_safe.brightness_ratio < 0.9 ? "<div class='notice warn'>" + esc(T.warn + " " + t("c_flicker_dark", { pct: Math.round((1 - r.flicker_safe.brightness_ratio) * 100) })) + "</div>" : "") +
       histSvg(c.Histogram, c.ClippedHighPct, c.ClippedLowPct) +
       "<p class='small'>" + esc(c.warning ? T.warn + " " + c.warning : T.ok + " " + T.c_clip_ok) +
       (c.ClippedHighPct != null ? " (" + Number(c.ClippedHighPct).toFixed(1) + "% / " + Number(c.ClippedLowPct).toFixed(1) + "%)" : "") + "</p>";
@@ -893,8 +1325,17 @@
       html += "<div class='f'><label for='q-jpeg'>" + esc(T.q_jpeg) + "</label><select id='q-jpeg'>" + [85, 90, 93, 95].concat([85, 90, 93, 95].indexOf(q.jpeg) < 0 ? [q.jpeg] : []).map(function (v) {
         return "<option value='" + v + "'" + (q.jpeg === v ? " selected" : "") + ">" + v + (v === 93 ? " (default)" : "") + "</option>"; }).join("") +
         "</select><span class='help'>" + esc(T.q_jpeg_h) + "</span></div><div id='q-impact'></div>";
+      if (f.averaging && hasQ("noise")) { html = html.replace("<p class='help'>" + esc(T.q_avg_h) + "</p>", "<p class='help'>" + esc(T.q_avg_h) + "</p><div id='qn-res' aria-live='polite'></div>"); }
+      if (hasQ("vibration")) {
+        html += "<h3>" + esc(T.qv_h) + "</h3><p class='small'>" + esc(T.qv_lead) + "</p><button class='btn big' id='qv-btn' type='button'>" + esc(T.qv_btn) + "</button><div id='qv-res' aria-live='polite'></div>";
+      }
       box.innerHTML = html;
-      bindRadios("q-avg", function (v) { q.frames = Number(v); impact(); });
+      bindRadios("q-avg", function (v) { q.frames = Number(v); q.userSet = true; impact(); });
+      if ($("qn-res")) { if (S.q.noise && S.q.noise.at && S.q.noiseInQuality) { showNoise(S.q.noise, false); } else { runNoise(); } }
+      if ($("qv-btn")) {
+        $("qv-btn").addEventListener("click", runVibration);
+        if (S.q.vibration) { $("qv-res").innerHTML = "<ul class='qlist'>" + qRow(T.qv_h, S.q.vibration) + "</ul>"; }
+      }
       if ($("q-raw")) { $("q-raw").addEventListener("change", function () { q.raw = $("q-raw").checked; impact(); }); }
       $("q-jpeg").addEventListener("change", function () { q.jpeg = Number($("q-jpeg").value); impact(); });
       impact();
@@ -909,6 +1350,36 @@
       });
     }
   };
+  function runNoise() {
+    $("qn-res").innerHTML = busyHtml(T.qn_working);
+    qcall("noise").then(function (r) {
+      if (r.status === "error") { $("qn-res").innerHTML = "<div class='notice warn'>" + esc(r.message) + "</div>"; return; }
+      S.q.noiseInQuality = true;   /* measured with this step's (locked) exposure */
+      showNoise(r, true);
+    });
+  }
+  /* The grain check pre-selects the recommended number of frames (already capped to this board's memory). */
+  function showNoise(r, preselect) {
+    if (!$("qn-res")) { return; }
+    var n = Number(r.recommended_frames) || 0, extra = "";
+    if (preselect && n && !S.quality.userSet && [1, 2, 4, 8].indexOf(n) >= 0 && S.quality.frames !== n) {
+      S.quality.frames = n;
+      var el = document.querySelector("input[name='q-avg'][value='" + n + "']");
+      if (el) { el.checked = true; Array.prototype.forEach.call(document.querySelectorAll("input[name='q-avg']"), function (o) { o.parentNode.classList.toggle("on", o.checked); }); }
+      impact();
+      extra = t("qn_pre", { n: n === 1 ? T.q_avg_1.toLowerCase() : n + " frames" });
+    }
+    var st = { status: r.status, message: r.message, action: S.quality.frames >= n ? "" : r.action };
+    $("qn-res").innerHTML = "<ul class='qlist'>" + qRow(T.qn_h, st, extra ? "<br><span class='small'>" + esc(T.ok + " " + extra) + "</span>" : "") + "</ul>" +
+      (r.memory_ok === false ? "<p class='small'>" + esc(t("qn_mem", { n: n })) + (r.memory_note ? " " + esc(r.memory_note) : "") + "</p>" : "");
+  }
+  function runVibration() {
+    var b = $("qv-btn"); b.disabled = true;
+    $("qv-res").innerHTML = busyHtml(T.qv_working);
+    qcall("vibration", "POST", {}).then(function (r) {
+      $("qv-res").innerHTML = r.status === "error" ? "<div class='notice warn'>" + esc(r.message) + "</div>" : "<ul class='qlist'>" + qRow(T.qv_h, r) + "</ul>";
+    }).then(function () { if ($("qv-btn")) { $("qv-btn").disabled = false; } });
+  }
   function impact() {
     var q = S.quality;
     api("/api/setup/estimate", "POST", { days: S.exp.planned_days, interval_seconds: S.interval, active_hours: S.activeHours,
@@ -981,18 +1452,137 @@
     render: function (box) {
       var startTxt = S.start === "at" && S.startAt ? t("t_start_at", { when: new Date(S.startAt).toLocaleString() }) : T.t_start;
       box.innerHTML = "<h2>" + esc(T.t_h) + "</h2><p class='lead'>" + esc(T.t_lead) + "</p>" +
+        "<section class='rc' id='rc' aria-labelledby='rc-h'></section>" +
         "<button class='btn big' id='t-btn'>" + esc(T.t_btn) + "</button><div id='t-res'></div>" +
         "<button class='btn primary big' id='t-start' style='margin-top:.8rem'>" + esc(startTxt) + "</button>";
       $("t-btn").addEventListener("click", testCapture);
       $("t-start").addEventListener("click", finish);
       if (S.test) { showTest(S.test); } else { setCheck("info", T.t_need_test); }
+      S.fromCard = false;
+      renderCard();
     },
     next: null
   };
+
+  /* ---------------------------------------------------------------- report card (step 10) */
+  function ok3(v, okAt, warnAt) { return v >= okAt ? "ok" : v >= warnAt ? "warn" : "bad"; }
+  function fromQ(r) {   /* an /api/quality result as a card entry ("error" = not checked) */
+    if (!r || r.status === "error" || !r.status) { return null; }
+    return { status: r.status === "ok" || r.status === "warn" || r.status === "bad" ? r.status : "warn", message: r.message, action: r.action };
+  }
+  function cardChecks() {
+    var c = {}, z = S.q.zones && S.q.zones.status !== "error" ? S.q.zones : null, sw = S.q.sweep, af = !!S.feat.af;
+    var lo = softest(z);
+    /* focus: the whole-tray sweep, else the zone grid (+ whether autofocus locked it) */
+    if (sw) {
+      var w = Math.max.apply(null, sw.worst && sw.worst.length ? sw.worst : [1]);
+      c.focus = { status: sw.status === "ok" ? "ok" : "warn", message: sw.message,
+        numbers: { chosen_lens_position: sw.chosen_lens_position, focus_distance_mm: sw.focus_distance_mm,
+          sharp_to_mm_above_soil: (sw.dof || {}).sharp_to_mm_above_soil, softest_zone_at_chosen: Math.round(w * 100) / 100,
+          plant_height_cm: S.plantCm } };
+    } else if (lo != null || (af && S.focusLocked)) {
+      var st = lo != null ? ok3(lo, 0.6, 0.35) : "ok";
+      if (af && !S.focusLocked) { st = "warn"; }
+      c.focus = { status: st, message: (af && S.focusLocked ? T.rc_focus_af + " " : af ? "Focus not locked. " : "") + (lo != null ? t("rc_focus_worst", { pct: Math.round(lo * 100) }) : ""),
+        action: af && hasQ("focus_sweep") ? T.rc_focus_af_a : st !== "ok" ? "Re-run Focus (step 5)." : "",
+        numbers: lo != null ? { softest_zone_rel: Math.round(lo * 1000) / 1000, lens_position: ((S.cfg.camera || {}).focus || {}).lens_position } : {} };
+    }
+    if (sw && sw.tilt) { c.tilt = { status: sw.tilt.status === "ok" ? "ok" : "warn", message: sw.tilt.message, numbers: { dioptres: sw.tilt.dioptres, method: "sweep" } }; }
+    else if (z && z.tilt) { c.tilt = { status: z.tilt.status, message: z.tilt.message, numbers: { ratio: z.tilt.ratio, method: "zones" } }; }
+    if (z && z.haze) { c.haze = { status: z.haze.status === "ok" ? "ok" : "warn", message: z.haze.message, numbers: { contrast: z.haze.contrast } }; }
+    /* exposure: the existing clipping check (test photo, else the colour lock's check frame) */
+    var md = S.test && S.test.record ? S.test.record.metadata || {} : null, ck = S.colour && S.colour.check;
+    var hi = md && md.ClippedHighPct != null ? md.ClippedHighPct : ck ? ck.ClippedHighPct : null;
+    var lw = md && md.ClippedLowPct != null ? md.ClippedLowPct : ck ? ck.ClippedLowPct : null;
+    if (hi != null || lw != null) {
+      hi = Number(hi) || 0; lw = Number(lw) || 0;
+      var bad = hi > 5 || lw > 15, warn = hi > 1 || lw > 5;
+      c.exposure = { status: bad ? "bad" : warn ? "warn" : "ok",
+        message: warn ? "Clipping: " + hi.toFixed(1) + "% highlights, " + lw.toFixed(1) + "% shadows." : T.c_clip_ok,
+        action: warn ? "Set colour & lock again (step 7) with the lights at their normal level." : "",
+        numbers: { clipped_high_pct: hi, clipped_low_pct: lw, exposure_time_us: ((S.cfg.camera || {}).exposure || {}).exposure_time_us } };
+    }
+    var g = fromQ(S.q.glare); if (g) { g.numbers = { clipped_pct: S.q.glare.clipped_pct, blobs: (S.q.glare.blobs || []).length }; c.glare = g; }
+    var e = fromQ(S.q.evenness); if (e) { e.numbers = { min_rel: S.q.evenness.min_rel, gradient_pct: S.q.evenness.gradient_pct, darkest: S.q.evenness.darkest }; c.evenness = e; }
+    var fl = fromQ(S.q.flicker);
+    if (fl) {
+      var usedUs = S.flickerUs || (S.colour && S.colour.flicker_safe && S.colour.flicker_safe.exposure_time_us);
+      if (usedUs) { fl.status = "ok"; fl.action = t("lf_used", { ms: Math.round(usedUs / 100) / 10 }); fl.message += " Flicker-safe exposure in use."; }
+      fl.numbers = { detected: !!S.q.flicker.detected, banding_score: S.q.flicker.banding_score, frame_variation_pct: S.q.flicker.frame_variation_pct,
+        recommended_exposure_us: S.q.flicker.recommended_exposure_us, flicker_safe_exposure_used: usedUs || null };
+      c.flicker = fl;
+    }
+    var v = fromQ(S.q.vibration); if (v) { v.numbers = { shift_px_max: S.q.vibration.shift_px_max, in_full_res_px: S.q.vibration.in_full_res_px }; c.vibration = v; }
+    var nz = fromQ(S.q.noise);
+    if (nz) {
+      var rec = Number(S.q.noise.recommended_frames) || 1, fr = S.feat.averaging ? S.quality.frames : 1;
+      if (fr >= rec && nz.status === "warn") { nz.status = "ok"; }
+      nz.action = fr >= rec ? "" : "Set noise reduction to " + rec + " frames (step 8).";
+      nz.message += " Noise reduction: " + (fr > 1 ? fr + " frames" : "off") + ".";
+      nz.numbers = { noise_sigma: S.q.noise.noise_sigma, recommended_frames: rec, frames: fr, memory_ok: S.q.noise.memory_ok };
+      c.noise = nz;
+    }
+    return c;
+  }
+  var CARD_ORDER = ["focus", "tilt", "haze", "exposure", "glare", "evenness", "flicker", "vibration", "noise"];
+  var CARD_STEP = { focus: "focus", tilt: "framing", haze: "focus", exposure: "colour", glare: "framing", evenness: "framing",
+                    flicker: "lights", vibration: "quality", noise: "quality" };
+  /* How "Run" works for a check that was not done: inline where it is quick and changes nothing. */
+  function cardRunnable(name) {
+    if (name === "exposure") { return true; }
+    if (name === "tilt" || name === "haze") { return hasQ("zones"); }
+    if (name === "focus") { return !S.feat.af && hasQ("zones"); }   /* the sweep moves the lens: done in step 5 */
+    if (name === "glare" || name === "evenness") { return hasQ("quick") || hasQ(name); }
+    return hasQ(name);
+  }
+  function cardRun(name, btn) {
+    btn.disabled = true; btn.innerHTML = "<span class='spin' aria-hidden='true'></span>" + esc(T.working);
+    var p;
+    if (name === "exposure") { testCapture(); return; }
+    if (name === "tilt" || name === "haze" || name === "focus") { p = qcall("zones?grid=3").then(function (r) { if (r.status === "error") { notice(r.message, "warn"); } }); }
+    else if ((name === "glare" || name === "evenness") && hasQ("quick")) {
+      p = qcall("quick").then(function (r) { (["glare", "evenness", "noise"]).forEach(function (k) { if (r.checks && r.checks[k] && !S.q[k]) { S.q[k] = r.checks[k]; } });
+        if (r.checks && r.checks[name]) { S.q[name] = r.checks[name]; } if (r.status === "error") { notice(r.message, "warn"); } });
+    } else {
+      p = qcall(name, name === "flicker" || name === "vibration" ? "POST" : "GET", name === "flicker" || name === "vibration" ? {} : undefined)
+        .then(function (r) { if (r.status === "error") { notice(r.message, "warn"); } });
+    }
+    p.then(renderCard);
+  }
+  function renderCard() {
+    var box = $("rc"); if (!box) { return; }
+    var c = cardChecks(), look = 0, nc = 0;
+    var rows = CARD_ORDER.map(function (name) {
+      var r = c[name], st = r ? r.status : "not_checked", k = stKind(st);
+      if (st === "warn" || st === "bad") { look++; } else if (st === "not_checked") { nc++; }
+      var btn = st === "warn" || st === "bad" ? "<button type='button' class='btn small' data-fix='" + name + "' aria-label='" + esc(T.rc_fix + ": " + T.rc_names[name]) + "'>" + esc(T.rc_fix) + "</button>"
+        : st === "not_checked" ? (cardRunnable(name) ? "<button type='button' class='btn small' data-run='" + name + "' aria-label='" + esc(T.rc_run + ": " + T.rc_names[name]) + "'>" + esc(T.rc_run) + "</button>"
+          : "<button type='button' class='btn small' data-fix='" + name + "' aria-label='" + esc(T.rc_run + ": " + T.rc_names[name]) + "'>" + esc(T.rc_run) + "</button>") : "";
+      var line = r ? (r.action && st !== "ok" ? r.action : r.message) : name === "exposure" ? T.rc_take_test : "";
+      return "<li class='rc-row'><span class='qdot " + k + "' aria-hidden='true'></span><span class='rc-t'><b>" + esc(T.rc_names[name]) +
+        "</b> <span class='qword " + k + "'>" + esc(T.q_st[st]) + "</span>" + (line ? "<br><span class='rc-l'>" + esc(line) + "</span>" : "") + "</span>" + btn + "</li>";
+    });
+    var sum = look === 0 ? T.rc_all : look === 1 ? T.rc_1 : t("rc_n", { n: look });
+    box.innerHTML = "<h3 id='rc-h'>" + ic("steps") + esc(T.rc_h) + "</h3>" +
+      "<p class='rc-sum " + (look ? "warn" : "ok") + "' role='status'>" + esc((look ? T.warn : T.ok) + " " + sum) + (nc ? " · " + esc(t("rc_unchecked", { n: nc })) : "") + "</p>" +
+      "<ul class='rc-list'>" + rows.join("") + "</ul><p class='hint'>" + esc(T.rc_never_block) + "</p>";
+    Array.prototype.forEach.call(box.querySelectorAll("[data-fix]"), function (b) {
+      b.addEventListener("click", function () { S.fromCard = true; show(STEP_IDS.indexOf(CARD_STEP[b.getAttribute("data-fix")])); }); });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-run]"), function (b) {
+      b.addEventListener("click", function () { cardRun(b.getAttribute("data-run"), b); }); });
+  }
+  function cardPayload() {
+    var c = cardChecks(), out = {};
+    CARD_ORDER.forEach(function (n) {
+      var r = c[n];
+      out[n] = r ? { status: r.status, message: r.message || "", action: r.action || "", numbers: r.numbers || {} } : { status: "not_checked" };
+    });
+    return { checks: out };
+  }
   function testCapture() {
     var b = $("t-btn"), go = $("t-start"); b.disabled = true; go.disabled = true; var tn = Math.max(1, Number((S.quality || {}).frames) || 1);
     $("t-res").innerHTML = "<p class='small' role='status'>" + esc(t("testWorking", { n: tn, s: Math.max(3, Math.round(2 + tn * 2)) })) + "</p>";
-    api("/api/setup/test_capture", "POST", { phone_epoch_ms: Date.now() }).then(function (r) { S.test = r; showTest(r); })
+    api("/api/setup/test_capture", "POST", { phone_epoch_ms: Date.now() }).then(function (r) { S.test = r; showTest(r); renderCard(); })
       .catch(function (e) { $("t-res").innerHTML = "<div class='notice err'>" + esc(e.message) + "</div>"; setCheck("warn", e.message); })
       .then(function () { b.disabled = false; go.disabled = false; });
   }
@@ -1021,7 +1611,7 @@
     S.results.start = { result: S.test ? (S.test.all_ok ? "ok" : "warn") : "skipped", summary: S.test ? (S.test.all_ok ? T.t_all_ok : T.t_some_warn) : T.t_need_test,
       values: { checklist: S.test ? S.test.checklist : null } };
     api("/api/setup/step", "POST", { step: "start", result: S.results.start.result, summary: S.results.start.summary }).catch(function () {});
-    var body = { start: S.start, results: S.results };
+    var body = { start: S.start, results: S.results, report_card: cardPayload() };
     if (S.start === "at") { body.start_at = new Date(S.startAt).toISOString(); }
     api("/api/setup/finish", "POST", body).then(function (r) { S.pausedBySetup = false; done(r); })
       .catch(function (e) { notice(e.message, "err"); b.disabled = false; });
@@ -1063,6 +1653,16 @@
     setCheck(null); notice("");
     STEPS[id].render($("step"));
     stepIcon();
+    if (S.fromCard && id !== "start") {
+      $("notices").insertAdjacentHTML("beforeend", "<div class='notice info nbtn-row'><button type='button' class='btn' id='rc-back'>" + ic("steps") + esc(T.rc_back) + "</button></div>");
+      $("rc-back").addEventListener("click", function () {
+        var cur = STEPS[STEP_IDS[S.i]];
+        if (cur.next) {   /* save this step (as Next does), then jump */
+          Promise.resolve().then(cur.next).then(function (res) { return record(STEP_IDS[S.i], res); })
+            .then(function () { show(STEP_IDS.length - 1); }, function (e) { notice(e.message, "err"); });
+        } else { show(STEP_IDS.length - 1); }
+      });
+    }
     $("back").disabled = S.i === 0;
     $("next").style.display = STEPS[id].next ? "" : "none";
     $("skip").style.display = "";

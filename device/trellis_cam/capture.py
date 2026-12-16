@@ -120,6 +120,17 @@ NEARLY_FULL_DAYS = 1.0  # storage alert usb_nearly_full: less than this many day
 NEARLY_FULL_PCT = 5.0  # ... or less than this % free on the active stick
 ALERT_EVENT_CODES = ("usb_full", "usb_nearly_full", "all_full")  # logged to events.csv once per episode
 USB_USED_MARKER = ".usb-used"  # in data_dir: a stick has been used by this camera (see _usb_expected)
+# Sharpness drift alert ("Pictures are getting blurry"): the median zone sharpness of saved photos'
+# thumbnails vs the first photos after the setup wizard (see SharpnessDrift).
+DRIFT_STATE_NAME = ".sharpness_drift.json"  # in data_dir (SD card)
+DRIFT_DROP = 0.25  # alert when sharpness is more than 25 % below the reference ...
+DRIFT_CHECKS = 3  # ... in this many consecutive checks
+DRIFT_CLEAR = 0.15  # cleared again when a check is within 15 % of the reference (hysteresis)
+DRIFT_MIN_INTERVAL_S = 3600.0  # at most one check per hour (the reference photos: every photo)
+DRIFT_ANCHOR_N = 3  # photos after setup whose median sharpness becomes the reference
+DRIFT_BRIGHTNESS_TOL = 0.4  # photos more than 40 % brighter / darker than the reference are not compared
+DRIFT_GRID = 3
+DRIFT_FIX_URL = "/setup?step=5"
 CSV_REL_RE = re.compile(r"^\d{4}-\d{2}-\d{2}/[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.jpg$")
 
 EXPOSURE_MODES = ("auto", "manual")
@@ -455,6 +466,178 @@ def image_brightness(image) -> float:
     return round(ImageStat.Stat(small.convert("L")).mean[0], 2)
 
 
+def _flat_numbers(v) -> list:
+    """Zone values in any nesting (list of rows, numpy array, {"zones": ...}) -> flat float list."""
+    if isinstance(v, dict):
+        v = v.get("zones", v.get("sharpness"))
+    if hasattr(v, "tolist"):
+        v = v.tolist()
+    out = []
+    if isinstance(v, (list, tuple)):
+        for x in v:
+            if isinstance(x, (list, tuple)) or hasattr(x, "tolist") or isinstance(x, dict):
+                out.extend(_flat_numbers(x))
+            elif isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x)):
+                out.append(float(x))
+    return out
+
+
+def _zone_sharpness_fallback(luma, grid: int) -> list:
+    """Variance of the Laplacian per zone of a grid x grid split (used when focus_tools is missing)."""
+    import numpy as np
+
+    g = np.asarray(luma, dtype=np.float32)
+    lap = g[1:-1, :-2] + g[1:-1, 2:] + g[:-2, 1:-1] + g[2:, 1:-1] - 4.0 * g[1:-1, 1:-1]
+    h, w = lap.shape
+    out = []
+    for r in range(grid):
+        for c in range(grid):
+            z = lap[r * h // grid:(r + 1) * h // grid, c * w // grid:(c + 1) * w // grid]
+            out.append(float(z.var()) if z.size else 0.0)
+    return out
+
+
+def frame_sharpness(image, width=None, grid: int = DRIFT_GRID):
+    """Zone sharpness of a (small) PIL image: {"zones": [grid*grid floats, row by row], "median",
+    "brightness", "grid"} or None. Uses focus_tools.zone_sharpness when this build has it (the
+    same numbers the wizard's focus step shows), else a variance-of-Laplacian fallback. Cheap:
+    run on a thumbnail-sized copy (``width`` caps it), never on the full-resolution frame."""
+    try:
+        import numpy as np
+
+        small = image
+        if width and image.width > width:
+            small = image.resize((int(width), max(1, round(image.height * width / image.width))))
+        luma = np.asarray(small.convert("L"), dtype=np.float32)
+        if luma.shape[0] < 3 * grid or luma.shape[1] < 3 * grid:
+            return None
+        zones = None
+        try:
+            from . import focus_tools  # optional module (wizard focus tools)
+
+            zones = _flat_numbers(focus_tools.zone_sharpness(luma, grid))
+        except Exception:
+            zones = None
+        if not zones or len(zones) != grid * grid:
+            zones = _zone_sharpness_fallback(luma, grid)
+        med = float(np.median(np.asarray(zones)))
+        return {"zones": [round(z, 3) for z in zones], "median": round(med, 3),
+                "brightness": round(float(luma.mean()), 2), "grid": grid}
+    except Exception:
+        log.exception("frame sharpness failed")
+        return None
+
+
+class SharpnessDrift:
+    """Pure logic of the "Pictures are getting blurry" alert (no I/O; the service feeds it).
+
+    Reference: the median of the first DRIFT_ANCHOR_N comparable photos after the setup wizard (the
+    wizard's preview-frame baseline is kept for the report: a preview frame is scaled by the ISP,
+    a thumbnail from the full-resolution photo, so only photos are compared with photos). Then at
+    most one check per ``min_interval_s``: a photo whose median zone sharpness is more than ``drop``
+    below the reference counts as blurred; ``checks`` blurred checks in a row raise the alert, one
+    check within ``clear`` of the reference clears it. Photos darker than 1.5x the dark-skip
+    threshold or with a brightness more than DRIFT_BRIGHTNESS_TOL off the reference's are ignored
+    (lights off / dimming: not a focus problem). ``observe`` returns "raised", "cleared" or None."""
+
+    def __init__(self, drop=DRIFT_DROP, clear=DRIFT_CLEAR, checks=DRIFT_CHECKS,
+                 min_interval_s=DRIFT_MIN_INTERVAL_S, anchor_n=DRIFT_ANCHOR_N, state=None):
+        self.drop, self.clear, self.checks = float(drop), float(clear), int(checks)
+        self.min_interval_s, self.anchor_n = float(min_interval_s), int(anchor_n)
+        self.reset()
+        if isinstance(state, dict):
+            self.load(state)
+
+    def reset(self, baseline=None) -> None:
+        self.baseline = baseline if isinstance(baseline, dict) else None
+        self.anchor = None  # reference median sharpness of the run
+        self.anchor_brightness = None
+        self._anchor = []  # (median, brightness) of the reference photos so far
+        self.last_check_ts = None
+        self.bad_run = 0
+        self.active = False
+        self.last = None  # {"timestamp", "median", "drop_pct", "ignored"?}
+
+    def state(self) -> dict:
+        return {"baseline": self.baseline, "anchor": self.anchor, "anchor_brightness": self.anchor_brightness,
+                "anchor_samples": [list(x) for x in self._anchor], "last_check_ts": self.last_check_ts,
+                "bad_run": self.bad_run, "active": self.active, "last": self.last}
+
+    def load(self, st: dict) -> None:
+        def num(v):
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+        self.baseline = st.get("baseline") if isinstance(st.get("baseline"), dict) else None
+        self.anchor = num(st.get("anchor"))
+        self.anchor_brightness = num(st.get("anchor_brightness"))
+        self._anchor = [(float(a), float(b)) for a, b in (st.get("anchor_samples") or [])
+                        if num(a) is not None and num(b) is not None][: self.anchor_n]
+        self.last_check_ts = num(st.get("last_check_ts"))
+        self.bad_run = int(st.get("bad_run") or 0)
+        self.active = bool(st.get("active")) and self.anchor is not None
+        self.last = st.get("last") if isinstance(st.get("last"), dict) else None
+
+    def due(self, ts: float) -> bool:
+        """Worth measuring this photo? (every photo until the reference is set, then hourly)"""
+        if self.anchor is None:
+            return True
+        return self.last_check_ts is None or ts - self.last_check_ts >= self.min_interval_s
+
+    def drop_pct(self, median):
+        if not self.anchor or median is None:
+            return None
+        return round(max(0.0, 1.0 - float(median) / self.anchor) * 100.0, 1)
+
+    def observe(self, ts: float, median, brightness=None, dark_brightness=None):
+        if not isinstance(median, (int, float)) or not math.isfinite(median) or median < 0:
+            return None
+        if isinstance(brightness, (int, float)) and isinstance(dark_brightness, (int, float)) \
+                and dark_brightness > 0 and brightness < 1.5 * dark_brightness:
+            self.last = {"timestamp": ts, "median": median, "ignored": "dark"}
+            return None
+        if self.anchor is None:
+            self._anchor.append((float(median), float(brightness) if isinstance(brightness, (int, float)) else 0.0))
+            if len(self._anchor) >= self.anchor_n:
+                meds = sorted(m for m, _b in self._anchor)
+                brs = sorted(b for _m, b in self._anchor)
+                self.anchor = meds[len(meds) // 2]
+                self.anchor_brightness = brs[len(brs) // 2] or None
+                self.last_check_ts = ts
+            self.last = {"timestamp": ts, "median": median, "reference_photos": len(self._anchor)}
+            return None
+        if self.anchor <= 0:
+            return None
+        if isinstance(brightness, (int, float)) and self.anchor_brightness \
+                and abs(brightness / self.anchor_brightness - 1.0) > DRIFT_BRIGHTNESS_TOL:
+            self.last = {"timestamp": ts, "median": median, "ignored": "brightness"}
+            return None
+        self.last_check_ts = ts
+        drop = 1.0 - float(median) / self.anchor
+        self.last = {"timestamp": ts, "median": median, "drop_pct": self.drop_pct(median)}
+        if drop > self.drop:
+            self.bad_run += 1
+        else:
+            self.bad_run = 0
+        if not self.active and self.bad_run >= self.checks:
+            self.active = True
+            return "raised"
+        if self.active and drop < self.clear:
+            self.active = False
+            self.bad_run = 0
+            return "cleared"
+        return None
+
+    def alert(self):
+        """The storage.alerts entry while active, else None."""
+        if not self.active:
+            return None
+        pct = (self.last or {}).get("drop_pct")
+        pct = round(pct) if isinstance(pct, (int, float)) else round(self.drop * 100)
+        return {"level": "warning", "code": "sharpness_drift", "active": True,
+                "message": f"Pictures are getting blurry (−{pct}% sharpness since setup) — condensation, "
+                           "a bump, or the lens moved?",
+                "action": "Re-run Focus in the setup wizard", "fix_url": DRIFT_FIX_URL, "drop_pct": pct}
+
+
 def dark_reason(brightness, lux, skip_cfg: dict):
     """Return a reason string if the frame should be skipped as dark, else None."""
     if not skip_cfg.get("enabled"):
@@ -763,6 +946,9 @@ class CaptureService:
                      "started_utc": None, "finished_utc": None, "cancelled": False}
 
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        # "Pictures are getting blurry" alert (SharpnessDrift); its state survives restarts.
+        self._drift_lock = threading.Lock()
+        self._drift = SharpnessDrift(state=self._load_drift_state())
         if self._cfg["storage"]["usb"]["enabled"]:
             self._refresh_usb(self._cfg)
         self.camera.configure(self._cfg["camera"], self._cfg["live"])
@@ -1376,6 +1562,7 @@ class CaptureService:
         small = image if image.mode == "RGB" else image.convert("RGB")
         small = small.resize((tw, th), Image.LANCZOS)
         small.save(thumb, format="JPEG", quality=80)
+        self._sharpness_check(cfg, ts, small, metadata.get("MeanBrightness"))
 
         sidecar = {
             "camera_id": camera_id,
@@ -2049,6 +2236,84 @@ class CaptureService:
         for event, details in events:
             self.log_event(event, details, media=("usb", "sd"))
 
+    # -- sharpness drift alert ("Pictures are getting blurry") --------------------------
+    def _drift_state_path(self) -> Path:
+        return self.data_dir / DRIFT_STATE_NAME
+
+    def _load_drift_state(self):
+        """The saved SharpnessDrift state, else the setup report's preview baseline (or None)."""
+        try:
+            p = self._drift_state_path()
+            if p.is_file():
+                return json.loads(p.read_text(encoding="utf-8"))
+            rep = self.data_dir / "setup_report.json"
+            if rep.is_file():
+                base = json.loads(rep.read_text(encoding="utf-8")).get("sharpness_baseline")
+                if isinstance(base, dict):
+                    return {"baseline": base}
+        except (OSError, ValueError, AttributeError):
+            log.warning("cannot read the sharpness drift state; starting afresh")
+        return None
+
+    def _save_drift_state(self) -> None:
+        try:
+            _write_json_atomic(self._drift_state_path(), self._drift.state())
+        except OSError:
+            log.exception("saving the sharpness drift state failed")
+
+    def set_sharpness_baseline(self, baseline=None) -> None:
+        """Called by the setup wizard's "Start experiment": a new focus / framing, so the drift
+        reference starts again from the next photos (``baseline``: the wizard's preview-frame
+        zone sharpness, kept for the record). A raised alert is cleared (logged)."""
+        with self._drift_lock:
+            was = self._drift.active
+            self._drift.reset(baseline)
+            self._save_drift_state()
+        if was:
+            self.log_event("sharpness_recovered", {"reason": "setup wizard finished"})
+
+    def _sharpness_check(self, cfg: dict, ts: float, thumb, brightness=None) -> None:
+        """Measure a saved photo's thumbnail (already in memory: no extra camera grab) when the
+        drift monitor wants a sample, at most hourly once its reference is set. Never raises."""
+        try:
+            with self._drift_lock:
+                if not self._drift.due(ts):
+                    return
+            res = frame_sharpness(thumb, width=int(cfg["storage"]["thumbnail_width"]))
+            if res is None:
+                return
+            sd = cfg["schedule"]["skip_dark"]
+            dark = float(sd["min_brightness"]) if sd.get("enabled") else None
+            br = brightness if isinstance(brightness, (int, float)) else res["brightness"]
+            with self._drift_lock:
+                change = self._drift.observe(ts, res["median"], br, dark)
+                drop = self._drift.drop_pct(res["median"])
+                anchor = self._drift.anchor
+                self._save_drift_state()
+            if change == "raised":
+                log.warning("sharpness drift: %.0f%% below the reference", drop or 0)
+                self.log_event("sharpness_drift", {"drop_pct": drop, "median": res["median"], "reference": anchor,
+                                                   "zones": res["zones"]})
+            elif change == "cleared":
+                self.log_event("sharpness_recovered", {"drop_pct": drop, "median": res["median"], "reference": anchor})
+        except Exception:
+            log.exception("sharpness drift check failed")
+
+    def sharpness_status(self) -> dict:
+        """The ``sharpness`` block of /api/status (Status tab)."""
+        with self._drift_lock:
+            d = self._drift
+            last = dict(d.last) if d.last else None
+            return {"reference": d.anchor, "reference_photos": len(d._anchor) if d.anchor is None else d.anchor_n,
+                    "reference_needed": d.anchor_n, "baseline": (d.baseline or {}).get("median"),
+                    "last": last, "drop_pct": (last or {}).get("drop_pct"), "blurred_checks": d.bad_run,
+                    "alert": d.active, "threshold_pct": round(d.drop * 100)}
+
+    def _drift_alerts(self) -> list:
+        with self._drift_lock:
+            a = self._drift.alert()
+        return [a] if a else []
+
     # -- migration SD -> USB ----------------------------------------------------------
     def migration_status(self) -> dict:
         with self._mig_lock:
@@ -2488,6 +2753,11 @@ class CaptureService:
                            f"(keeping {mig['partial'].get('reserve_mb', 0):.0f} MB free for new photos). "
                            "They are moved when a stick with more space is plugged in.")
         alerts = self._storage_alerts(cfg, active, usb_block, sd_block, raw_warning, error) if u["enabled"] else []
+        # not storage, but the same list feeds the banner on every page, diagnose and BLE
+        for a in self._drift_alerts():
+            with self._alerts_lock:
+                a["since"] = self._alerts_since.get(a["code"]) or _utc_iso(time.time())
+            alerts.append(a)
         self._track_alerts(alerts)
         with self._state_lock:
             no_storage = self._skipped_no_storage
@@ -2960,6 +3230,8 @@ class CaptureService:
             "storage_warning": storage["warning"] or storage["raw_warning"],
             # automatic camera-setting adjustment (additive)
             "auto_adjust": self._auto_adjust_brief(),
+            # picture sharpness vs the first photos after setup (drift alert, additive)
+            "sharpness": self.sharpness_status(),
         }
 
     def _auto_adjust_brief(self) -> dict:

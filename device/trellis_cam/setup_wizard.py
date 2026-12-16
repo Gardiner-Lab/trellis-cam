@@ -100,6 +100,19 @@ GREY_INNER_PX = 25  # grey card inner region (window inset 12 %), short side, px
 #                    refpatch measures (25 x 25 px = 625 px, above refpatch.SMALL_PIXELS)
 MARKER_PX_PER_MODULE = 4.0  # ArUco module size needed in the half-size frame (found down to ~3.5)
 
+# --------------------------------------------------------------------------- picture-quality report card
+# The "Test & start" step's report card: one traffic light per check (focus_tools.py and
+# image_checks.py measure them; the wizard collects the results). Saved in setup_report.json under
+# "quality_report" and logged once to events.csv. Starting the experiment is never blocked by it.
+REPORT_CARD_CHECKS = ("focus", "tilt", "haze", "exposure", "glare", "evenness", "flicker", "vibration", "noise")
+CARD_STATUS = ("ok", "warn", "bad", "not_checked")
+# The wizard step where each check is run / fixed ("Fix" link on the card).
+CARD_STEP = {"focus": "focus", "tilt": "framing", "haze": "focus", "exposure": "colour", "glare": "framing",
+             "evenness": "framing", "flicker": "lights", "vibration": "quality", "noise": "quality"}
+CARD_MAX_NUMBERS = 16
+# Analogue gain the flicker-safe exposure may raise to before the picture gets darker instead.
+FLICKER_MAX_GAIN = 16.0
+
 
 def suggest_hq_lens(height_mm) -> int:
     """Focal length (mm) of the HQ lens that makes a ~53 x 27 cm tray fill the frame at this height."""
@@ -584,6 +597,8 @@ def detect_features(status: dict, cfg: dict, service=None, url_rules=()) -> dict
         "heights": HEIGHTS,
         "mock": bool(status.get("mock")),
         "rtc": status.get("rtc_present"),
+        # picture-quality checks (focus_tools.py / image_checks.py): the routes this build serves
+        "quality_api": sorted(r for r in rules if r.startswith("/api/quality/")),
     }
 
 
@@ -685,6 +700,95 @@ def checklist(record: dict, cfg: dict, status: dict, features: dict, clock_drift
         add("clock", abs(clock_drift_s) <= 5, "Clock agrees with this phone",
             f"Camera clock differs from this phone by {clock_drift_s:+.0f} s: go back to step 1 and sync it")
     return out
+
+
+def _card_number(v):
+    """A report-card number: finite int/float/bool or a short string; anything else is dropped."""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return round(float(v), 4) if math.isfinite(float(v)) else None
+    if isinstance(v, str):
+        return v[:40]
+    if isinstance(v, (list, tuple)) and len(v) <= 16 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                                for x in v):
+        return [round(float(x), 4) for x in v if math.isfinite(float(x))]
+    return None
+
+
+def validate_report_card(doc):
+    """The wizard's picture-quality report card -> a clean dict for setup_report.json, or None.
+
+    In: {"checks": {name: {status, message?, action?, numbers?: {k: v}}}}. Unknown checks are
+    dropped, a missing check is "not_checked", statuses outside ok/warn/bad/not_checked become
+    "not_checked", texts are cut to 200 characters and only small scalar numbers are kept.
+    Out: {"checks": {...every REPORT_CARD_CHECKS name...}, "counts": {status: n}, "to_look_at": n,
+    "summary": "All good" | "1 thing to look at" | "N things to look at" (+ not checked)}."""
+    if not isinstance(doc, dict):
+        return None
+    raw = doc.get("checks") if isinstance(doc.get("checks"), dict) else {}
+    checks, counts = {}, {s: 0 for s in CARD_STATUS}
+    for name in REPORT_CARD_CHECKS:
+        c = raw.get(name)
+        item = {"status": "not_checked", "step": CARD_STEP[name]}
+        if isinstance(c, dict):
+            st = c.get("status")
+            item["status"] = st if st in CARD_STATUS else "not_checked"
+            for key in ("message", "action"):
+                if isinstance(c.get(key), str) and c[key].strip():
+                    item[key] = c[key].strip()[:200]
+            nums = c.get("numbers")
+            if isinstance(nums, dict):
+                clean = {}
+                for k, v in list(nums.items())[:CARD_MAX_NUMBERS]:
+                    v = _card_number(v)
+                    if v is not None and isinstance(k, str) and len(k) <= 40:
+                        clean[k] = v
+                if clean:
+                    item["numbers"] = clean
+        checks[name] = item
+        counts[item["status"]] += 1
+    look = counts["warn"] + counts["bad"]
+    summary = "All good" if not look else f"{look} thing{'s' if look != 1 else ''} to look at"
+    if counts["not_checked"]:
+        summary += f" ({counts['not_checked']} not checked)"
+    return {"checks": checks, "counts": counts, "to_look_at": look, "summary": summary}
+
+
+def lock_exposure_time(cur_us, cur_gain, target_us, max_gain: float = FLICKER_MAX_GAIN) -> dict:
+    """Lock the exposure time at ``target_us`` (a whole number of light-flicker periods) and keep
+    the picture as bright as it is now at ``cur_us`` / ``cur_gain`` by scaling the analogue gain
+    (brightness ~ exposure time x gain). The gain stays within 1-max_gain; ``brightness_ratio``
+    < 1 / > 1 says the picture gets darker / brighter because the gain hit a limit."""
+    target = int(round(float(target_us)))
+    if not (100 <= target <= 1_000_000):
+        raise ValueError("exposure_time_us must be 100-1000000 µs")
+    try:
+        cur_us = float(cur_us)
+        cur_gain = float(cur_gain)
+    except (TypeError, ValueError):
+        cur_us, cur_gain = float(target), 1.0
+    if not (cur_us > 0 and math.isfinite(cur_us)):
+        cur_us = float(target)
+    if not (cur_gain >= 1.0 and math.isfinite(cur_gain)):
+        cur_gain = 1.0
+    want = cur_us * cur_gain / target
+    gain = min(float(max_gain), max(1.0, want))
+    return {"exposure_time_us": target, "analogue_gain": round(gain, 4),
+            "brightness_ratio": round(gain / want, 3) if want > 0 else 1.0,
+            "from": {"exposure_time_us": int(round(cur_us)), "analogue_gain": round(cur_gain, 4)}}
+
+
+def flicker_period_patch(cam: dict, period):
+    """camera.auto_adjust.bounded_exposure.flicker_period_us to set (int), or None when not given
+    or this build has no auto-adjust exposure block. Raises ValueError for a bad value."""
+    aa = (cam or {}).get("auto_adjust")
+    if period in (None, "") or not isinstance(aa, dict) or not isinstance(aa.get("bounded_exposure"), dict):
+        return None
+    period = int(round(float(period)))
+    if not (0 <= period <= 1_000_000):
+        raise ValueError("flicker_period_us must be 0-1000000")
+    return period
 
 
 def build_report(cfg: dict, status: dict, features: dict, results: dict, extra=None) -> dict:
@@ -1189,6 +1293,24 @@ def make_blueprint(service) -> Blueprint:
         except Exception as e:
             return err(f"Setting colour failed: {e}", 500)
         cal = (result or {}).get("calibration") if isinstance(result, dict) else None
+        # A flicker-safe exposure time from the lights step wins over the one auto-exposure just
+        # picked: keep the time, scale the gain so the brightness stays the same.
+        safe = None
+        if b.get("exposure_time_us") not in (None, ""):
+            try:
+                cam0 = service.cfg["camera"]
+                e0 = cam0["exposure"]
+                safe = lock_exposure_time(e0.get("exposure_time_us"), e0.get("analogue_gain"),
+                                          b.get("exposure_time_us"))
+                patch = {"camera": {"exposure": {"mode": "manual", "exposure_time_us": safe["exposure_time_us"],
+                                                 "analogue_gain": safe["analogue_gain"]}}}
+                period = flicker_period_patch(cam0, b.get("flicker_period_us"))
+                if period is not None:
+                    patch["camera"]["auto_adjust"] = {"bounded_exposure": {"flicker_period_us": period}}
+                    safe["flicker_period_us"] = period
+                apply(patch)
+            except (TypeError, ValueError) as e:
+                return err(e)
         check = None
         try:
             stats = service.preview_stats()
@@ -1205,9 +1327,40 @@ def make_blueprint(service) -> Blueprint:
                                   "referenced": (cal or {}).get("referenced"),
                                   "exposure": cam["exposure"], "white_balance": cam["white_balance"],
                                   "clipped_high_pct": check.get("ClippedHighPct"),
-                                  "clipped_low_pct": check.get("ClippedLowPct")}})
+                                  "clipped_low_pct": check.get("ClippedLowPct"), "flicker_safe": safe}})
         return ok({"method": how, "calibration": cal, "check": check, "exposure": cam["exposure"],
-                   "white_balance": cam["white_balance"], "good": good})
+                   "white_balance": cam["white_balance"], "good": good, "flicker_safe": safe})
+
+    @bp.post("/api/setup/exposure")
+    def exposure_lock():
+        """{"exposure_time_us": n}: lock the exposure at a flicker-safe time (lights step), the gain
+        scaled from the current exposure so the picture stays as bright. Step 7's "Set colour &
+        lock" keeps this time (the page sends it again)."""
+        b = body()
+        cam = service.cfg["camera"]
+        cur_us, cur_gain = cam["exposure"]["exposure_time_us"], cam["exposure"]["analogue_gain"]
+        if cam["exposure"]["mode"] != "manual":
+            try:  # auto exposure: what the camera uses right now
+                md = (service.preview_stats() or {}).get("metadata") or {}
+                cur_us = md.get("ExposureTime") or cur_us
+                cur_gain = md.get("AnalogueGain") or cur_gain
+            except Exception:
+                pass
+        try:
+            safe = lock_exposure_time(cur_us, cur_gain, b.get("exposure_time_us"))
+            patch = {"camera": {"exposure": {"mode": "manual", "exposure_time_us": safe["exposure_time_us"],
+                                             "analogue_gain": safe["analogue_gain"]}}}
+            # Later automatic exposure changes (daily / bounded auto-adjust) keep whole flicker
+            # periods too: autoadjust rounds exposure times down to multiples of this.
+            period = flicker_period_patch(cam, b.get("flicker_period_us"))
+            if period is not None:
+                patch["camera"]["auto_adjust"] = {"bounded_exposure": {"flicker_period_us": period}}
+                safe["flicker_period_us"] = period
+            apply(patch)
+        except (TypeError, ValueError) as e:
+            return err(e)
+        _log(service, {"step": "lights", "action": "flicker_safe_exposure", "result": "ok", "values": safe})
+        return ok({"exposure": service.cfg["camera"]["exposure"], "flicker_safe": safe})
 
     @bp.post("/api/setup/colour_mode")
     def colour_mode():
@@ -1344,8 +1497,14 @@ def make_blueprint(service) -> Blueprint:
         cfg = service.cfg
         feats = features(st, cfg)
         results = b.get("results") if isinstance(b.get("results"), dict) else {}
-        report = build_report(cfg, st, feats, results, extra={
-            "start": {"mode": start, "start_utc": _iso(when) if when else (_iso(time.time()) if start == "now" else None)}})
+        extra = {"start": {"mode": start, "start_utc": _iso(when) if when else (_iso(time.time()) if start == "now" else None)}}
+        card = validate_report_card(b.get("report_card"))
+        if card is not None:
+            extra["quality_report"] = card
+        baseline = _sharpness_baseline(service)
+        if baseline is not None:
+            extra["sharpness_baseline"] = baseline
+        report = build_report(cfg, st, feats, results, extra=extra)
         paths = []
         for d in _report_dirs(service):
             try:
@@ -1357,10 +1516,21 @@ def make_blueprint(service) -> Blueprint:
         for r in results.values():
             if isinstance(r, dict):
                 counts[r.get("result", "info")] = counts.get(r.get("result", "info"), 0) + 1
+        if card is not None:
+            _log(service, {"step": "start", "action": "report_card", "result": "ok" if not card["to_look_at"] else "warn",
+                           "summary": card["summary"],
+                           "values": {k: v["status"] for k, v in card["checks"].items()}})
+        set_base = getattr(service, "set_sharpness_baseline", None)
+        if callable(set_base):
+            try:  # the drift alert compares the run's photos with this (and re-anchors on them)
+                set_base(baseline)
+            except Exception:
+                current_app.logger.exception("storing the sharpness baseline failed")
         _log(service, {"step": "start", "action": "finish", "result": "ok", "values": {
             "start": start, "start_utc": report["start"]["start_utc"], "report": paths, "results": counts}})
         return ok({"report_paths": paths, "start": report["start"], "schedule_enabled": cfg["schedule"]["enabled"],
-                   "setup_completed": cfg.get("setup_completed", True), "report": report})
+                   "setup_completed": cfg.get("setup_completed", True), "report": report,
+                   "quality_report": card})
 
     @bp.get("/api/setup/report")
     def report():
@@ -1374,6 +1544,22 @@ def make_blueprint(service) -> Blueprint:
         return ok({"report": doc})
 
     return bp
+
+
+def _sharpness_baseline(service):
+    """Zone sharpness of a preview frame at the photos' thumbnail width (what the drift alert in
+    capture.py measures on each saved photo's thumbnail), or None if the camera can't give one."""
+    try:
+        from .capture import frame_sharpness
+
+        tw = int(service.cfg["storage"]["thumbnail_width"])
+        img, _md = service.camera.preview_image(tw)
+        res = frame_sharpness(img, width=tw)
+        if res is None:
+            return None
+        return dict(res, source="preview", width=tw, timestamp_utc=_iso(time.time()))
+    except Exception:
+        return None
 
 
 def _report_dir(service) -> Path:

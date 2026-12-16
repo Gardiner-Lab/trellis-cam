@@ -382,13 +382,13 @@ It also writes a redacted support bundle, `trellis-diag-<hostname>-<UTC timestam
    | 1. Welcome & clock | **Set camera clock from this phone** if asked. Your phone's time must be correct. |
    | 2. Experiment | Camera ID (one per camera per experiment, ≤ 17 characters, e.g. `trellis-01`), experiment name, notes, operator initials. |
    | 3. Storage | Planned days and interval: shows the USB stick, the SD card and whether the run fits. |
-   | 4. Framing | Point straight down; drag the 4 corners onto the tray corners; **Turn picture 180°** if needed. |
-   | 5. Focus | **Autofocus & lock** with a plant in the centre; check the sharpness meter. |
-   | 6. Lights & dark-skip | Measure with the lights **on**, then **off**; optional light timer = active hours. |
-   | 7. Colour & exposure | **Set colour & lock** with the lights at their normal level (optionally a grey/white card under the camera). Choose **Locked** (recommended), **Daily** or **Reference card (advanced)**. |
-   | 8. Image quality | Averaging (**4** frames on the Pi 5), **Save RAW (DNG) with every photo**, JPEG quality 93. |
+   | 4. Framing | Point straight down; drag the 4 corners onto the tray corners; **Turn picture 180°** if needed. The **Picture check** shows sharpness per square, light evenness and reflections on the preview. |
+   | 5. Focus | Enter the expected plant height and tap **Focus for the whole tray** (~15 s); **Autofocus & lock** is the quick alternative. **Focus peaking** shows sharp edges in green. HQ camera: **Focus by hand** with the live square grid. |
+   | 6. Lights & dark-skip | Measure with the lights **on**, then **off**; optional light timer = active hours. **Check grow lights for flicker**; use the flicker-safe exposure if offered. |
+   | 7. Colour & exposure | **Set colour & lock** with the lights at their normal level (optionally a grey/white card under the camera; keeps a flicker-safe exposure from step 6). Choose **Locked** (recommended), **Daily** or **Reference card (advanced)**. |
+   | 8. Image quality | Averaging (pre-selected from the grain check; **4** frames typical on the Pi 5), **Save RAW (DNG) with every photo**, JPEG quality 93; optional **Check for camera shake**. |
    | 9. Schedule | Interval (10 min typical), active hours, start now or at a set time. |
-   | 10. Test & start | **Take test photo**, check it, then **Start experiment**. |
+   | 10. Test & start | Read the **Picture quality report** (traffic lights with **Fix** links), **Take test photo**, check it, then **Start experiment** (never blocked by the card). |
 
 5. After **Start experiment** you can disconnect: the camera keeps capturing on its own. The header dot is green and the Status tab says **Schedule: running**. The wizard writes `setup_report.json` next to the data and logs each step in `events.csv`. Re-run it later from **Status → Setup wizard**; **Expert mode** (top right) opens the full camera page.
 6. **USB stick:** the Status tab's **USB stick** card shows the stick in use, the free space and the days left. With two sticks, the one with the most free space is used, and the other takes over when it is full or removed. Photos taken while no stick was in go to the SD card and **move to the stick by themselves**. A **"USB stick nearly full"** (amber) or **"USB stick full"** (red) banner appears on every page and in the Bluetooth status. To swap: **Eject USB stick**, wait for **Safe to remove**, pull it, insert the new one ([USER_MANUAL.md §7.5](USER_MANUAL.md#75-swapping-the-usb-stick-safely)).
