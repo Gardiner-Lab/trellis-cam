@@ -134,7 +134,7 @@ usermod -aG video "$TARGET_USER"
 echo "==> Config: $CONFIG"
 install -d -o "$TARGET_USER" -g "$USER_GROUP" "$USER_HOME/trellis" "$DATA_DIR"
 if [ ! -f "$CONFIG" ]; then
-    CAMERA_ID="$(hostname | tr -c 'A-Za-z0-9_-\n' '-')"
+    CAMERA_ID="$(hostname | tr -c 'A-Za-z0-9_\n-' '-')"
     cat >"$CONFIG" <<EOF
 # Trellis Cam configuration. Edit here or in the web UI (http://<pi>/ or http://10.42.0.1/).
 # Any key not listed uses the built-in default (see trellis_cam/config.py).

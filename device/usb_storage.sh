@@ -453,7 +453,7 @@ camera_id_default() {
     if [ -n "$CONFIG" ] && [ -r "$CONFIG" ]; then
         id="$(sed -nE 's/^camera_id:[[:space:]]*["'\'']?([A-Za-z0-9._-]+).*/\1/p' "$CONFIG" | head -n 1)"
     fi
-    [ -n "$id" ] || id="$(hostname | tr -c 'A-Za-z0-9_-\n' '-')"
+    [ -n "$id" ] || id="$(hostname | tr -c 'A-Za-z0-9_\n-' '-')"
     echo "$id"
 }
 
