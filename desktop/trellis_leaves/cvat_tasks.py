@@ -2,8 +2,9 @@
 
     python desktop/trellis_leaves/cvat_tasks.py OUT [--project "Trellis Cam leaves"] [--user admin]
 
-OUT is the dataset folder written by batches.py. Each <split>/batch_NN folder becomes the task
-"leaves <split> batch_NN" (subset Train or Test) in the project; a task that already exists is
+OUT is the dataset folder written by batches.py (or a review package from review.py). Each
+<split>/batch_NN folder becomes the task "<prefix> <split> batch_NN" (prefix "leaves" unless
+--prefix is given; subset Train or Test) in the project; a task that already exists is
 left alone, so the command can be re-run after adding batches. With --drafts it instead adds the
 draft outlines of draft.py to every image that has no shapes yet (never touching traced images). The crops are copied into the
 cvat_server container and the task is made through CVAT's own API from inside the container, as
@@ -62,7 +63,7 @@ c = APIClient(); c.force_authenticate(get_user_model().objects.get(username=job[
 kw = dict(HTTP_HOST="localhost")
 proj = Project.objects.get(name=job["project"])
 label = proj.label_set.get(name=job["label"]).id
-for t in Task.objects.filter(project=proj).order_by("id"):
+for t in Task.objects.filter(project=proj, name__startswith=job["prefix"] + " ").order_by("id"):
     frames = [os.path.basename(f["name"]) for f in c.get(f"/api/tasks/{t.id}/data/meta", **kw).data["frames"]]
     ann = c.get(f"/api/tasks/{t.id}/annotations", **kw).data
     used = {s["frame"] for s in ann["shapes"]} | {s["frame"] for tr in ann["tracks"] for s in tr["shapes"]}
@@ -84,7 +85,7 @@ def load_drafts(a):
         raise SystemExit(f"{drafts} not found: run draft.py first")
     run("docker", "exec", "-u", "root", CONTAINER, "sh", "-c", f"rm -rf {STAGE} && mkdir -p {STAGE}")
     job = a.out / ".cvat_job.json"
-    job.write_text(json.dumps({"project": a.project, "user": a.user, "label": "leaf"}))
+    job.write_text(json.dumps({"project": a.project, "user": a.user, "label": "leaf", "prefix": a.prefix}))
     try:
         run("docker", "cp", str(job), f"{CONTAINER}:{STAGE}/job.json")
         run("docker", "cp", str(drafts), f"{CONTAINER}:{STAGE}/drafts.json")
@@ -109,6 +110,8 @@ def main(argv=None):
     ap.add_argument("--project", default="Trellis Cam leaves")
     ap.add_argument("--user", default="admin")
     ap.add_argument("--only", nargs="*", help="batch folders to load, e.g. train/batch_01 (default: all)")
+    ap.add_argument("--prefix", default="leaves",
+                    help='first word(s) of the task names, e.g. "review 2026-12-16" for a review package')
     ap.add_argument("--drafts", action="store_true",
                     help="add the outlines of OUT/drafts.json (draft.py) to images that have no shapes yet")
     a = ap.parse_args(argv)
@@ -125,7 +128,7 @@ def main(argv=None):
         split = d.parent.name
         dest = f"{STAGE}/{split}_{d.name}"
         run("docker", "cp", str(d), f"{CONTAINER}:{dest}")
-        tasks.append({"name": f"leaves {split} {d.name}", "subset": split.capitalize(), "dir": dest})
+        tasks.append({"name": f"{a.prefix} {split} {d.name}", "subset": split.capitalize(), "dir": dest})
     job = a.out / ".cvat_job.json"
     job.write_text(json.dumps({"project": a.project, "user": a.user, "tasks": tasks}))
     try:

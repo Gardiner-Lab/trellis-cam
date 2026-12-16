@@ -14,7 +14,7 @@ a Raspberry Pi yet**.
 | Flagging pots to check | Rules built and tested on 64 crops; desktop script and device module |
 | "Leaf check" card on the camera page | Built, tested in a mock camera, not on a Pi |
 | Running the model on the Pi overnight | Export to ONNX works; memory is the open question; test package ready |
-| Review package for the lab's CVAT | Not built |
+| Review package for the lab's CVAT | Built (section 5b); three review tasks (80 crops) corrected and used for a retrain (section 5c) |
 
 ## 2. From CVAT to a training set
 
@@ -100,6 +100,65 @@ example crops, the predicted outlines drawn on top, the reasons in plain words a
   come from a model run on those crops. That end-to-end path has not been exercised.
 - Gaps: no upload button on the page; the page was only run in a mock camera on the Mac.
 
+## 5b. Review package for the lab's CVAT
+
+`desktop/trellis_leaves/review.py` collects the crops of flagged pots, with the model's outlines,
+so the lab can correct them and feed them back into training:
+
+    .venv-train/bin/python desktop/trellis_leaves/review.py PACKAGE --pred PRED --manifest OUT/manifest.csv \
+        --skip ../trellis-cam-data/leaves/manifest.csv
+    .venv-train/bin/python desktop/trellis_leaves/review.py PACKAGE --camera MEDIUM_DIR      # from a camera's storage
+
+- Up to 6 crops per flagged pot and sequence, spread over time; `--skip` leaves out crops that
+  were already traced. `review.csv` says why each crop was picked.
+- Loading into the CVAT on this Mac, with the outlines as drafts:
+
+      .venv-train/bin/python desktop/trellis_leaves/cvat_tasks.py PACKAGE --prefix "review 2026-12-16"
+      .venv-train/bin/python desktop/trellis_leaves/cvat_tasks.py PACKAGE --prefix "review 2026-12-16" --drafts
+
+- For a CVAT on another computer: `PACKAGE/cvat/<split>_batch_rNN.zip` holds the images and
+  `annotations/instances_default.json`. Create a task from the images, then upload the JSON as
+  "COCO 1.0". Checked once against CVAT v2.84 through its API (22 of 22 shapes arrived); not
+  clicked through in the browser.
+- The tasks carry the subset Train or Test, so once corrected and marked completed they join the
+  training data at the next `cvat_export.py`. Crops of held-out pots go to Test, which changes
+  the test set: keep that in mind when comparing with the figures in section 3.
+- `--camera` reads `leaves/leaves.json` and `pots/<pot>/<stem>.jpg` from a camera's SD-card or
+  USB folder. Tried on the mock camera's folder only. All crops go to Train unless `--test-pots`
+  is given.
+
+First package: `../trellis-cam-data/leaves_review_2026-12-16/`, 48 crops from the 960 fresh crops
+of section 4 (model v3): P09 (12 crops, Test) and P01, P03, P06, P19 (36 crops, Train). In CVAT as
+"review 2026-12-16 test batch_r01" and "review 2026-12-16 train batch_r01", with 144 draft
+outlines. A second package, `leaves_review_2026-12-16_P03/` (`--pots P03 --per-pot 24`), holds the
+remaining 32 crops of the tiny seedling P03.
+
+## 5c. Retrain with the corrected review crops (v4)
+
+All three review tasks were corrected. The export grew to 324 train crops (1,119 leaves) and 76
+test crops (288 leaves). `leaves_v4_1024` was trained exactly like v3 on the larger set.
+
+| | v3 | v4 |
+| --- | --- | --- |
+| First 64 test crops: leaves found (of 240) | 199 | 204 |
+| First 64: extra leaves | 5 | 8 |
+| First 64: crops exactly right | 45 | 42 |
+| 12 new P09 crops: leaves found (of 48) | 22 | 22 |
+| All 76: leaves found (of 288) | 221 | 226 |
+
+Per pot on the first 64 (v3 -> v4): P02 47 -> 48 of 48, P09 25 -> 29 of 64, P13 63 and P14 64 of
+64 unchanged.
+
+- No real improvement: the differences are within what single runs can differ by, and each
+  checkpoint is picked on the test set (v4: epoch 16). **v3 stays the model in use** (it is the
+  one in the Pi test package).
+- Why: most added crops were ones the model already had right. All 32 extra P03 crops were
+  accepted as drafted (P03 has 2 leaves; "few leaves" fired only because the rest of the tray
+  has more), as were many of P01 and P19. About 44 outlines were drawn by hand.
+- P09 remains unsolved: under half its leaves are found by either model. More tracing of similar
+  crops is unlikely to help; the next lever is more pixels on the plant (a tighter crop around
+  the plant before the model).
+
 ## 6. Can the Pi run the model overnight?
 
 The camera has no network, so the model must run on the Pi (or on a desktop app). Lights are off
@@ -170,5 +229,6 @@ set can be rebuilt from the photos.
 | `desktop/trellis_leaves/flag.py` | Flag crops and pots from predictions |
 | `desktop/trellis_leaves/to_device.py` | Predictions to the camera's results file |
 | `desktop/trellis_leaves/export.py` | Lean ONNX export |
+| `desktop/trellis_leaves/review.py` | Review package of flagged pots for CVAT |
 | `tools/pi_leaf_bench.py` | Memory, speed and heat test on the Pi |
 | `device/trellis_cam/leaves.py`, `static/leaves.js` | The Leaf check card |

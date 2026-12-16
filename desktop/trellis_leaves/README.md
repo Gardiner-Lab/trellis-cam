@@ -42,6 +42,9 @@ skipped, so training can start before every batch is finished.
   overlays against the traced outlines.
 - `flag.py PRED --manifest FILE`: flag crops and pots a person should check (leaf count against the
   tray, plant area, count changes over time).
+- `review.py PACKAGE --pred PRED --manifest FILE [--pots P03 ...]` (or `--camera DIR`): the crops of flagged pots with the
+  model's outlines, as a package for CVAT (`cvat_tasks.py PACKAGE --prefix "review <date>"`, then
+  the same with `--drafts`).
 - `to_device.py PRED RESULTS.json --manifest FILE`: results file for the camera's Leaf check card
   (`device/trellis_cam/leaves.py`).
 - `export.py MODEL OUT.onnx`: lean ONNX export for the Pi; `tools/pi_leaf_bench.py` measures
