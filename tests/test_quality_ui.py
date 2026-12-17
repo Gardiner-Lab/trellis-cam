@@ -83,6 +83,23 @@ class TestReportCard(unittest.TestCase):
         self.assertTrue(card["summary"].startswith("2 things to look at"))
         self.assertIn("not checked", card["summary"])
 
+    def test_dark_counts_as_not_checked(self):
+        checks = {k: {"status": "ok"} for k in sw.REPORT_CARD_CHECKS}
+        checks["flicker"] = {"status": "dark", "message": "Too dark to check"}
+        checks["noise"] = {"status": "dark"}
+        card = sw.validate_report_card({"checks": checks})
+        self.assertEqual(card["checks"]["flicker"]["status"], "dark")
+        self.assertEqual(card["counts"]["dark"], 2)
+        self.assertEqual(card["to_look_at"], 0)
+        self.assertEqual(card["summary"], "All good (2 not checked, 2 too dark)")
+
+    def test_setup_js_dark_state(self):
+        js = (PKG / "static" / "setup.js").read_text(encoding="utf-8")
+        self.assertIn('dark: "Too dark \\u2014 turn lights on"', js)
+        self.assertIn('s === "dark" ? "dark"', js)  # its own grey state, not ok/warn/bad
+        self.assertIn('st === "not_checked" || st === "dark"', js)  # summary: not checked
+        self.assertIn(".qword.dark", (PKG / "static" / "cam.css").read_text(encoding="utf-8"))
+
 
 class TestLockExposureTime(unittest.TestCase):
     def test_gain_keeps_brightness(self):
@@ -436,7 +453,7 @@ class TestAssets(unittest.TestCase):
     def test_wiring(self):
         js = (PKG / "static" / "setup.js").read_text(encoding="utf-8")
         for needle in ("/api/quality/", "report_card: cardPayload()", "cb.exposure_time_us = fs.us", "flicker_period_us",
-                       "peaking.png?w=640", "Testing 10 focus positions", "Hold still — checking for camera shake, 2 s",
+                       "peaking.png?w=640", "Testing focus positions from far to near", "Hold still — checking for camera shake, 2 s",
                        "Check grow lights for flicker", "How tall will the plants get?"):
             self.assertIn(needle, js)
         html = (PKG / "templates" / "index.html").read_text(encoding="utf-8")

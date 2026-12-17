@@ -76,7 +76,23 @@ SETTLE_TIMEOUT_S = 5.0
 FOCUS_CROP_SIZE = (640, 360)
 MAX_AVERAGE_FRAMES = 16  # uint16 accumulator: 16 * 255 = 4080 fits comfortably
 PREVIEW_MIN_INTERVAL_S = 0.3  # /api/preview.jpg: a JPEG this fresh is shared by all callers
-PREVIEW_LOCK_TIMEOUT_S = 15.0  # a preview request gives up after waiting this long for the camera
+# Bounded camera calls. libcamera can wedge ("Dequeue timer of 1000000.00us has expired!",
+# "Camera frontend has timed out!"): capture_request() / capture_metadata() then never return.
+# Every blocking camera call therefore runs in a worker thread with a deadline (Camera._bounded);
+# on timeout the caller gets CameraTimeout (HTTP 503), the camera lock is released, and the
+# CaptureService watchdog re-opens the camera or restarts the service.
+FRAME_TIMEOUT_S = 5.0  # one frame / metadata request (a frame takes ~70 ms; libcamera's own timer is 1 s)
+AF_TIMEOUT_S = 10.0  # one autofocus cycle (~1 s normally, up to ~3 s in dim light)
+CAMERA_LOCK_WAIT_S = 10.0  # preview / quality grabs wait at most this long for the camera lock
+CAPTURE_LOCK_WAIT_S = 120.0  # a scheduled capture waits longer (a focus sweep may hold the lock ~15 s)
+PREVIEW_LOCK_TIMEOUT_S = CAMERA_LOCK_WAIT_S  # a preview request gives up after waiting this long
+CLOSE_TIMEOUT_S = 5.0  # close() gives up on a wedged camera after this long (shutdown stays prompt)
+LIVE_STALL_S = 10.0  # live view: no new encoder frame for this long = camera stalled, stream ends
+CAMERA_NOT_RESPONDING = "Camera not responding — restarting camera"
+CAMERA_BUSY = "Camera busy — try again in a few seconds"
+# Hung-camera drill (see docs/TROUBLESHOOTING.md): while this file exists next to config.yaml,
+# every camera call behaves like a wedged libcamera call (the watchdog path can be tested safely).
+FAULT_FILE_NAME = "simulate-camera-hang"
 PREVIEW_CACHE_WIDTHS = 4
 # Picture-quality bursts (image_checks.py): small consecutive frames for flicker / vibration /
 # noise analysis. Bounded so a burst never holds the camera lock for long or uses much RAM.
@@ -138,6 +154,31 @@ def _defocus_strips(img: Image.Image, strips) -> Image.Image:
         x0, x1 = round(k * w / len(strips)), round((k + 1) * w / len(strips))
         out.paste(blurred[r].crop((x0, 0, x1, h)), (x0, 0))
     return out
+
+
+class CameraTimeout(RuntimeError):
+    """A camera call did not return within its deadline (wedged libcamera / camera frontend)."""
+
+    def __init__(self, detail: str = ""):
+        super().__init__(CAMERA_NOT_RESPONDING + (f" ({detail})" if detail else ""))
+        self.detail = detail
+
+
+class CameraBusy(RuntimeError):
+    """The camera lock could not be taken in time (another operation is using the camera)."""
+
+    def __init__(self, detail: str = ""):
+        super().__init__(CAMERA_BUSY + (f" ({detail})" if detail else ""))
+
+
+def camera_http_error(exc):
+    """(message, flags) for an HTTP 503 reply when ``exc`` is a camera timeout / busy error,
+    else None. Used by the web endpoints so they all say the same thing."""
+    if isinstance(exc, CameraTimeout):
+        return CAMERA_NOT_RESPONDING, {"camera_timeout": True}
+    if isinstance(exc, CameraBusy):
+        return CAMERA_BUSY, {"busy": True}
+    return None
 
 
 class CaptureAborted(Exception):
@@ -372,6 +413,7 @@ class _FrameBuffer(io.BufferedIOBase):
         self.cond = threading.Condition()
         self.frame = None
         self.seq = 0
+        self.t_write = None  # monotonic time of the newest frame (camera health: live view alive)
 
     def writable(self):
         return True
@@ -381,6 +423,7 @@ class _FrameBuffer(io.BufferedIOBase):
         with self.cond:
             self.frame = data
             self.seq += 1
+            self.t_write = time.monotonic()
             self.cond.notify_all()
         return len(data)
 
@@ -410,6 +453,184 @@ class Camera:
         self._preview_lock = threading.Lock()  # one preview grab at a time (see preview_jpeg)
         self._preview_cache = {}  # width -> (monotonic t, JPEG bytes)
         self.preview_min_interval_s = PREVIEW_MIN_INTERVAL_S
+        # Bounded calls + health (see _bounded / health). Tests shorten the timeouts.
+        self.frame_timeout_s = FRAME_TIMEOUT_S
+        self.af_timeout_s = AF_TIMEOUT_S
+        self.lock_wait_s = CAMERA_LOCK_WAIT_S
+        self.capture_lock_wait_s = CAPTURE_LOCK_WAIT_S
+        self.live_stall_s = LIVE_STALL_S
+        self.hang = False  # tests: every camera call behaves like a wedged libcamera call
+        self.fault_file = None  # Path: the same while this file exists (CaptureService sets it)
+        self._health_lock = threading.Lock()
+        self._gen = 0  # bumped by reset_health(): late returns of calls on an old camera are ignored
+        self._last_ok = None  # monotonic time of the last call that delivered a frame / metadata
+        self._last_attempt = None
+        self._pending_since = None  # first attempt after the last success (None = nothing failing)
+        self._consecutive_timeouts = 0
+        self._timeouts_total = 0
+        self._last_timeout = None  # (monotonic t, message)
+        self._stuck = 0  # calls that timed out and are still inside the camera stack
+        self._stream_started = None  # monotonic time the live encoder started
+        self._busy_since = None  # first failed camera-lock wait since the lock was last taken
+
+    # -- bounded camera calls + health -----------------------------------------
+    @contextlib.contextmanager
+    def _locked(self, timeout=None):
+        """The camera lock, waiting at most ``timeout`` s (default lock_wait_s) -> CameraBusy."""
+        timeout = self.lock_wait_s if timeout is None else timeout
+        if not self._lock.acquire(timeout=max(0.0, float(timeout))):
+            with self._health_lock:
+                if self._busy_since is None:
+                    self._busy_since = time.monotonic()
+            raise CameraBusy("waited %.0f s for the camera" % timeout)
+        if self._busy_since is not None:
+            with self._health_lock:
+                self._busy_since = None
+        try:
+            yield
+        finally:
+            self._lock.release()
+
+    def _simulating_hang(self) -> bool:
+        if self.hang:
+            return True
+        ff = self.fault_file
+        try:
+            return ff is not None and os.path.exists(ff)
+        except OSError:
+            return False
+
+    def _frame_timeout(self) -> float:
+        """Deadline for one frame: frame_timeout_s, longer for very long manual exposures."""
+        t = float(self.frame_timeout_s)
+        exp = (self._cam_cfg or {}).get("exposure") or {}
+        if exp.get("mode") == "manual":
+            with contextlib.suppress(TypeError, ValueError):
+                t = max(t, 3.0 * float(exp.get("exposure_time_us") or 0) / 1e6 + 2.0)
+        return t
+
+    def _note_ok(self) -> None:
+        with self._health_lock:
+            self._last_ok = time.monotonic()
+            self._pending_since = None
+            self._consecutive_timeouts = 0
+
+    def _note_timeout(self, message: str) -> None:
+        with self._health_lock:
+            self._note_timeout_locked(message)
+
+    def _note_timeout_locked(self, message: str) -> None:
+        now = time.monotonic()
+        self._consecutive_timeouts += 1
+        self._timeouts_total += 1
+        self._last_timeout = (now, message)
+        if self._pending_since is None:
+            self._pending_since = now
+
+    def _bounded(self, fn, *args, timeout=None, what: str = "frame", late=None):
+        """Run the blocking camera call ``fn(*args)`` in a worker thread and wait at most
+        ``timeout`` s (default: _frame_timeout()). On timeout: CameraTimeout (the caller's locks
+        are released as the exception unwinds), the call counts as stuck until it returns, and
+        if it ever returns its result is passed to ``late`` (e.g. request.release()). While a
+        call is stuck, further calls fail at once instead of piling up more stuck threads."""
+        timeout = self._frame_timeout() if timeout is None else float(timeout)
+        with self._health_lock:
+            now = time.monotonic()
+            self._last_attempt = now
+            if self._pending_since is None:
+                self._pending_since = now
+            if self._stuck:
+                self._note_timeout_locked(f"{what}: an earlier camera call is still stuck")
+                raise CameraTimeout(f"{what}: an earlier camera call is still stuck")
+            gen = self._gen
+        call = fn
+        if self._simulating_hang():
+            def call(*a):  # noqa: E306 - the drill: block like a wedged libcamera call
+                while self._simulating_hang() and not self._closed:
+                    time.sleep(0.02)
+                return fn(*a)
+        box = {}
+        done = threading.Event()
+        guard = threading.Lock()
+        state = {"abandoned": False}
+
+        def work():
+            try:
+                box["result"] = call(*args)
+            except BaseException as e:  # noqa: BLE001 - re-raised in the caller
+                box["error"] = e
+            with guard:
+                done.set()
+                abandoned = state["abandoned"]
+            if abandoned:
+                with self._health_lock:
+                    if gen == self._gen and self._stuck > 0:
+                        self._stuck -= 1
+                log.warning("camera call %s returned late (after its %.1f s deadline)", what, timeout)
+                if late is not None and "result" in box:
+                    with contextlib.suppress(Exception):
+                        late(box["result"])
+
+        t = threading.Thread(target=work, name=f"camera-{what}", daemon=True)
+        t.start()
+        done.wait(timeout)
+        with guard:
+            if not done.is_set():
+                state["abandoned"] = True
+                with self._health_lock:
+                    self._stuck += 1
+                    self._note_timeout_locked(f"{what} took longer than {timeout:g} s")
+        if state["abandoned"]:
+            log.error("camera call %s did not return within %.1f s: camera not responding", what, timeout)
+            raise CameraTimeout(f"{what} took longer than {timeout:g} s")
+        if "error" in box:
+            raise box["error"]
+        self._note_ok()
+        return box["result"]
+
+    def health(self) -> dict:
+        """Camera health for the watchdog and /api/status (monotonic ages in seconds)."""
+        now = time.monotonic()
+        with self._health_lock:
+            last_ok, attempt, pending = self._last_ok, self._last_attempt, self._pending_since
+            consecutive, total, stuck = self._consecutive_timeouts, self._timeouts_total, self._stuck
+            last_to = self._last_timeout
+            busy_since = self._busy_since
+        fb_t = self._frames.t_write
+        if fb_t is not None and (last_ok is None or fb_t > last_ok):
+            last_ok = fb_t
+        live_stalled = None
+        if self._viewers > 0 and self._stream_started is not None:
+            ref = max(t for t in (fb_t, self._stream_started) if t is not None)
+            live_stalled = round(now - ref, 1)
+        age = (lambda t: None if t is None else round(now - t, 1))
+        failing = stuck > 0 or consecutive > 0 or (live_stalled is not None and live_stalled > self.live_stall_s)
+        return {
+            "state": "not_responding" if failing else "ok",
+            "last_ok_age_s": age(last_ok),
+            "last_attempt_age_s": age(attempt),
+            "failing_for_s": age(pending) if failing or pending is not None else None,
+            "consecutive_timeouts": consecutive,
+            "timeouts_total": total,
+            "stuck_calls": stuck,
+            "last_timeout": None if last_to is None else last_to[1],
+            "last_timeout_age_s": None if last_to is None else age(last_to[0]),
+            "live_viewers": self._viewers,
+            "live_stalled_s": live_stalled,
+            "busy_for_s": age(busy_since),
+        }
+
+    def reset_health(self) -> None:
+        """Forget failures (after a successful re-open): stuck calls belong to the old camera."""
+        with self._health_lock:
+            self._gen += 1
+            self._stuck = 0
+            self._consecutive_timeouts = 0
+            self._pending_since = None
+            self._busy_since = None
+            self._last_ok = time.monotonic()
+        if self._stream_started is not None:
+            self._stream_started = time.monotonic()
 
     # -- interface -----------------------------------------------------------
     def configure(self, cam_cfg: dict, live_cfg: dict) -> None:
@@ -437,8 +658,8 @@ class Camera:
         requests per second per phone), so grabs are serialised and a JPEG younger than
         ``preview_min_interval_s`` is shared: N clients cost one small grab, not N."""
         width = max(16, int(width))
-        if not self._preview_lock.acquire(timeout=PREVIEW_LOCK_TIMEOUT_S):
-            raise RuntimeError("camera busy")
+        if not self._preview_lock.acquire(timeout=self.lock_wait_s):
+            raise CameraBusy("another preview is waiting for the camera")
         try:
             hit = self._preview_cache.get(width)
             if hit is not None and time.monotonic() - hit[0] < self.preview_min_interval_s:
@@ -457,6 +678,7 @@ class Camera:
     def recover(self, cam_cfg: dict, live_cfg: dict) -> None:
         """Re-open the camera after repeated errors (CaptureService watchdog). Default: configure."""
         self.configure(cam_cfg, live_cfg)
+        self.reset_health()
 
     def calibrate(self, parts=None) -> dict:
         raise NotImplementedError
@@ -521,7 +743,7 @@ class Camera:
         frames). If no new frame arrives within 2 s the previous one is repeated,
         so a disconnected HTTP client is still detected by the web server.
         """
-        with self._lock:
+        with self._locked():
             if self._closed:
                 raise RuntimeError("camera is closed")
             self._viewers += 1
@@ -530,6 +752,7 @@ class Camera:
                     self._frames.reset()
                     self._start_stream()
                     self._stream_active = True
+                    self._stream_started = time.monotonic()
                 except Exception:
                     self._viewers -= 1
                     raise
@@ -540,27 +763,39 @@ class Camera:
                 self._viewers -= 1
                 if self._viewers == 0 and self._stream_active:
                     self._stream_active = False
+                    self._stream_started = None
                     try:
                         self._stop_stream()
                     except Exception:
                         log.exception("stopping live stream failed")
 
     def _iter_frames(self) -> Iterator[bytes]:
+        """Newest frames for one viewer. Ends (after noting a camera timeout) when the encoder
+        delivers nothing new for live_stall_s: a wedged camera must not keep a viewer (and its
+        HTTP thread) waiting forever on an empty or frozen stream."""
         fb = self._frames
         last_seq = -1
         last_frame = None
+        t_new = time.monotonic()
         while not self._closed:
             with fb.cond:
                 if fb.seq == last_seq or fb.frame is None:
-                    fb.cond.wait(timeout=2.0)
+                    fb.cond.wait(timeout=min(2.0, max(0.05, self.live_stall_s / 2)))
                 if fb.frame is not None and fb.seq != last_seq:
                     last_seq = fb.seq
                     last_frame = fb.frame
                     frame = last_frame
+                    t_new = time.monotonic()
+                elif time.monotonic() - t_new > self.live_stall_s:
+                    frame = None
                 elif last_frame is not None:
                     frame = last_frame  # keep-alive repeat
                 else:
                     continue
+            if frame is None:
+                log.error("live view: no new frame for %.0f s - camera not responding", self.live_stall_s)
+                self._note_timeout(f"live view: no frame for {self.live_stall_s:g} s")
+                return
             yield frame
 
     @property
@@ -742,13 +977,19 @@ class Picamera2Camera(Camera):
         """Let pending control changes take effect before using a frame."""
         n, self._settle = self._settle, 0
         for _ in range(n):
-            self.picam2.capture_metadata()
+            self._bounded(self.picam2.capture_metadata, what="metadata")
+
+    def _request(self, what: str = "frame"):
+        """capture_request() with a deadline; a request that arrives after it is released."""
+        return self._bounded(self.picam2.capture_request, what=what, late=lambda r: r.release())
 
     def _af_cycle_if_needed(self) -> bool | None:
         focus = (self._cam_cfg or {}).get("focus", {})
         if focus.get("mode", "auto") == "auto" and "AfMode" in self.picam2.camera_controls:
             try:
-                return bool(self.picam2.autofocus_cycle())
+                return bool(self._bounded(self.picam2.autofocus_cycle, timeout=self.af_timeout_s, what="autofocus"))
+            except CameraTimeout:
+                raise
             except Exception as e:  # pragma: no cover - hardware path
                 log.warning("autofocus cycle failed: %s", e)
                 return False
@@ -809,7 +1050,7 @@ class Picamera2Camera(Camera):
         raw_buf = raw_cfg = raw_md = None
         raw_state = None  # None = not requested, True = saved, str = error
         acc = array = None
-        with self._lock:
+        with self._locked(self.capture_lock_wait_s):
             if not self._started:
                 raise RuntimeError("camera not configured")
             self._drop_frames()
@@ -820,7 +1061,7 @@ class Picamera2Camera(Camera):
                 want_raw = False
 
             # -- first frame: dark check before anything else is grabbed or written
-            request = self.picam2.capture_request()
+            request = self._request()
             times.append(time.time())
             try:
                 mds.append(dict(request.get_metadata()))
@@ -858,7 +1099,7 @@ class Picamera2Camera(Camera):
 
             # -- remaining frames, accumulated in place (one buffer at a time)
             for _ in range(frames - 1):
-                request = self.picam2.capture_request()
+                request = self._request()
                 times.append(time.time())
                 try:
                     mds.append(dict(request.get_metadata()))
@@ -932,6 +1173,7 @@ class Picamera2Camera(Camera):
 
             self.picam2 = Picamera2()
             self.configure(cam_cfg, live_cfg)
+            self.reset_health()
             if streaming and self._stream_active:
                 self._start_encoder()
             log.warning("camera re-opened in-process")
@@ -946,7 +1188,7 @@ class Picamera2Camera(Camera):
         MappedArray is unavailable. Returns (result, metadata)."""
         import numpy as np
 
-        with self._lock:
+        with self._locked():
             if not self._started:
                 raise RuntimeError("camera not configured")
             self._drop_frames()
@@ -955,7 +1197,7 @@ class Picamera2Camera(Camera):
             except ImportError:  # pragma: no cover - very old Picamera2
                 MappedArray = None
             if MappedArray is not None:
-                request = self.picam2.capture_request()
+                request = self._request()
                 try:
                     metadata = dict(request.get_metadata())
                     with MappedArray(request, "main") as m:
@@ -969,8 +1211,8 @@ class Picamera2Camera(Camera):
                         return fn(view), json_safe(metadata)
                 finally:
                     request.release()
-            array = self.picam2.capture_array("main")  # pragma: no cover - fallback path
-            metadata = self.picam2.capture_metadata()
+            array = self._bounded(self.picam2.capture_array, "main")  # pragma: no cover - fallback path
+            metadata = self._bounded(self.picam2.capture_metadata, what="metadata")
         return fn(np.ascontiguousarray(array[:, :, :3])), json_safe(dict(metadata))
 
     def preview_image(self, width: int):
@@ -1008,14 +1250,14 @@ class Picamera2Camera(Camera):
         width = max(16, min(int(width), MAX_BURST_WIDTH))
         every = max(1, min(int(every), MAX_BURST_EVERY))
         out = []
-        with self._lock:
+        with self._locked():
             if not self._started:
                 raise RuntimeError("camera not configured")
             self._drop_frames()
             for _ in range(n):
                 for _skip in range(every - 1):
-                    self.picam2.capture_metadata()
-                request = self.picam2.capture_request()
+                    self._bounded(self.picam2.capture_metadata, what="metadata")
+                request = self._request()
                 try:
                     md = dict(request.get_metadata())
                     with self._main_view(request) as view:
@@ -1045,7 +1287,7 @@ class Picamera2Camera(Camera):
         return float(r[0]), float(r[1])
 
     def set_lens_override(self, lens_position) -> None:
-        with self._lock:
+        with self._locked():
             if not self._started:
                 raise RuntimeError("camera not configured")
             if lens_position is None:
@@ -1062,18 +1304,18 @@ class Picamera2Camera(Camera):
             # one more frame so the next grab is exposed entirely at the new position.
             arrived = False
             for i in range(LENS_SETTLE_MAX_FRAMES):
-                lp = self.picam2.capture_metadata().get("LensPosition")
+                lp = self._bounded(self.picam2.capture_metadata, what="metadata").get("LensPosition")
                 if i >= 1 and lp is not None and abs(float(lp) - target) <= LENS_SETTLE_TOL_D:
                     arrived = True
                     break
             if arrived:
-                self.picam2.capture_metadata()
+                self._bounded(self.picam2.capture_metadata, what="metadata")
             self._settle = 0
 
     def calibrate(self, parts=None) -> dict:
         parts = normalize_parts(parts)
         af_ok = None
-        with self._lock:
+        with self._locked():
             if not self._started:
                 raise RuntimeError("camera not configured")
             auto_cfg = copy.deepcopy(self._cam_cfg or {})
@@ -1083,12 +1325,19 @@ class Picamera2Camera(Camera):
             self._drop_frames()
             if "focus" in parts and "AfMode" in self.picam2.camera_controls:
                 try:
-                    af_ok = bool(self.picam2.autofocus_cycle())
+                    af_ok = bool(self._bounded(self.picam2.autofocus_cycle, timeout=self.af_timeout_s,
+                                               what="autofocus"))
+                except CameraTimeout:
+                    if self._cam_cfg:
+                        with contextlib.suppress(Exception):
+                            self._apply_controls(self._cam_cfg)
+                    raise
                 except Exception as e:  # pragma: no cover
                     af_ok = False
                     log.warning("autofocus cycle failed during calibration: %s", e)
             try:
-                metadata, settled, elapsed = wait_settled(self.picam2.capture_metadata, parts)
+                metadata, settled, elapsed = wait_settled(
+                    lambda: self._bounded(self.picam2.capture_metadata, what="metadata"), parts)
             finally:
                 # restore the previously configured controls; the service applies the results
                 if self._cam_cfg:
@@ -1161,18 +1410,35 @@ class Picamera2Camera(Camera):
             self.picam2.stop_encoder()
         log.info("live view stopped")
 
-    def close(self) -> None:
-        with self._lock:
-            self._closed = True
-            with contextlib.suppress(Exception):
-                self._stop_encoder()
-            with contextlib.suppress(Exception):
-                if self._started:
-                    self.picam2.stop()
-            self._started = False
-            with contextlib.suppress(Exception):
-                self.picam2.close()
+    def close(self, timeout: float = CLOSE_TIMEOUT_S) -> bool:
+        """Stop and close the camera, giving up after ``timeout`` s: on a wedged camera
+        picam2.stop() / close() can block forever, and shutdown must stay prompt. Returns False
+        if it gave up (the caller then exits the process anyway)."""
+        self._closed = True
+
+        def work():
+            got = self._lock.acquire(timeout=timeout)
+            try:
+                with contextlib.suppress(Exception):
+                    self._stop_encoder()
+                with contextlib.suppress(Exception):
+                    if self._started:
+                        self.picam2.stop()
+                self._started = False
+                with contextlib.suppress(Exception):
+                    self.picam2.close()
+            finally:
+                if got:
+                    self._lock.release()
+
+        t = threading.Thread(target=work, name="camera-close", daemon=True)
+        t.start()
+        t.join(timeout)
         self._frames.reset()
+        if t.is_alive():
+            log.error("closing the camera did not finish within %.0f s (camera wedged); giving up", timeout)
+            return False
+        return True
 
 
 # ---------------------------------------------------------------------------
@@ -1424,6 +1690,9 @@ class MockCamera(Camera):
         self.focus_tilt = 0.0
         self.lens_motor = True
         self._lens_override = None
+        # Rendering a simulated 12 MP frame can take seconds on a slow machine: a generous frame
+        # deadline so --mock never reports a fake camera timeout (tests set short ones + .hang).
+        self.frame_timeout_s = 60.0
 
     @property
     def raw_supported(self) -> bool:
@@ -1551,14 +1820,14 @@ class MockCamera(Camera):
 
         frames = max(1, min(int(frames), MAX_AVERAGE_FRAMES))
         mds, times = [], []
-        with self._lock:
+        with self._locked(self.capture_lock_wait_s):
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")
             cam_cfg = copy.deepcopy(self._cam_cfg)
             w, h = (int(v) for v in cam_cfg.get("resolution", [4608, 2592]))
             times.append(time.time())
             mds.append(self._metadata(cam_cfg, times[0]))
-            first = self._frame_array(w, h, cam_cfg)
+            first = self._bounded(self._frame_array, w, h, cam_cfg)
             if check_first is not None:
                 preview = Image.fromarray(np.ascontiguousarray(first[::8, ::8]))
                 md0 = json_safe(mds[0])
@@ -1575,7 +1844,7 @@ class MockCamera(Camera):
                     time.sleep(self.FRAME_S)  # simulated frame interval
                     times.append(time.time())
                     mds.append(self._metadata(cam_cfg, times[-1]))
-                    np.add(acc, self._frame_array(w, h, cam_cfg), out=acc)
+                    np.add(acc, self._bounded(self._frame_array, w, h, cam_cfg), out=acc)
                 array = _finish_average(acc, frames)
                 del acc
         raw_state = None
@@ -1600,23 +1869,23 @@ class MockCamera(Camera):
         return md, small
 
     def _grab_preview_jpeg(self, width: int) -> bytes:
-        with self._lock:
+        with self._locked():
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")
             cam_cfg = copy.deepcopy(self._cam_cfg)
             w, h = cam_cfg.get("resolution", [4608, 2592])
             width = min(int(width), int(w))
-            img = self._render(width, max(1, round(int(h) * width / int(w))), cam_cfg)
+            img = self._bounded(self._render, width, max(1, round(int(h) * width / int(w))), cam_cfg)
         return _encode_jpeg(img, 85)
 
     def preview_image(self, width: int):
-        with self._lock:
+        with self._locked():
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")
             cam_cfg = copy.deepcopy(self._cam_cfg)
             w, h = cam_cfg.get("resolution", [4608, 2592])
             width = max(16, min(int(width), int(w)))
-            img = self._render(width, max(1, round(int(h) * width / int(w))), cam_cfg)
+            img = self._bounded(self._render, width, max(1, round(int(h) * width / int(w))), cam_cfg)
             md = self._metadata(cam_cfg, time.time())
         return img, json_safe(md)
 
@@ -1629,7 +1898,7 @@ class MockCamera(Camera):
         width = max(16, min(int(width), MAX_BURST_WIDTH))
         every = max(1, min(int(every), MAX_BURST_EVERY))
         out = []
-        with self._lock:
+        with self._locked():
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")
             cam_cfg = copy.deepcopy(self._cam_cfg)
@@ -1642,7 +1911,7 @@ class MockCamera(Camera):
                 dt = k * every * md["FrameDuration"] / 1e6
                 md["SensorTimestamp"] = ns0 + int(dt * 1e9)
                 md["FrameWallTime"] = t0 + dt
-                arr = np.asarray(self._render(width, height, cam_cfg, t=t0 + dt))
+                arr = np.asarray(self._bounded(lambda: self._render(width, height, cam_cfg, t=t0 + dt)))
                 out.append((_luma_u8(arr) if luma else np.array(arr), json_safe(md)))
                 time.sleep(self.FRAME_S)
         return out
@@ -1651,7 +1920,7 @@ class MockCamera(Camera):
         import numpy as np
 
         grid = max(1, int(grid))
-        with self._lock:
+        with self._locked():
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")
             cam_cfg = copy.deepcopy(self._cam_cfg)
@@ -1659,7 +1928,7 @@ class MockCamera(Camera):
             # render at <= 1920 px wide (a 12 MP mock frame takes seconds); crops scale with it
             k = min(1.0, 1920.0 / w)
             w, h, size = max(1, round(w * k)), max(1, round(h * k)), max(8, round(int(size) * k))
-            view = np.asarray(self._render(w, h, cam_cfg))
+            view = np.asarray(self._bounded(self._render, w, h, cam_cfg))
             md = self._metadata(cam_cfg, time.time())
         return [[_luma_crop_f32(view, b) for b in row] for row in zone_boxes(w, h, grid, size)], json_safe(md)
 
@@ -1667,18 +1936,18 @@ class MockCamera(Camera):
         return (0.0, 15.0) if self.lens_motor else None
 
     def set_lens_override(self, lens_position) -> None:
-        with self._lock:
+        with self._locked():
             if lens_position is not None and not self.lens_motor:
                 raise RuntimeError("this camera has no focus motor")
             self._lens_override = None if lens_position is None else float(lens_position)
 
     def focus_crop(self, width: int = FOCUS_CROP_SIZE[0], height: int = FOCUS_CROP_SIZE[1]):
-        with self._lock:
+        with self._locked():
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")
             cam_cfg = copy.deepcopy(self._cam_cfg)
             w, h = (int(v) for v in cam_cfg.get("resolution", [4608, 2592]))
-            img = self._render(w, h, cam_cfg)
+            img = self._bounded(self._render, w, h, cam_cfg)
             md = self._metadata(cam_cfg, time.time())
         cw, ch = min(int(width), w), min(int(height), h)
         x0, y0 = (w - cw) // 2, (h - ch) // 2
@@ -1686,7 +1955,7 @@ class MockCamera(Camera):
 
     def calibrate(self, parts=None) -> dict:
         parts = normalize_parts(parts)
-        with self._lock:
+        with self._locked():
             if self._cam_cfg is None:
                 raise RuntimeError("camera not configured")
             et_target = 15000 * random.uniform(0.95, 1.05)
@@ -1696,7 +1965,7 @@ class MockCamera(Camera):
             t0 = time.monotonic()
 
             def sample():
-                time.sleep(self.FRAME_S)
+                self._bounded(time.sleep, self.FRAME_S, what="metadata")
                 dt = time.monotonic() - t0
                 if self.never_settle:
                     k = 0.1 * math.sin(dt * 40.0)  # flickering light: AE/AWB keep hunting
@@ -1736,6 +2005,9 @@ class MockCamera(Camera):
         while not self._stream_stop.is_set():
             t0 = time.monotonic()
             try:
+                if self._simulating_hang():  # a wedged camera delivers no live frames either
+                    self._stream_stop.wait(period)
+                    continue
                 cam_cfg = copy.deepcopy(self._cam_cfg or {})
                 live = self._live_cfg or {"width": 1280, "height": 720}
                 img = self._render(int(live.get("width", 1280)), int(live.get("height", 720)), cam_cfg, noise=False)
@@ -1744,14 +2016,18 @@ class MockCamera(Camera):
                 log.exception("mock live frame failed")
             self._stream_stop.wait(max(0.0, period - (time.monotonic() - t0)))
 
-    def close(self) -> None:
-        with self._lock:
-            self._closed = True
-            self._stream_stop.set()
+    def close(self, timeout: float = CLOSE_TIMEOUT_S) -> bool:
+        self._closed = True
+        self._stream_stop.set()
+        got = self._lock.acquire(timeout=timeout)  # bounded, like Picamera2Camera.close()
+        if got:
+            self._lock.release()
         self._frames.reset()
+        return got
 
 
 __all__ = ["Camera", "Picamera2Camera", "MockCamera", "make_camera", "json_safe", "KEY_METADATA", "render_plant",
            "save_jpeg", "wait_settled", "normalize_parts", "CALIBRATE_PARTS", "FOCUS_CROP_SIZE",
+           "CameraTimeout", "CameraBusy", "camera_http_error", "CAMERA_NOT_RESPONDING", "FAULT_FILE_NAME",
            "CaptureAborted", "MAX_AVERAGE_FRAMES", "averaging_peak_mb", "save_mock_raw",
            "MAX_BURST_FRAMES", "MAX_BURST_WIDTH", "parse_mock_scene"]

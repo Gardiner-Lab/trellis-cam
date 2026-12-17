@@ -82,7 +82,7 @@ The same chart as text:
 | 1 | **Power:** is the status LED lit? (Pi 5: green while running; red means powered but halted. Zero 2 W: green flickers.) | [§1.1](#undervoltage) power supply, [§1.3](#led-patterns) LED, flash codes and power button, [§1.2](#sd-corruption) SD card |
 | 2 | **Hotspot:** does the camera's Wi-Fi (`Trellis-<camera_id>`) show on the phone? Wait 2 minutes after power-on. | [§3.1](#hotspot-not-visible), [§4](#bluetooth) Bluetooth toggle, [§0.5](#lockout-recovery) locked out |
 | 3 | **Page:** after joining, does `http://10.42.0.1/` open? | [§3.2–3.5](#captive-portal), [§5.1](#cannot-reach-service), [§2.1](#camera-not-detected) (the service crashes before the web server starts if the camera is missing) |
-| 4 | **Live view:** does **Start live view** show a picture? | [§5.2](#live-view), [§2.1–2.2](#camera-not-detected), [§5.3](#preview-errors) |
+| 4 | **Live view:** does **Start live view** show a picture? | [§5.2](#live-view), [§2.1–2.2](#camera-not-detected), [§5.3](#preview-errors), [§2.8](#camera-timeout) camera not responding |
 | 5 | **Photos:** does **Status → Last capture** show a recent photo? | [§6](#capture-schedule), [§19.3](#skipped-csv) skip reasons, [§14.6](#usb-photos-on-sd) |
 | 6 | **Image:** are the photos sharp, correctly coloured and exposed? | [§2.3–2.7](#colour-swap), [§15](#raw-averaging), [§16](#auto-adjust) |
 | 7 | **Storage:** is the stick mounted, is there space, are the files where you expect them? | [§14](#usb-stick), [§6.4](#low-disk), [§8](#sd-storage) |
@@ -568,6 +568,35 @@ Changing the flips **clears a drawn auto-adjust reference patch** (it pointed at
 
 For manual tests with `rpicam-still`, add `--rotation 180`.
 
+<a id="camera-timeout"></a>
+### 2.8 "Camera not responding — restarting camera" (camera freeze recovery)
+
+**Symptom:** the live view goes black or freezes, the wizard's checks and **Focus for the whole tray** answer *"Camera not responding — restarting camera"*, a red **Camera not responding** banner appears on every page, and `journalctl -u trellis-cam` shows libcamera errors such as `Dequeue timer of 1000000.00us has expired!` or `Camera frontend has timed out!` followed by `camera call frame did not return within 5.0 s: camera not responding`.
+
+**Cause:** the camera stack (libcamera / the Pi's camera frontend) stopped delivering frames. Usual triggers: a loose or folded ribbon cable ([§11.6](#folded-cable)), under-voltage ([§1.1](#undervoltage)), overheating ([§11.1](#overheating)), or a rare libcamera fault.
+
+**What the camera does by itself (no action needed in most cases):**
+
+| Time | What happens |
+|---|---|
+| 0-5 s | Every camera call has a deadline (5 s per frame, 10 s for an autofocus cycle, longer for very long manual exposures). The waiting request gets HTTP 503 *"Camera not responding — restarting camera"* instead of hanging; further requests fail at once while the frozen call is still stuck. The live view ends after 10 s without a new frame. |
+| ≤ 10 s | `/api/status` shows `camera_state: "not_responding"`, `error: "Camera not responding — restarting camera"` and the `camera_not_responding` alert. This works with the **schedule off** (setup wizard), because previews, picture checks and the live view count as camera use too. |
+| 10-20 s | After 3 timed-out calls in a row (or 30 s of camera use without a single good frame) the watchdog closes the camera and opens it again inside the service, then takes one test frame. events.csv: `camera_not_responding`, then `camera_reopen` with `"ok": true`. Pages work again; the banner clears (`camera_recovered`). |
+| ~30-60 s | If the re-open or its test frame fails or takes more than 30 s, or the camera freezes again within 3 minutes of a re-open, the service logs `watchdog_restart` (`reason: camera_not_responding`) and exits; systemd starts it again 10 s later with a fresh camera stack. |
+
+Stopping the service is bounded too: `systemctl stop trellis-cam` finishes within about 12 s even with a frozen camera (the camera is closed with a 5 s limit, then the process exits), so systemd no longer has to kill it.
+
+**If it keeps happening:** reseat the camera ribbon cable at both ends (power off first), check `vcgencmd get_throttled` (should be `0x0`), and check the case temperature. `grep -c camera_not_responding events.csv` shows how often it happened. A camera that never comes back after the service restart needs a reboot (`sudo reboot`) and then [§2.1](#camera-not-detected).
+
+**Testing the recovery safely (hung-camera drill).** Without touching the camera hardware, you can make the service behave as if the camera froze:
+```bash
+touch ~/trellis/simulate-camera-hang     # next to config.yaml (the --config folder)
+curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' http://localhost/api/preview.jpg   # 503 after ~5 s
+curl -s http://localhost/api/status | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["camera_state"], d["error"])'
+journalctl -u trellis-cam -f             # within ~20 s: re-open, then watchdog_restart and a service restart
+```
+While the file exists every camera call blocks like a frozen libcamera call, so the in-process re-open cannot help and the watchdog restarts the service; it deletes the file just before it exits, so the restarted service comes back healthy. To stop the drill earlier, `rm ~/trellis/simulate-camera-hang`.
+
 ---
 
 <a id="hotspot"></a>
@@ -761,7 +790,7 @@ On the Pi 5 (and the Zero 2 W), Wi-Fi and Bluetooth share one 2.4 GHz chip and a
 | "Live stream unavailable in this browser — showing refreshed snapshots instead." | The browser (often the iOS captive sheet or an in-app browser) can't show the MJPEG stream, so the page polls single snapshots. Open the page in a normal browser ([§3.4](#ios-captive-sheet)). |
 | Very low frame rate or long lag | 2.4 GHz link at range, Bluetooth connected at the same time ([§4.6](#ble-wifi-coexistence)), a capture in progress (live view pauses briefly while a full frame is captured, longer with averaging), or CPU load: on the **Pi 5** the stream is always encoded in software (log: `live view started (jpeg encoder on lores …)`). *Zero 2 W:* `live encoder mjpeg failed to start: …` followed by the jpeg encoder means the hardware encoder failed; a restart usually fixes it. |
 | `could not start live view encoder: …` | Both encoders failed. `sudo systemctl restart trellis-cam`; if it repeats, [§2.2](#camera-config-memory). |
-| Image freezes on one frame | When no new frame arrives for 2 s, the server repeats the last one. A frozen picture means the camera stopped delivering frames. Check `journalctl -u trellis-cam`, then `sudo systemctl restart trellis-cam`. |
+| Image freezes on one frame, or the live view goes blank | When no new frame arrives for 2 s, the server repeats the last one; after 10 s without a new frame it ends the stream and the camera counts as not responding. The service re-opens the camera by itself, or restarts ([§2.8](#camera-timeout)). Tap **Start live view** again after a few seconds. |
 | Live view and photo framing differ slightly | Live view is a scaled stream of the same field of view, at the photo's aspect ratio (16:9 on the CM3, 4:3 on the HQ Camera). If it doesn't match, report it. |
 
 Live view doesn't stop scheduled captures. They still run while you watch.
@@ -773,6 +802,8 @@ Live view doesn't stop scheduled captures. They still run while you watch.
 
 | Message | Where | Cause / fix |
 |---|---|---|
+| `Camera not responding — restarting camera` (HTTP 503, `camera_timeout: true`) | Preview, live view, picture checks, focus sweep, focus check | A camera call missed its deadline (5 s per frame). The camera is re-opened or the service restarts by itself within about a minute ([§2.8](#camera-timeout)). Try again then. |
+| `Camera busy — try again in a few seconds` (HTTP 503, `busy: true`) | Same | Another camera operation (a photo with averaging, a focus sweep, a calibration) held the camera for more than 10 s. Wait and retry. |
 | `Preview failed: <message>` (HTTP 503) | Snapshot fallback of the live view (`/api/preview.jpg`) | `camera not configured` means the camera failed to start ([§2.1](#camera-not-detected), [§2.2](#camera-config-memory)). Other messages come from Picamera2: check the log. |
 | `Exposure check failed: <message>` | **Check exposure** | Same causes as above. |
 | `Focus crop failed: <message>` | **Focus check** (Live tab) and the wizard's focus step | Same causes. The crop is a 1:1 centre crop of a full-resolution frame, so it is slower than live view; wait for it. |
@@ -1783,6 +1814,10 @@ Open it from the **Setup wizard** link, or **Re-run setup**. It **pauses the sch
 | Experiment | `Camera ID is N characters; at most 17 fit on the camera label` | Shorten it ([§5.4](#settings-rejected)). |
 | Storage | `WILL NOT FIT: …` / `Fix: use a bigger USB stick, a longer interval, turn RAW off …` | The estimate exceeds free space. Follow the fix line, or [§14](#usb-stick). |
 | Framing | Upside down / mirrored | **Turn picture 180°** ([§2.7](#image-orientation)). `Corners crossed: keep the order top-left, top-right, bottom-right, bottom-left.` / `tray_roi: the corners must form a convex outline …` / `… too small (less than 2% of the frame)`: redraw the tray outline. |
+| Any picture check (Framing, Focus, Lights, Image quality, report card) | **Too dark to check — turn the grow lights on first.** (grey **Too dark — turn lights on** label; JSON `status: "dark"`, `mean_luma`) | The picture is too dark to judge (average brightness below 12 of 255, or the brightest 5% below 40): with the lights off, sensor noise would give wrong advice (fake flicker, fake light falloff, a random focus). Turn the grow lights on and tap **Check again** / **Re-check** / **Run**. On the report card "dark" counts as *not checked*, not as a problem. |
+| Focus | **Too dark to set the focus — turn the grow lights on, then run it again. Nothing was changed.** | The focus sweep checks the light *before* it moves the lens; in the dark it neither moves the lens nor locks anything. Lights on, run it again. |
+| Focus | `Too little detail to set the focus: only N of 9 parts of the picture change with focus. …` | Fewer than 4 of the 9 squares get sharper and softer as the lens moves (blank card, lens cap, very flat scene): the focus is **not** changed. Put the tray, plants or a printed page under the camera and run it again. |
+| Focus | `Best focus is at the end of the lens range: check the camera height.` | The sharpest position is at the far (infinity) or near end of what the sweep looked at. Without a camera height (step 2's notes / `experiment.camera_height_mm`) the sweep searches the whole 0.25 m - infinity range in 8 coarse steps and then finely around the best; with a wrong height it falls back to that full search. Check the height and the mount. |
 | Focus | `Autofocus did not report success: check with the meter.` / `Focus crop failed: …` / `Focus failed: …` / `lens_position must be 0-15 dioptres` | Put texture (a plant, a printed target) at plant height, light it, try **Autofocus & lock** again, or set the lens by hand ([§2.4](#blurry)). |
 | Lights & dark-skip | `a lights-ON brightness reading is required` / `Light measurement failed: …` | Measure with the lights on first. If you can't switch the lights off, use **I can't switch them off now**; the thresholds are then estimated. |
 | Colour & exposure | `The camera was still adjusting (flickering or changing light?). …` / `Setting colour failed: …` / `Reference mode needs a grey-card area (reference ROI): set it in Settings first` | [§5.6](#calibrate-lock), [§16.3](#aa-patch). |
@@ -2051,7 +2086,7 @@ Run it on **each medium separately**: SD-card fallback photos are in the SD card
 <a id="anchors"></a>
 ## Appendix: anchors and moved sections
 
-Stable link targets (use `TROUBLESHOOTING.md#<anchor>`): `quick-triage`, `ts-first-steps`, `ts-health-check`, `lockout-recovery` (and `05-locked-out-recovering-access-to-the-pi`), `lockout-hotspot-down`, `lockout-ble`, `lockout-password`, `lockout-ports`, `power-boot`, `undervoltage`, `sd-corruption`, `led-patterns`, `led-pi5`, `power-button-pi5`, `led-zero2w`, `led-flash-codes`, `slow-boot`, `camera-not-detected`, `camera-config-memory`, `colour-swap`, `blurry`, `noisy-dark`, `image-orientation`, `hotspot-not-visible`, `captive-portal`, `page-wont-load`, `bluetooth`, `ble-pin-lockout`, `ble-auto-off`, `live-view`, `preview-errors`, `settings-rejected`, `zip-download`, `calibrate-lock`, `no-photos`, `dark-skip`, `low-disk`, `duplicate-suffix`, `storage-layout`, `wrong-time-power-cut`, `phone-time-sync`, `rtc`, `timezone`, `sd-card-windows`, `card-wear`, `render`, `dashboard`, `overheating`, `fogging`, `gopro-mount`, `heat-set-inserts`, `folded-cable`, `usb-c-plug`, `print-fit`, `logo-artefacts`, `labels`, `usb-a-access`, `bug-report`, `diagnose`, `diagnose-bundle`, `diagnose-checks`, `usb-stick`, `usb-not-mounting`, `usb-pulled`, `usb-wrong-fs`, `usb-full`, `usb-photos-on-sd`, `usb-migration`, `usb-power`, `raw-averaging`, `raw-not-written`, `averaging-auto-exposure`, `auto-adjust`, `aa-colour-changed`, `aa-daily`, `aa-patch`, `aa-focus-drift`, `wizards`, `setup-wizard`, `calibration-wizard`, `desktop-calibration`, `profile-invalidated`, `sam3`, `sam3-install`, `sam3-memory`, `sam3-weights`, `sam3-tracking`, `reading-logs`, `journal`, `events-csv`, `skipped-csv`, `captures-csv`, `sidecar-fields`, `data-integrity`, `integrity-power-cut`, `integrity-clock`, `integrity-verify`, `integrity-duplicates`.
+Stable link targets (use `TROUBLESHOOTING.md#<anchor>`): `quick-triage`, `ts-first-steps`, `ts-health-check`, `lockout-recovery` (and `05-locked-out-recovering-access-to-the-pi`), `lockout-hotspot-down`, `lockout-ble`, `lockout-password`, `lockout-ports`, `power-boot`, `undervoltage`, `sd-corruption`, `led-patterns`, `led-pi5`, `power-button-pi5`, `led-zero2w`, `led-flash-codes`, `slow-boot`, `camera-not-detected`, `camera-config-memory`, `colour-swap`, `blurry`, `noisy-dark`, `image-orientation`, `camera-timeout`, `hotspot-not-visible`, `captive-portal`, `page-wont-load`, `bluetooth`, `ble-pin-lockout`, `ble-auto-off`, `live-view`, `preview-errors`, `settings-rejected`, `zip-download`, `calibrate-lock`, `no-photos`, `dark-skip`, `low-disk`, `duplicate-suffix`, `storage-layout`, `wrong-time-power-cut`, `phone-time-sync`, `rtc`, `timezone`, `sd-card-windows`, `card-wear`, `render`, `dashboard`, `overheating`, `fogging`, `gopro-mount`, `heat-set-inserts`, `folded-cable`, `usb-c-plug`, `print-fit`, `logo-artefacts`, `labels`, `usb-a-access`, `bug-report`, `diagnose`, `diagnose-bundle`, `diagnose-checks`, `usb-stick`, `usb-not-mounting`, `usb-pulled`, `usb-wrong-fs`, `usb-full`, `usb-photos-on-sd`, `usb-migration`, `usb-power`, `raw-averaging`, `raw-not-written`, `averaging-auto-exposure`, `auto-adjust`, `aa-colour-changed`, `aa-daily`, `aa-patch`, `aa-focus-drift`, `wizards`, `setup-wizard`, `calibration-wizard`, `desktop-calibration`, `profile-invalidated`, `sam3`, `sam3-install`, `sam3-memory`, `sam3-weights`, `sam3-tracking`, `reading-logs`, `journal`, `events-csv`, `skipped-csv`, `captures-csv`, `sidecar-fields`, `data-integrity`, `integrity-power-cut`, `integrity-clock`, `integrity-verify`, `integrity-duplicates`.
 
 **Moved or renamed (old number → new place):**
 - §1.3 "Green LED patterns" (Zero 2 W only) → §1.3 "Status LED and power button": Pi 5 in [§1.3.1](#led-pi5)–[§1.3.2](#power-button-pi5), Zero 2 W in [§1.3.3](#led-zero2w), flash codes in [§1.3.4](#led-flash-codes).
@@ -2060,4 +2095,4 @@ Stable link targets (use `TROUBLESHOOTING.md#<anchor>`): `quick-triage`, `ts-fir
 - §7.3 "RTC (DS3231)" → [§7.3](#rtc): Pi 5 battery in 7.3.1, DS3231 in 7.3.2.
 - §12.1 support bundle details → [§13](#diagnose).
 - Calibrate & lock problems (previously nowhere; TEST_PLAN CAM-07 pointed at §5.2) → [§5.6](#calibrate-lock).
-- New: §0.5 subsections, §1.4, §5.6–5.7, §11.6–11.11, §13–20.
+- New: §0.5 subsections, §1.4, §2.8, §5.6–5.7, §11.6–11.11, §13–20.

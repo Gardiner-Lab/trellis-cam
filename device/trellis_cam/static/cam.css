@@ -288,6 +288,8 @@ ul.qlist, ul.rc-list { list-style: none; margin: .5rem 0; padding: 0; }
 .qword { display: inline-block; border-radius: 999px; padding: 0 .5rem; font-size: .78rem; font-weight: 650; border: 1px solid currentColor; }
 .qword.ok { color: var(--ok); background: var(--ok-bg); } .qword.warn { color: var(--warn); background: var(--warn-bg); }
 .qword.bad { color: var(--err); background: var(--err-bg); } .qword.na { color: var(--muted); }
+/* "dark": too dark to check (lights off) - grey, neither good nor a problem */
+.qdot.dark { background: var(--muted); } .qword.dark { color: var(--muted); background: rgba(128, 128, 128, .14); }
 .qact { font-weight: 600; }
 .qwork { font-weight: 600; margin: .6rem 0; }
 .spin { display: inline-block; width: 1em; height: 1em; margin-right: .45rem; vertical-align: -.15em; border-radius: 50%;

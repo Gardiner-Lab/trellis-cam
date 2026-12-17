@@ -11,7 +11,8 @@ Pure functions (unit tested with synthetic scenes, reusable elsewhere):
     phase_shift, estimate_noise, recommend_frames
 
 HTTP API (``make_blueprint(service)``; every check returns ``status`` ok|warn|bad, a plain
-``message`` and the one ``action`` to take, plus the numbers):
+``message`` and the one ``action`` to take, plus the numbers; ``status`` "dark" (with
+``mean_luma``) when the picture is too dark to judge - lights off - see darkness.py):
     GET  /api/quality/glare        bright reflections (blobs of clipped pixels)
     GET  /api/quality/evenness     light falloff over a grid (?grid=3)
     POST /api/quality/flicker      grow-light flicker (burst; row banding + frame-to-frame jumps)
@@ -30,6 +31,8 @@ import threading
 import time
 
 import numpy as np
+
+from .darkness import darkness
 
 log = logging.getLogger(__name__)
 
@@ -743,8 +746,13 @@ def make_blueprint(service):
         t0 = time.monotonic()
         try:
             out = fn()
-        except Exception as e:  # camera not configured / libcamera error
+        except Exception as e:  # camera not configured / libcamera error / camera timeout
             log.warning("picture check failed: %s", e, exc_info=not isinstance(e, RuntimeError))
+            from .camera import camera_http_error
+
+            known = camera_http_error(e)
+            if known is not None:
+                return reply(dict(known[1], ok=False, error=known[0]), 503)
             return err(f"camera error: {e}", 503)
         finally:
             busy.release()
@@ -776,7 +784,10 @@ def make_blueprint(service):
 
     @bp.get("/api/quality/glare")
     def api_glare():
-        return run(lambda: glare_check(grab(1, luma=False)[0][0]))
+        def do():
+            rgb = grab(1, luma=False)[0][0]
+            return darkness(rgb) or glare_check(rgb)
+        return run(do)
 
     @bp.get("/api/quality/evenness")
     def api_evenness():
@@ -784,13 +795,18 @@ def make_blueprint(service):
             grid = int(request.args.get("grid", 3))
         except ValueError:
             grid = 3
-        return run(lambda: evenness_check(grab(1, luma=False)[0][0], grid))
+
+        def do():
+            rgb = grab(1, luma=False)[0][0]
+            return darkness(rgb) or evenness_check(rgb, grid)
+        return run(do)
 
     @bp.get("/api/quality/noise")
     def api_noise():
         def do():
             frames = grab(2)
-            return noise_check([f for f, _ in frames], frames[0][1], averaging_frames(), mem_mb())
+            return darkness(frames[0][0]) or noise_check([f for f, _ in frames], frames[0][1], averaging_frames(),
+                                                          mem_mb())
         return run(do)
 
     @bp.get("/api/quality/quick")
@@ -798,6 +814,9 @@ def make_blueprint(service):
         def do():
             frames = grab(2, luma=False)
             rgb0 = frames[0][0]
+            dark = darkness(rgb0)
+            if dark:  # every check would judge sensor noise: none of them runs
+                return dict(dark, checks={k: dict(dark) for k in ("glare", "evenness", "noise")})
             lumas = [to_luma(f) for f, _ in frames]
             checks = {}
             for name, fn in (("glare", lambda: glare_check(rgb0)),
@@ -808,7 +827,7 @@ def make_blueprint(service):
                 except Exception as e:
                     log.exception("quick check %s failed", name)
                     checks[name] = _result("warn", "This check could not run.", "Try again.", error=str(e))
-            order = {"ok": 0, "warn": 1, "bad": 2}
+            order = {"ok": 0, "dark": 0, "warn": 1, "bad": 2}
             worst = max((c["status"] for c in checks.values()), key=lambda s: order.get(s, 1))
             return {"status": worst, "checks": checks}
         return run(do)
@@ -819,6 +838,10 @@ def make_blueprint(service):
 
         def do():
             frames = grab(FLICKER_FRAMES)
+            dark = darkness(frames[0][0], mains_hz=hz, detected=False)
+            if dark:  # row noise in a black frame looks like banding: no verdict
+                log_check("flicker", dark, ("mean_luma", "p95_luma"))
+                return dark
             ets = [f[1].get("ExposureTime") for f in frames if isinstance(f[1].get("ExposureTime"), (int, float))]
             gains = [f[1].get("AnalogueGain") for f in frames if isinstance(f[1].get("AnalogueGain"), (int, float))]
             et = float(np.median(ets)) if ets else None
@@ -835,6 +858,10 @@ def make_blueprint(service):
     def api_vibration():
         def do():
             frames = grab(VIBRATION_FRAMES, width=VIBRATION_WIDTH, every=VIBRATION_EVERY)
+            dark = darkness(frames[0][0])
+            if dark:
+                log_check("vibration", dark, ("mean_luma", "p95_luma"))
+                return dark
             res = vibration_check([f for f, _ in frames], full_width())
             ts = [f[1].get("SensorTimestamp") for f in frames if isinstance(f[1].get("SensorTimestamp"), (int, float))]
             res["burst_s"] = round((ts[-1] - ts[0]) / 1e9, 3) if len(ts) >= 2 else None

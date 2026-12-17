@@ -105,7 +105,7 @@ MARKER_PX_PER_MODULE = 4.0  # ArUco module size needed in the half-size frame (f
 # image_checks.py measure them; the wizard collects the results). Saved in setup_report.json under
 # "quality_report" and logged once to events.csv. Starting the experiment is never blocked by it.
 REPORT_CARD_CHECKS = ("focus", "tilt", "haze", "exposure", "glare", "evenness", "flicker", "vibration", "noise")
-CARD_STATUS = ("ok", "warn", "bad", "not_checked")
+CARD_STATUS = ("ok", "warn", "bad", "dark", "not_checked")  # dark: too dark to check (lights off) = not checked
 # The wizard step where each check is run / fixed ("Fix" link on the card).
 CARD_STEP = {"focus": "focus", "tilt": "framing", "haze": "focus", "exposure": "colour", "glare": "framing",
              "evenness": "framing", "flicker": "lights", "vibration": "quality", "noise": "quality"}
@@ -720,8 +720,9 @@ def validate_report_card(doc):
     """The wizard's picture-quality report card -> a clean dict for setup_report.json, or None.
 
     In: {"checks": {name: {status, message?, action?, numbers?: {k: v}}}}. Unknown checks are
-    dropped, a missing check is "not_checked", statuses outside ok/warn/bad/not_checked become
-    "not_checked", texts are cut to 200 characters and only small scalar numbers are kept.
+    dropped, a missing check is "not_checked", statuses outside ok/warn/bad/dark/not_checked become
+    "not_checked", texts are cut to 200 characters and only small scalar numbers are kept. "dark"
+    (the check refused to judge a picture taken with the lights off) counts as not checked.
     Out: {"checks": {...every REPORT_CARD_CHECKS name...}, "counts": {status: n}, "to_look_at": n,
     "summary": "All good" | "1 thing to look at" | "N things to look at" (+ not checked)}."""
     if not isinstance(doc, dict):
@@ -750,8 +751,9 @@ def validate_report_card(doc):
         counts[item["status"]] += 1
     look = counts["warn"] + counts["bad"]
     summary = "All good" if not look else f"{look} thing{'s' if look != 1 else ''} to look at"
-    if counts["not_checked"]:
-        summary += f" ({counts['not_checked']} not checked)"
+    unchecked = counts["not_checked"] + counts["dark"]
+    if unchecked:
+        summary += f" ({unchecked} not checked" + (f", {counts['dark']} too dark" if counts["dark"] else "") + ")"
     return {"checks": checks, "counts": counts, "to_look_at": look, "summary": summary}
 
 

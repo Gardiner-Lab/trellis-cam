@@ -40,6 +40,7 @@ from . import __version__
 from . import config as config_mod
 from . import usb_storage
 from . import autoadjust
+from . import camera as camera_mod
 from .camera import MAX_AVERAGE_FRAMES, CaptureAborted, averaging_peak_mb, normalize_parts
 
 log = logging.getLogger(__name__)
@@ -101,6 +102,15 @@ WATCHDOG_HUNG_S = 600.0  # one capture / calibration holding the camera this lon
 WATCHDOG_REOPEN_AFTER = 3  # consecutive camera errors before one in-process camera re-open
 WATCHDOG_MAX_ERRORS = 5  # consecutive camera errors before the process exits
 WATCHDOG_EXIT_CODE = 3
+# Camera health (works with the schedule OFF: previews, quality checks, the live view count too).
+# Every camera call is bounded (camera.FRAME_TIMEOUT_S); these decide when to act on timeouts.
+CAMERA_TIMEOUTS_REOPEN = 3  # consecutive timed-out camera calls -> re-open the camera in-process
+CAMERA_STALL_S = 30.0  # camera calls attempted but none succeeded for this long -> re-open
+CAMERA_ACTIVE_S = 60.0  # "being attempted" = an attempt within this window (or a live viewer)
+CAMERA_BUSY_STALL_S = 120.0  # callers kept failing to get the camera lock this long = lock holder wedged
+CAMERA_REOPEN_TIMEOUT_S = 30.0  # the re-open + one test frame must finish within this, else exit
+CAMERA_REOPEN_WINDOW_S = 180.0  # not responding again this soon after a re-open -> exit (systemd restart)
+CAMERA_ALERT_CODE = "camera_not_responding"
 
 # Boards with less RAM than this (MemTotal, MiB) count as "< 1 GB": the 512 MB Pi Zero 2 W
 # reports ~420 MiB; a 1 GB Pi 5 / Pi 4 reports ~900-1000 MiB (firmware reservations), so the
@@ -910,6 +920,21 @@ class CaptureService:
         self.watchdog_hung_s = WATCHDOG_HUNG_S
         self.watchdog_max_errors = WATCHDOG_MAX_ERRORS
         self.watchdog_reopen_after = WATCHDOG_REOPEN_AFTER
+        # Camera health watchdog (see _wd_camera_step): state "ok" | "not_responding" |
+        # "recovering" | "restarting"; tests shorten the limits.
+        self._cam_state = "ok"
+        self._cam_reopen_at = None  # monotonic time of the last health re-open
+        self._cam_problem = None  # what was wrong at the last re-open / exit
+        self._cam_error_set = False  # self._error currently holds the camera message
+        self.camera_timeouts_reopen = CAMERA_TIMEOUTS_REOPEN
+        self.camera_stall_s = CAMERA_STALL_S
+        self.camera_active_s = CAMERA_ACTIVE_S
+        self.camera_busy_stall_s = CAMERA_BUSY_STALL_S
+        self.camera_reopen_timeout_s = CAMERA_REOPEN_TIMEOUT_S
+        self.camera_reopen_window_s = CAMERA_REOPEN_WINDOW_S
+        # Hung-camera drill: while <config dir>/simulate-camera-hang exists, camera calls hang.
+        if hasattr(camera, "fault_file"):
+            camera.fault_file = self.config_path.parent / camera_mod.FAULT_FILE_NAME
 
         # USB-stick storage state (see usb_storage.py)
         self._csv_lock = threading.RLock()  # captures.csv appends vs. migration merges
@@ -1028,18 +1053,18 @@ class CaptureService:
         })
         log.info("scheduler started")
 
-    def stop(self) -> None:
+    def stop(self, join_timeout: float = 30.0) -> None:
         was_running = self._thread is not None and self._thread.is_alive()
         self._stop.set()
         self._wake.set()
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=30)
+            thread.join(timeout=join_timeout)
         self._thread = None
         self._mig_cancel.set()
         for t in (self._auto_mig_thread, self._mig_thread, self._usb_thread):
             if t is not None and t is not threading.current_thread():
-                t.join(timeout=30)
+                t.join(timeout=join_timeout)
         self._usb_thread = None
         self._next = None
         if was_running:
@@ -1255,14 +1280,14 @@ class CaptureService:
                 return
             self._wd_reopened = True
             errors = self._wd_errors
-        recover = getattr(self.camera, "recover", None) or self.camera.configure
-        try:
-            recover(cfg["camera"], cfg["live"])
+        # bounded: on a wedged camera the re-open itself can hang (the watchdog then exits)
+        ok, err = self._camera_reopen_bounded(cfg, take_lock=False, test_frame=False)
+        if ok:
             self.log_event("camera_reopen", {"ok": True, "consecutive_errors": errors, "last_error": error})
-        except Exception as e:
-            log.exception("in-process camera re-open failed")
+        else:
+            log.error("in-process camera re-open failed: %s", err)
             self.log_event("camera_reopen", {"ok": False, "consecutive_errors": errors, "last_error": error,
-                                             "error": str(e)})
+                                             "error": err})
 
     def watchdog_check(self, now=None):
         """None if healthy, else {"reason", ...details} why the service should be restarted."""
@@ -1288,17 +1313,153 @@ class CaptureService:
             return {"reason": "scheduler_dead"}
         return None
 
+    # -- camera health (bounded camera calls; works with the schedule off) -----------------
+    def _camera_health(self):
+        fn = getattr(self.camera, "health", None)
+        if not callable(fn):
+            return None
+        try:
+            return fn()
+        except Exception:
+            log.exception("camera health check failed")
+            return None
+
+    def _camera_problem(self, h):
+        """Why the camera counts as not responding (dict), or None. ``h``: camera.health()."""
+        if not h:
+            return None
+        if (h.get("consecutive_timeouts") or 0) >= self.camera_timeouts_reopen:
+            return {"why": "timeouts", "consecutive_timeouts": h["consecutive_timeouts"],
+                    "last_timeout": h.get("last_timeout")}
+        attempted = (h.get("last_attempt_age_s") is not None and h["last_attempt_age_s"] <= self.camera_active_s)
+        failing = h.get("failing_for_s")
+        if attempted and failing is not None and failing > self.camera_stall_s and \
+                (h.get("stuck_calls") or h.get("consecutive_timeouts") or h.get("last_ok_age_s") is None
+                 or h["last_ok_age_s"] > self.camera_stall_s):
+            return {"why": "no_frame", "seconds": failing, "last_timeout": h.get("last_timeout")}
+        stalled = h.get("live_stalled_s")
+        if stalled is not None and stalled > self.camera_stall_s:
+            return {"why": "live_stalled", "seconds": stalled}
+        busy = h.get("busy_for_s")
+        if busy is not None and busy > self.camera_busy_stall_s and \
+                (h.get("last_ok_age_s") is None or h["last_ok_age_s"] > self.camera_busy_stall_s):
+            return {"why": "lock_wedged", "seconds": busy}
+        return None
+
+    def _set_camera_error(self, on: bool) -> None:
+        with self._state_lock:
+            if on:
+                if not self._error or self._cam_error_set:
+                    self._error = camera_mod.CAMERA_NOT_RESPONDING
+                    self._cam_error_set = True
+            elif self._cam_error_set:
+                if self._error == camera_mod.CAMERA_NOT_RESPONDING:
+                    self._error = None
+                self._cam_error_set = False
+
+    def _camera_reopen_bounded(self, cfg: dict, take_lock: bool = True, test_frame: bool = True):
+        """Close + re-open the camera and (``test_frame``) grab one test frame, all within
+        camera_reopen_timeout_s (a wedged libcamera can block stop()/close() forever).
+        ``take_lock``: hold _capture_lock meanwhile (False when the caller already holds it).
+        Returns (ok, error message)."""
+        box = {}
+
+        def work():
+            try:
+                recover = getattr(self.camera, "recover", None) or self.camera.configure
+                recover(cfg["camera"], cfg["live"])
+                if test_frame:
+                    self.camera.preview_image(160)  # proves frames flow again
+                box["ok"] = True
+            except Exception as e:  # noqa: BLE001
+                box["error"] = f"{type(e).__name__}: {e}"
+
+        if take_lock and not self._capture_lock.acquire(timeout=self.camera_reopen_timeout_s):
+            return False, "a capture still holds the camera"
+        try:
+            t = threading.Thread(target=work, name="camera-reopen", daemon=True)
+            t.start()
+            t.join(self.camera_reopen_timeout_s)
+            if t.is_alive():
+                return False, f"re-opening the camera did not finish within {self.camera_reopen_timeout_s:g} s"
+            if not box.get("ok"):
+                return False, box.get("error") or "re-open failed"
+            return True, None
+        finally:
+            if take_lock:
+                self._capture_lock.release()
+
+    def _wd_camera_step(self, now=None):
+        """Camera health round of the watchdog: None if fine (or recovered by an in-process
+        re-open), else a problem dict -> the watchdog exits and systemd restarts the service.
+        Escalation: not responding -> re-open + test frame; re-open fails / times out, or the
+        camera stops responding again within camera_reopen_window_s -> exit."""
+        now = time.monotonic() if now is None else now
+        h = self._camera_health()
+        problem = self._camera_problem(h)
+        if problem is None:
+            if self._cam_state != "ok":
+                self.log_event("camera_recovered", {"state_was": self._cam_state})
+            self._cam_state = "ok"
+            self._set_camera_error(False)
+            return None
+        self._cam_problem = dict(problem, health=h)
+        self._set_camera_error(True)
+        if self._cam_reopen_at is not None and now - self._cam_reopen_at < self.camera_reopen_window_s:
+            self._cam_state = "restarting"
+            return {"reason": "camera_not_responding", "after_reopen": True,
+                    "seconds_since_reopen": round(now - self._cam_reopen_at, 1), **problem}
+        self._cam_state = "recovering"
+        log.error("camera not responding (%s): re-opening the camera", problem)
+        self.log_event("camera_not_responding", dict(problem, action="reopen"))
+        ok, error = self._camera_reopen_bounded(self.cfg)
+        self.log_event("camera_reopen", {"ok": ok, "trigger": "health", "error": error, **problem})
+        if not ok:
+            self._cam_state = "restarting"
+            return {"reason": "camera_not_responding", "reopen_error": error, **problem}
+        self._cam_reopen_at = time.monotonic()
+        self._cam_state = "ok"
+        self._set_camera_error(False)
+        log.warning("camera re-opened after it stopped responding")
+        return None
+
+    def camera_status(self) -> dict:
+        """The camera block of /api/status: state + health numbers."""
+        h = self._camera_health() or {}
+        state = self._cam_state
+        if state == "ok" and h and (h.get("stuck_calls") or self._camera_problem(h)):
+            state = "not_responding"
+        return {"state": state, "message": None if state == "ok" else camera_mod.CAMERA_NOT_RESPONDING,
+                "health": h, "last_problem": self._cam_problem}
+
+    def _camera_alerts(self) -> list:
+        st = self.camera_status()
+        if st["state"] == "ok":
+            return []
+        return [{"level": "critical", "code": CAMERA_ALERT_CODE, "active": True,
+                 "message": camera_mod.CAMERA_NOT_RESPONDING + ": the camera stopped delivering pictures. "
+                 "It is re-opened automatically; if that fails the camera service restarts (about 30 s).",
+                 "state": st["state"]}]
+
     def watchdog_tick(self) -> bool:
         """One watchdog round: heartbeat if healthy, else log + exit. False if it fired."""
         if self._stop.is_set():
             return True
         problem = self.watchdog_check()
         if problem is None:
+            problem = self._wd_camera_step()
+        if problem is None:
             if self._wd_systemd:
                 sd_notify("WATCHDOG=1")
             return True
         log.critical("watchdog: %s - exiting so systemd restarts the service", problem)
         self.log_event("watchdog_restart", problem)
+        ff = getattr(self.camera, "fault_file", None)
+        if ff is not None:  # end the hung-camera drill so the restarted service comes back healthy
+            with contextlib.suppress(OSError):
+                if os.path.exists(ff):
+                    os.remove(ff)
+                    log.warning("removed %s (hung-camera drill finished)", ff)
         for h in logging.getLogger().handlers:  # os._exit skips the normal flush
             try:
                 h.flush()
@@ -2754,7 +2915,7 @@ class CaptureService:
                            "They are moved when a stick with more space is plugged in.")
         alerts = self._storage_alerts(cfg, active, usb_block, sd_block, raw_warning, error) if u["enabled"] else []
         # not storage, but the same list feeds the banner on every page, diagnose and BLE
-        for a in self._drift_alerts():
+        for a in self._drift_alerts() + self._camera_alerts():
             with self._alerts_lock:
                 a["since"] = self._alerts_since.get(a["code"]) or _utc_iso(time.time())
             alerts.append(a)
@@ -3191,6 +3352,9 @@ class CaptureService:
         if storage["error"] and not error:
             error = storage["error"]
         frames_eff, cap_warning = effective_frames(cam["averaging"]["frames"], mem_total_mb())
+        camera_block = self.camera_status()
+        if camera_block["state"] != "ok" and not error:
+            error = camera_mod.CAMERA_NOT_RESPONDING
         return {
             "skip_dark": sched["skip_dark"],
             "last_light": last_light,
@@ -3232,6 +3396,9 @@ class CaptureService:
             "auto_adjust": self._auto_adjust_brief(),
             # picture sharpness vs the first photos after setup (drift alert, additive)
             "sharpness": self.sharpness_status(),
+            # camera health: ok | not_responding | recovering | restarting (additive)
+            "camera_state": camera_block["state"],
+            "camera": camera_block,
         }
 
     def _auto_adjust_brief(self) -> dict:

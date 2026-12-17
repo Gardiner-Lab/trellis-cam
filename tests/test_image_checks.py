@@ -595,6 +595,80 @@ class BlueprintCase(unittest.TestCase):
         self.assertEqual(d["checks"]["evenness"]["darkest"], "none")
 
 
+class DarkCamera:
+    """Lights off: mean luma ~0.3 of 255 with sensor noise and row noise (what the Pi saw)."""
+
+    def __init__(self, level=0.3, hot_pixels=False):
+        self.level, self.hot, self.n = level, hot_pixels, 0
+
+    def _frame(self, width, luma):
+        self.n += 1
+        rng = np.random.default_rng(self.n)
+        h = width * 9 // 16
+        f = self.level + np.abs(rng.normal(0, 0.5, (h, width))) + np.abs(rng.normal(0, 0.4, (h, 1)))
+        if self.hot:  # a status LED / a few hot pixels must not count as light
+            f[:4, :6] = 255
+        f = np.clip(np.rint(f), 0, 255).astype(np.uint8)
+        return f if luma else np.repeat(f[..., None], 3, axis=2)
+
+    def burst(self, n, width=640, luma=True, every=1):
+        return [(self._frame(width, luma), {"ExposureTime": 100000, "AnalogueGain": 16.0, "SensorTimestamp": k * 70_000_000})
+                for k in range(n)]
+
+    def preview_image(self, width):
+        return Image.fromarray(self._frame(width, False)), {"ExposureTime": 100000}
+
+
+class TestDarkness(unittest.TestCase):
+    """Every check answers status "dark" (not a confident verdict) with the lights off."""
+
+    def setUp(self):
+        self.service = FakeService(DarkCamera(hot_pixels=True))
+        self.app = Flask(__name__)
+        self.app.register_blueprint(ic.make_blueprint(self.service))
+        self.client = self.app.test_client()
+
+    def check_dark(self, d):
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["status"], "dark")
+        self.assertEqual(d["message"], "Too dark to check \u2014 turn the grow lights on first.")
+        self.assertEqual(d["action"], "Turn the lights on, then tap Re-check.")
+        self.assertLess(d["mean_luma"], 2.0)
+
+    def test_every_endpoint_dark(self):
+        for url in ("/api/quality/glare", "/api/quality/evenness", "/api/quality/noise"):
+            self.check_dark(self.client.get(url).get_json())
+        for url in ("/api/quality/flicker", "/api/quality/vibration"):
+            d = self.client.post(url, json={}).get_json()
+            self.check_dark(d)
+        self.assertFalse(self.client.post("/api/quality/flicker", json={}).get_json()["detected"])
+        q = self.client.get("/api/quality/quick").get_json()
+        self.check_dark(q)
+        self.assertEqual(set(q["checks"]), {"glare", "evenness", "noise"})
+        for c in q["checks"].values():
+            self.assertEqual(c["status"], "dark")
+        logged = [d["status"] for e, d in self.service.events if e == "image_check"]
+        self.assertTrue(logged and all(s == "dark" for s in logged))
+
+    def test_threshold_helper(self):
+        from trellis_cam import darkness as dk
+
+        dark = np.full((90, 160), 8, np.uint8)
+        self.assertIsNotNone(dk.darkness(dark))
+        dim = np.full((90, 160), 30, np.uint8)  # dim, flat: p95 < 40 -> still too dark
+        self.assertIsNotNone(dk.darkness(dim))
+        usable = np.tile(np.linspace(10, 90, 160, dtype=np.float32), (90, 1))  # dim chamber, mean ~50
+        self.assertIsNone(dk.darkness(usable))
+        mean, p95 = dk.luma_stats([[dark, usable]])
+        self.assertGreater(p95, mean)
+        self.assertEqual(dk.darkness(dark)["status"], "dark")
+
+    def test_dim_but_usable_chamber_is_judged(self):
+        self.service.camera = DarkCamera(level=60)
+        d = self.client.get("/api/quality/evenness").get_json()
+        self.assertIn(d["status"], ("ok", "warn", "bad"))
+
+
 class TestWithCaptureService(unittest.TestCase):
     """The blueprint against the real CaptureService: image_check rows land in events.csv."""
 

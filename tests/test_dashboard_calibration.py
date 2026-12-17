@@ -17,6 +17,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "desktop"))
 sys.path.insert(0, str(HERE))
 
+from _optional import require_modules  # noqa: E402
+
+require_modules("cv2", "trellis_dashboard.app")  # desktop-only: skipped on the Pi
+
 import make_synthetic  # noqa: E402
 from trellis_dashboard.app import create_app  # noqa: E402
 from trellis_dashboard.jobs import JobError, build_render_args  # noqa: E402

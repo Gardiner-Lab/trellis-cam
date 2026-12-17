@@ -53,8 +53,33 @@ def _startup_heartbeat(done: threading.Event) -> None:
     threading.Thread(target=loop, name="startup-heartbeat", daemon=True).start()
 
 
+SHUTDOWN_DEADLINE_S = 12.0  # stop must finish well inside the unit's TimeoutStopSec=20
+SHUTDOWN_JOIN_S = 5.0  # per background thread while stopping
+
+
+def _arm_shutdown_guard(deadline_s: float = SHUTDOWN_DEADLINE_S) -> None:
+    """End the process after ``deadline_s`` no matter what: a camera wedged inside libcamera
+    (or a non-daemon thread stuck in it) must not keep `systemctl stop` waiting until SIGKILL."""
+    if getattr(_arm_shutdown_guard, "armed", False):
+        return
+    _arm_shutdown_guard.armed = True
+
+    def guard():
+        time.sleep(deadline_s)
+        log.error("shutdown did not finish within %.0f s (camera wedged?) - exiting now", deadline_s)
+        for h in logging.getLogger().handlers:
+            try:
+                h.flush()
+            except Exception:
+                pass
+        os._exit(0)
+
+    threading.Thread(target=guard, name="shutdown-guard", daemon=True).start()
+
+
 def _on_sigterm(signum, frame):
-    # Turn SIGTERM (systemctl stop) into the same clean path as Ctrl-C.
+    # Turn SIGTERM (systemctl stop) into the same clean path as Ctrl-C, with a hard deadline.
+    _arm_shutdown_guard()
     raise KeyboardInterrupt
 
 
@@ -102,10 +127,12 @@ def main(argv=None) -> int:
             signal.signal(signal.SIGINT, signal.SIG_IGN)
         except (ValueError, OSError, AttributeError):  # pragma: no cover
             pass
+        _arm_shutdown_guard()
         if service is not None:
-            service.stop()
+            service.stop(join_timeout=SHUTDOWN_JOIN_S)
         try:
-            camera.close()
+            if camera.close() is False:  # bounded: gave up on a wedged camera
+                log.error("camera did not close cleanly")
         except Exception:
             log.exception("closing camera failed")
     return 0

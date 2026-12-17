@@ -13,6 +13,10 @@ import tempfile
 import unittest
 import warnings
 
+from _optional import require_modules  # noqa: E402
+
+require_modules("cv2")  # desktop-only: skipped on the Pi
+
 import cv2
 import numpy as np
 from PIL import Image

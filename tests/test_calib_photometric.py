@@ -12,6 +12,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "desktop"))
 
+from _optional import require_modules  # noqa: E402
+
+require_modules("trellis_calib.colour", "trellis_calib.common")  # desktop-only: skipped on the Pi
+
 from trellis_calib import colour, flatfield, scale, synth  # noqa: E402
 from trellis_calib.common import delta_e2000  # noqa: E402
 

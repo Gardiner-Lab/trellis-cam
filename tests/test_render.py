@@ -15,6 +15,10 @@ import unittest
 from datetime import time
 from pathlib import Path
 
+from _optional import require_modules  # noqa: E402
+
+require_modules("cv2", "trellis_render.cli")  # desktop-only: skipped on the Pi
+
 import cv2
 import numpy as np
 

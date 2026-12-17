@@ -211,9 +211,24 @@ def _inside(root: Path, path: Path) -> bool:
     return rp == rr or rr in rp.parents
 
 
-def _json_error(message: str, status: int):
-    resp = jsonify({"ok": False, "error": message})
+def _json_error(message: str, status: int, **extra):
+    resp = jsonify(dict(extra, ok=False, error=message))
     resp.status_code = status
+    return resp
+
+
+def _camera_503(exc, fallback: str):
+    """503 reply for a failed camera grab: the standard "Camera not responding — restarting
+    camera" / "Camera busy" text for timeouts / lock waits, else ``fallback: exc``."""
+    from .camera import camera_http_error
+
+    known = camera_http_error(exc)
+    if known is not None:
+        resp = _json_error(known[0], 503, **known[1])
+    else:
+        resp = _json_error(f"{fallback}: {exc}", 503)
+    resp.headers["Retry-After"] = "5"
+    resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
@@ -408,8 +423,8 @@ def create_app(service) -> Flask:
         try:
             stats = service.preview_stats()
         except Exception as exc:
-            app.logger.exception("preview stats failed")
-            return _json_error(f"Exposure check failed: {exc}", 503)
+            app.logger.warning("preview stats failed: %s", exc)
+            return _camera_503(exc, "Exposure check failed")
         resp = jsonify(stats)
         resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -427,8 +442,8 @@ def create_app(service) -> Flask:
         try:
             jpeg, md = service.camera.focus_crop(w, h)
         except Exception as exc:
-            app.logger.exception("focus crop failed")
-            return _json_error(f"Focus crop failed: {exc}", 503)
+            app.logger.warning("focus crop failed: %s", exc)
+            return _camera_503(exc, "Focus crop failed")
         headers = {"Cache-Control": "no-store"}
         for key, header in (("FocusFoM", "X-Focus-FoM"), ("LensPosition", "X-Lens-Position"),
                             ("AfState", "X-Af-State"), ("SensorTemperature", "X-Sensor-Temperature")):
@@ -496,8 +511,8 @@ def create_app(service) -> Flask:
         try:
             jpeg = service.camera.preview_jpeg(w)
         except Exception as exc:
-            app.logger.exception("preview failed")
-            return _json_error(f"Preview failed: {exc}", 503)
+            app.logger.warning("preview failed: %s", exc)
+            return _camera_503(exc, "Preview failed")
         return Response(jpeg, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/time")
@@ -797,6 +812,16 @@ def create_app(service) -> Flask:
     @app.get("/live.mjpg")
     def live():
         camera = service.camera
+        health = getattr(camera, "health", None)
+        if callable(health):
+            try:
+                h = health()
+            except Exception:
+                h = {}
+            if h.get("stuck_calls") or (h.get("live_stalled_s") or 0) > getattr(camera, "live_stall_s", 10):
+                from .camera import CameraTimeout
+
+                return _camera_503(CameraTimeout("live view"), "Live view failed")
 
         def generate():
             # Closing the generator (client disconnect -> WSGI close()) raises
@@ -823,6 +848,14 @@ def create_app(service) -> Flask:
             },
             direct_passthrough=True,
         )
+
+    from .camera import CameraBusy, CameraTimeout
+
+    @app.errorhandler(CameraTimeout)
+    @app.errorhandler(CameraBusy)
+    def _camera_unavailable(e):
+        # Any endpoint that lets a camera timeout escape answers 503 quickly instead of a 500.
+        return _camera_503(e, "Camera error")
 
     @app.errorhandler(404)
     def _not_found(_e):

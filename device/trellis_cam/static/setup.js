@@ -189,7 +189,10 @@
     t_rerun: "Re-run setup", t_open: "Open camera page",
     yes: "yes", no: "no", none: "—", usbName: "USB stick", sdName: "SD card",
     /* picture-quality checks (focus_tools.py / image_checks.py via /api/quality/*) */
-    q_st: { ok: "Good", warn: "Look at this", bad: "Fix this", not_checked: "Not checked" },
+    q_st: { ok: "Good", warn: "Look at this", bad: "Fix this", dark: "Too dark \u2014 turn lights on", not_checked: "Not checked" },
+    q_dark: "Too dark to check \u2014 turn the grow lights on first.",
+    fo_sw_dark: "Too dark to set the focus \u2014 turn the grow lights on, then run it again. Nothing was changed.",
+    fo_sw_nodetail: "Focus not changed.",
     q_busy: "The camera is busy with another check. Try again in a few seconds.",
     q_failed: "This check could not run: {msg}",
     q_na: "This camera's software has no picture checks yet.",
@@ -202,11 +205,11 @@
     fq_legend_sharp: "Each square: sharpness compared with the sharpest part (green good, amber soft, red very soft, grey too little detail to judge).",
     fq_legend_light: "Each square: light compared with the brightest part. Dashed boxes: bright reflections.",
     /* step 5 */
-    fo_lead_sweep: "Focus for the whole tray: the camera tries 10 focus positions and picks the one where every part of the tray is sharpest, leaving room for the plants to grow.",
+    fo_lead_sweep: "Focus for the whole tray: the camera tries focus positions from far to near (about 10-20) and picks the one where every part of the tray is sharpest, leaving room for the plants to grow. The grow lights must be on.",
     fo_plant: "How tall will the plants get? (cm)",
     fo_plant_h: "The tallest you expect during this experiment. The focus is set so the soil and the leaves at this height are both sharp.",
     fo_sweep: "Focus for the whole tray",
-    fo_sweeping: "Testing 10 focus positions… about 15 s",
+    fo_sweeping: "Testing focus positions from far to near… about 15 s",
     fo_set: "Focus set", fo_set_v: "{cm} from the lens (focus position {lp})",
     fo_depth: "Sharp from {from} up to {to} above the soil.",
     fo_depth_soil: "Sharp from the soil up to {to} above it.",
@@ -439,7 +442,8 @@
       lo = lo == null ? v : Math.min(lo, v); }); });
     return lo;
   }
-  function stKind(s) { return s === "ok" ? "ok" : s === "bad" ? "bad" : s === "warn" ? "warn" : "na"; }
+  /* "dark" (lights off: the check refused to judge) is its own grey state, never ok/warn/bad. */
+  function stKind(s) { return s === "ok" ? "ok" : s === "bad" ? "bad" : s === "warn" ? "warn" : s === "dark" ? "dark" : "na"; }
   /* One result line: dot + status word (never colour alone) + title + message + action. */
   function qRow(title, r, extra) {
     if (!r) { return ""; }
@@ -1070,6 +1074,13 @@
         S.q.sweep = null;
         $("fo-sw-res").innerHTML = "<div class='notice err'>" + esc(r.message) + "</div>"; setCheck("warn", r.message); return null;
       }
+      if (r.status === "dark" || r.locked === false) {   /* nothing was moved or locked */
+        S.q.sweep = null;
+        var msg = r.status === "dark" ? T.fo_sw_dark : r.message + " " + T.fo_sw_nodetail;
+        $("fo-sw-res").innerHTML = "<ul class='qlist'>" + qRow(T.fo_sweep, { status: r.status, message: msg, action: r.action }) + "</ul>";
+        setCheck(r.status === "dark" ? "info" : "warn", msg);
+        return refreshZones();
+      }
       S.q.sweep = r;
       if (r.focus) { S.cfg.camera.focus = r.focus; S.focusLocked = true; }
       if ($("fo-af-r")) { $("fo-af-r").textContent = ""; }
@@ -1103,7 +1114,7 @@
     $("fo-zones").innerHTML = "<ul class='qlist'>" + qRow(T.fq_sharp_t, zonesSummary(z),
       lo != null ? "<br><span class='small muted'>" + esc("Softest square: " + Math.round(lo * 100) + "% of the sharpest.") + "</span>" : "") + "</ul>";
     drawOverlay();
-    if (!S.feat.af) { setCheck(z.status === "ok" ? "ok" : "warn", z.status === "ok" ? T.fo_hq_ok + " " + T.fo_hq_lock : (zonesSummary(z) || {}).message || z.message); }
+    if (!S.feat.af) { setCheck(z.status === "ok" ? "ok" : z.status === "dark" ? "info" : "warn", z.status === "ok" ? T.fo_hq_ok + " " + T.fo_hq_lock : (zonesSummary(z) || {}).message || z.message); }
   }
   function refreshZones() {
     return qcall("zones?grid=3").then(function (r) { if (r.status === "error") { S.q.zones = r; } showZones(); });
@@ -1466,9 +1477,10 @@
 
   /* ---------------------------------------------------------------- report card (step 10) */
   function ok3(v, okAt, warnAt) { return v >= okAt ? "ok" : v >= warnAt ? "warn" : "bad"; }
-  function fromQ(r) {   /* an /api/quality result as a card entry ("error" = not checked) */
+  function fromQ(r) {   /* an /api/quality result as a card entry ("error" = not checked; "dark" = too dark to check) */
     if (!r || r.status === "error" || !r.status) { return null; }
-    return { status: r.status === "ok" || r.status === "warn" || r.status === "bad" ? r.status : "warn", message: r.message, action: r.action };
+    var st = r.status === "ok" || r.status === "warn" || r.status === "bad" || r.status === "dark" ? r.status : "warn";
+    return { status: st, message: st === "dark" ? T.q_dark : r.message, action: r.action };
   }
   function cardChecks() {
     var c = {}, z = S.q.zones && S.q.zones.status !== "error" ? S.q.zones : null, sw = S.q.sweep, af = !!S.feat.af;
@@ -1490,6 +1502,10 @@
     if (sw && sw.tilt) { c.tilt = { status: sw.tilt.status === "ok" ? "ok" : "warn", message: sw.tilt.message, numbers: { dioptres: sw.tilt.dioptres, method: "sweep" } }; }
     else if (z && z.tilt) { c.tilt = { status: z.tilt.status, message: z.tilt.message, numbers: { ratio: z.tilt.ratio, method: "zones" } }; }
     if (z && z.haze) { c.haze = { status: z.haze.status === "ok" ? "ok" : "warn", message: z.haze.message, numbers: { contrast: z.haze.contrast } }; }
+    if (z && z.status === "dark") {   /* lights were off: sharpness, tilt and haze not judged */
+      ["tilt", "haze"].forEach(function (n) { if (!c[n]) { c[n] = { status: "dark", message: T.q_dark, action: z.action, numbers: { mean_luma: z.mean_luma } }; } });
+      if (!c.focus) { c.focus = { status: "dark", message: T.q_dark, action: z.action, numbers: { mean_luma: z.mean_luma } }; }
+    }
     /* exposure: the existing clipping check (test photo, else the colour lock's check frame) */
     var md = S.test && S.test.record ? S.test.record.metadata || {} : null, ck = S.colour && S.colour.check;
     var hi = md && md.ClippedHighPct != null ? md.ClippedHighPct : ck ? ck.ClippedHighPct : null;
@@ -1505,15 +1521,16 @@
     var g = fromQ(S.q.glare); if (g) { g.numbers = { clipped_pct: S.q.glare.clipped_pct, blobs: (S.q.glare.blobs || []).length }; c.glare = g; }
     var e = fromQ(S.q.evenness); if (e) { e.numbers = { min_rel: S.q.evenness.min_rel, gradient_pct: S.q.evenness.gradient_pct, darkest: S.q.evenness.darkest }; c.evenness = e; }
     var fl = fromQ(S.q.flicker);
-    if (fl) {
+    if (fl && fl.status !== "dark") {
       var usedUs = S.flickerUs || (S.colour && S.colour.flicker_safe && S.colour.flicker_safe.exposure_time_us);
       if (usedUs) { fl.status = "ok"; fl.action = t("lf_used", { ms: Math.round(usedUs / 100) / 10 }); fl.message += " Flicker-safe exposure in use."; }
       fl.numbers = { detected: !!S.q.flicker.detected, banding_score: S.q.flicker.banding_score, frame_variation_pct: S.q.flicker.frame_variation_pct,
         recommended_exposure_us: S.q.flicker.recommended_exposure_us, flicker_safe_exposure_used: usedUs || null };
       c.flicker = fl;
-    }
+    } else if (fl) { fl.numbers = { mean_luma: S.q.flicker.mean_luma }; c.flicker = fl; }
     var v = fromQ(S.q.vibration); if (v) { v.numbers = { shift_px_max: S.q.vibration.shift_px_max, in_full_res_px: S.q.vibration.in_full_res_px }; c.vibration = v; }
     var nz = fromQ(S.q.noise);
+    if (nz && nz.status === "dark") { nz.numbers = { mean_luma: S.q.noise.mean_luma }; c.noise = nz; nz = null; }
     if (nz) {
       var rec = Number(S.q.noise.recommended_frames) || 1, fr = S.feat.averaging ? S.quality.frames : 1;
       if (fr >= rec && nz.status === "warn") { nz.status = "ok"; }
@@ -1554,9 +1571,9 @@
     var c = cardChecks(), look = 0, nc = 0;
     var rows = CARD_ORDER.map(function (name) {
       var r = c[name], st = r ? r.status : "not_checked", k = stKind(st);
-      if (st === "warn" || st === "bad") { look++; } else if (st === "not_checked") { nc++; }
+      if (st === "warn" || st === "bad") { look++; } else if (st === "not_checked" || st === "dark") { nc++; }   /* too dark = not checked */
       var btn = st === "warn" || st === "bad" ? "<button type='button' class='btn small' data-fix='" + name + "' aria-label='" + esc(T.rc_fix + ": " + T.rc_names[name]) + "'>" + esc(T.rc_fix) + "</button>"
-        : st === "not_checked" ? (cardRunnable(name) ? "<button type='button' class='btn small' data-run='" + name + "' aria-label='" + esc(T.rc_run + ": " + T.rc_names[name]) + "'>" + esc(T.rc_run) + "</button>"
+        : st === "not_checked" || st === "dark" ? (cardRunnable(name) ? "<button type='button' class='btn small' data-run='" + name + "' aria-label='" + esc(T.rc_run + ": " + T.rc_names[name]) + "'>" + esc(T.rc_run) + "</button>"
           : "<button type='button' class='btn small' data-fix='" + name + "' aria-label='" + esc(T.rc_run + ": " + T.rc_names[name]) + "'>" + esc(T.rc_run) + "</button>") : "";
       var line = r ? (r.action && st !== "ok" ? r.action : r.message) : name === "exposure" ? T.rc_take_test : "";
       return "<li class='rc-row'><span class='qdot " + k + "' aria-hidden='true'></span><span class='rc-t'><b>" + esc(T.rc_names[name]) +

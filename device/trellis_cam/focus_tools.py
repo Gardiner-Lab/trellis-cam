@@ -7,6 +7,15 @@ Endpoints (``make_blueprint(service)``; the web app registers the blueprint):
 * ``POST /api/quality/focus_sweep`` - steps the lens through a range, scores every zone at every
   position, picks the position whose *worst* zone is sharpest (min-max), shifts focus up toward
   the expected canopy while the soil stays inside the depth of field, then sets and locks it.
+  With a known camera height it searches around the expected soil / canopy distance; without
+  one (or when that search ends at an edge or finds too little detail) it does a coarse pass
+  over the whole usable lens range (COARSE_RANGE_D in COARSE_STEPS steps) and a fine pass around
+  the coarse best, and derives the distance from the best focus found.
+
+All three answer ``status: "dark"`` (HTTP 200, ``ok: true``, nothing measured) when the picture
+is too dark to judge (darkness.py). A dark focus sweep never moves the lens or changes the
+configuration (``locked: false``); neither does a sweep that finds too little detail (fewer than
+MIN_RESPONSIVE_FRAC of the zones respond to focus: ``status: "warn"``, ``locked: false``).
 * ``GET /api/quality/peaking.png?w=640`` - focus-peaking overlay (transparent PNG, strong edges
   painted Trellis green), cheap enough to poll about once a second.
 
@@ -37,6 +46,8 @@ import threading
 import time
 
 from flask import Blueprint, Response, jsonify, request
+
+from .darkness import darkness
 
 log = logging.getLogger(__name__)
 BILINEAR = 2  # PIL.Image.BILINEAR (kept numeric: no Pillow import at module load)
@@ -75,6 +86,15 @@ SWEEP_MIN_SCORE = 0.05  # ... and its best score is above the noise (featureless
 SWEEP_TILT_WARN_D = 0.5  # left/right (or top/bottom) best-focus positions differ by more: warn
 SWEEP_WORST_WARN = 0.6  # at the chosen position the worst zone is < 60 % of its own best: warn
 LENS_LIMITS = (0.0, 15.0)  # dioptres accepted for a locked lens (as /api/setup/focus)
+# Full search (no camera height, or the narrow search failed): 0 D (infinity) to 4 D (25 cm)
+# covers the 0.35-2 m mounting range (0.5-2.9 D) with margin. 8 steps are 0.57 D apart - well
+# inside the ~1.6 D wide depth of field, so no sharpness peak falls between two steps. A best at
+# the near end extends the coarse pass toward the lens's limit.
+COARSE_RANGE_D = (0.0, 4.0)
+COARSE_STEPS = 8
+SAME_POSITION_D = 0.03  # positions closer than this are measured once
+MIN_RESPONSIVE_FRAC = 0.4  # >= 4 of 9 zones must respond to focus, else "too little detail"
+MIN_RESPONSIVE_ZONES = 2
 DEFAULT_PLANT_MM = 50.0
 PLANT_RANGE_MM = (0.0, 1000.0)
 CAMERA_HEIGHT_RANGE_MM = (150.0, 3000.0)
@@ -457,6 +477,15 @@ def peaking_mask(luma, rel_threshold: float = PEAK_LAP_REL, max_fraction: float 
     return out
 
 
+def transparent_png(width: int, height: int) -> bytes:
+    """A fully transparent overlay (focus peaking with nothing to paint)."""
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (max(1, int(width)), max(1, int(height))), (0, 0, 0, 0)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def peaking_png(luma) -> bytes:
     from PIL import Image
 
@@ -512,6 +541,37 @@ def sweep_positions(center_lo, center_hi, steps, limits) -> list:
     return [round(lo + (hi - lo) * k / (steps - 1), 4) for k in range(steps)]
 
 
+def coarse_positions(limits, steps: int = COARSE_STEPS) -> list:
+    """Evenly spaced positions over the usable lens range (COARSE_RANGE_D within ``limits``)."""
+    lo, hi = max(limits[0], COARSE_RANGE_D[0]), min(limits[1], COARSE_RANGE_D[1])
+    if hi <= lo:
+        lo, hi = limits
+    steps = max(2, int(steps))
+    return [round(lo + (hi - lo) * k / (steps - 1), 4) for k in range(steps)]
+
+
+def min_responsive(n_zones: int) -> int:
+    return max(MIN_RESPONSIVE_ZONES, int(math.ceil(MIN_RESPONSIVE_FRAC * n_zones)))
+
+
+class _Measured:
+    """Zone scores per lens position, merged over several sweep passes (sorted by position)."""
+
+    def __init__(self):
+        self.data = {}
+
+    def new(self, positions) -> list:
+        return [p for p in positions if all(abs(p - q) > SAME_POSITION_D for q in self.data)]
+
+    def add(self, positions, scores, infos) -> None:
+        for p, s, i in zip(positions, scores, infos):
+            self.data[p] = (s, i)
+
+    def lists(self) -> tuple:
+        pos = sorted(self.data)
+        return pos, [self.data[p][0] for p in pos], [self.data[p][1] for p in pos]
+
+
 def run_sweep(camera, positions, grid: int = 3) -> tuple:
     """Move the lens to each position (temporary override), score the zones. Caller holds the
     camera lock. Returns (positions, flat zone scores per position, informative per position)."""
@@ -549,6 +609,15 @@ def make_blueprint(service) -> Blueprint:
     def busy():
         return err("A focus sweep is running; try again in a few seconds.", 409, busy=True)
 
+    def camera_err(e):
+        """503 for a failed frame grab (standard text for a camera timeout / busy camera)."""
+        from .camera import camera_http_error
+
+        known = camera_http_error(e)
+        if known is not None:
+            return err(known[0], 503, **known[1])
+        return err(f"Could not read a frame: {e}", 503)
+
     def int_arg(name, default, lo, hi):
         try:
             v = int(request.args.get(name, default))
@@ -567,12 +636,16 @@ def make_blueprint(service) -> Blueprint:
         try:
             patches, md, src = grab_zone_patches(service.camera, grid)
         except Exception as e:
-            return err(f"Could not read a frame: {e}", 503)
+            return camera_err(e)
+        img = None
         try:
             img, _md = service.camera.preview_image(HAZE_PREVIEW_W)
             contrast = global_contrast(to_luma(img))
         except Exception:
             contrast = None  # fall back to the zone contrasts
+        dark = darkness(img if img is not None else patches)
+        if dark:  # lights off: noise would pass for detail - no verdict
+            return ok(dict(dark, grid=grid, source=src, lens_position=(md or {}).get("LensPosition")))
         out = analyse_zones(patches, contrast)
         out.update(grid=grid, source=src, lens_position=(md or {}).get("LensPosition"))
         return ok(out)
@@ -590,20 +663,27 @@ def make_blueprint(service) -> Blueprint:
         try:
             hit = peak_cache.get(w)
             if hit is not None and time.monotonic() - hit[0] < PEAK_CACHE_S:
-                png = hit[1]
+                pass
             else:
                 img, _md = service.camera.preview_image(w)
                 if img.width != w:  # Picamera2 subsamples by an integer step: make it exactly w wide
                     img = img.resize((w, max(1, round(img.height * w / img.width))), BILINEAR)
-                png = peaking_png(to_luma(img))
+                dark = darkness(img)
+                png = transparent_png(img.width, img.height) if dark else peaking_png(to_luma(img))
+                hit = (time.monotonic(), png, dark)
                 peak_cache.clear()
-                peak_cache[w] = (time.monotonic(), png)
+                peak_cache[w] = hit
         except Exception as e:
-            return err(f"Could not read a frame: {e}", 503)
+            return camera_err(e)
         finally:
             peak_lock.release()
-        resp = Response(png, mimetype="image/png")
+        resp = Response(hit[1], mimetype="image/png")
         resp.headers["Cache-Control"] = "no-store"
+        dark = hit[2] if len(hit) > 2 else None
+        resp.headers["X-Quality-Status"] = "dark" if dark else "ok"
+        if dark:  # nothing painted: sensor noise in a dark frame is not an edge
+            resp.headers["X-Too-Dark"] = "1"
+            resp.headers["X-Mean-Luma"] = str(dark["mean_luma"])
         return resp
 
     @bp.post("/api/quality/focus_sweep")
@@ -629,7 +709,7 @@ def make_blueprint(service) -> Blueprint:
                 height_source = "config"
             ch = float(ch) if ch not in (None, "") else None
             if ch is None:
-                height_source = "lens"
+                height_source = "focus"  # derived from the best focus the full search finds
         except (TypeError, ValueError):
             return err("plant_height_mm, camera_height_mm and steps must be numbers")
         if not (math.isfinite(plant) and PLANT_RANGE_MM[0] <= plant <= PLANT_RANGE_MM[1]):
@@ -641,6 +721,7 @@ def make_blueprint(service) -> Blueprint:
         steps = max(SWEEP_STEPS[0], min(SWEEP_STEPS[1], steps))
         grid = 3
         key = sensor_key(camera)
+        from .camera import CameraBusy, CameraTimeout
 
         if not sweep_lock.acquire(blocking=False):
             return busy()
@@ -648,40 +729,85 @@ def make_blueprint(service) -> Blueprint:
         try:
             cam_lock = getattr(camera, "_lock", None)
             if cam_lock is not None and not cam_lock.acquire(timeout=SWEEP_LOCK_TIMEOUT_S):
-                return err("The camera is busy (a photo is being taken); try again in a few seconds.", 503)
+                return err("The camera is busy (a photo is being taken); try again in a few seconds.", 503, busy=True)
             try:
+                # 1. Light check BEFORE the lens moves: in the dark every zone is noise and the
+                #    sweep would lock a random position. Nothing is moved or changed then.
                 try:
-                    _img, md0 = camera.preview_image(160)
-                    current = (md0 or {}).get("LensPosition")
-                    current = float(current) if current is not None else None
+                    img0, md0 = camera.preview_image(160)
+                except (CameraTimeout, CameraBusy):
+                    raise
                 except Exception:
-                    current = None
-                pts = []
-                if current is not None and math.isfinite(current):
-                    pts.append(current)
+                    img0, md0 = None, {}
+                start_lp = (md0 or {}).get("LensPosition")
+                start_lp = float(start_lp) if isinstance(start_lp, (int, float)) and math.isfinite(start_lp) else None
+                dark = darkness(img0) if img0 is not None else None
+                if dark:
+                    return ok(dict(dark, locked=False, focus_changed=False, start_lens_position=start_lp,
+                                   duration_s=round(time.monotonic() - t0, 2)))
+
+                measured = _Measured()
+
+                def measure(pos):
+                    pos = measured.new(pos)
+                    if pos:
+                        p, sc, inf = run_sweep(camera, pos, grid)
+                        measured.add(p, sc, inf)
+
+                def choose():
+                    pos, sc, _inf = measured.lists()
+                    return pos, sc, choose_sweep_position(pos, sc)
+
+                need = min_responsive(grid * grid)
+                search = "full"
+                positions = scores = choice = None
                 if ch is not None:
-                    pts += [1000.0 / ch, 1000.0 / max(ch - plant, 50.0)]
-                if not pts:
-                    pts = [1000.0 / 350.0]
-                positions = sweep_positions(min(pts), max(pts), steps, limits)
-                positions, scores, _inf = run_sweep(camera, positions, grid)
-                choice = choose_sweep_position(positions, scores)
-                # optimum at the end of the range: look a little further that way, then re-choose
-                if choice["at_edge"] and len(positions) > 1:
-                    step = positions[1] - positions[0]
-                    if choice["best_index"] == 0:
-                        extra = [round(positions[0] - step * k, 4) for k in range(1, SWEEP_EDGE_EXTRA + 1)
-                                 if positions[0] - step * k >= limits[0] - 1e-9][::-1]
-                    else:
-                        extra = [round(positions[-1] + step * k, 4) for k in range(1, SWEEP_EDGE_EXTRA + 1)
-                                 if positions[-1] + step * k <= limits[1] + 1e-9]
-                    if extra:
-                        _x, sx, _i = run_sweep(camera, extra, grid)
+                    # 2a. Known camera height: search around the expected soil / canopy distance.
+                    search = "narrow"
+                    measure(sweep_positions(1000.0 / ch, 1000.0 / max(ch - plant, 50.0), steps, limits))
+                    positions, scores, choice = choose()
+                    # optimum at the end of the range: look a little further that way, then re-choose
+                    if choice["at_edge"] and len(positions) > 1:
+                        step = positions[1] - positions[0]
                         if choice["best_index"] == 0:
-                            positions, scores = extra + positions, sx + scores
+                            extra = [round(positions[0] - step * k, 4) for k in range(1, SWEEP_EDGE_EXTRA + 1)
+                                     if positions[0] - step * k >= limits[0] - 1e-9][::-1]
                         else:
-                            positions, scores = positions + extra, scores + sx
-                        choice = choose_sweep_position(positions, scores)
+                            extra = [round(positions[-1] + step * k, 4) for k in range(1, SWEEP_EDGE_EXTRA + 1)
+                                     if positions[-1] + step * k <= limits[1] + 1e-9]
+                        if extra:
+                            measure(extra)
+                            positions, scores, choice = choose()
+                    if choice["at_edge"] or sum(choice["responsive"]) < need:
+                        search = "narrow+full"  # wrong height, or nothing sharp in that range
+                if search != "narrow":
+                    # 2b. Coarse pass over the whole usable lens range, then a fine pass around
+                    #     the coarse best (no camera height is guessed from the lens position).
+                    coarse = coarse_positions(limits)
+                    measure(coarse)
+                    positions, scores, choice = choose()
+                    best_c = choice["best_lens_position"]
+                    if best_c >= coarse[-1] - SAME_POSITION_D and coarse[-1] < limits[1] - SAME_POSITION_D:
+                        cstep = coarse[1] - coarse[0]  # sharpest at the near end: look nearer
+                        measure([round(coarse[-1] + cstep * k, 4) for k in range(1, SWEEP_EDGE_EXTRA + 1)
+                                 if coarse[-1] + cstep * k <= limits[1] + 1e-9])
+                        positions, scores, choice = choose()
+                        best_c = choice["best_lens_position"]
+                    measure(sweep_positions(best_c, best_c, steps, limits))
+                    positions, scores, choice = choose()
+                if sum(choice["responsive"]) < need:
+                    # 3. Too little detail (bare wall, lens cap, very dim): never lock a guess.
+                    with_restore(camera)
+                    msg = ("Too little detail to set the focus: only "
+                           f"{sum(choice['responsive'])} of {grid * grid} parts of the picture change "
+                           "with focus. Put the tray (or a printed page) under the camera and run it again.")
+                    return ok({"status": "warn", "message": msg, "action": "Put something with detail under the "
+                               "camera, then run the focus sweep again.", "locked": False, "focus_changed": False,
+                               "too_little_detail": True, "positions": positions,
+                               "scores": [[round(v, 3) for v in row] for row in scores],
+                               "worst": [round(v, 3) for v in choice["worst"]], "responsive": choice["responsive"],
+                               "responsive_needed": need, "search": search, "start_lens_position": start_lp,
+                               "duration_s": round(time.monotonic() - t0, 2)})
                 best = choice["best_lens_position"]
                 soil_h = ch if ch is not None else (1000.0 / best if best > 0.2 else None)
                 if soil_h is not None and soil_h > 2 * SENSORS[key]["focal_mm"] + 10:
@@ -694,6 +820,10 @@ def make_blueprint(service) -> Blueprint:
                 # park the lens at the result until the config lock below takes over (a capture
                 # that sneaks in between uses the new focus, not the last sweep step)
                 camera.set_lens_override(chosen)
+            except (CameraTimeout, CameraBusy) as e:
+                log.error("focus sweep: %s", e)
+                with_restore(camera)
+                return camera_err(e)
             except Exception as e:
                 log.exception("focus sweep failed")
                 with_restore(camera)
@@ -747,6 +877,9 @@ def make_blueprint(service) -> Blueprint:
                 "focus_distance_mm": None if plan["focus_distance_mm"] is None else round(plan["focus_distance_mm"]),
                 "camera_height_mm": None if soil_h is None else round(soil_h),
                 "camera_height_source": height_source,
+                "search": search,
+                "start_lens_position": start_lp,
+                "locked": True, "focus_changed": True,
                 "plant_height_mm": plant,
                 "sensor": key,
                 "dof": dof,

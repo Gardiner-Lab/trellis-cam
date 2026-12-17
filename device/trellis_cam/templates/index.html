@@ -811,7 +811,9 @@
     calibration_session_start: "Calibration session started", calibration_session: "Calibration session finished",
     calibration_focus_lock: "Focus locked for measurement",
     hotspot_on: "Hotspot switched on", hotspot_off: "Hotspot switched off",
-    ble_on: "Bluetooth switched on", ble_off: "Bluetooth switched off" };
+    ble_on: "Bluetooth switched on", ble_off: "Bluetooth switched off",
+    camera_not_responding: "Camera not responding", camera_reopen: "Camera re-opened",
+    camera_recovered: "Camera responding again", watchdog_restart: "Camera service restarted by the watchdog" };
   function eventText(e) {
     var d = e.details || {}, t = EVENT_LABELS[e.event] || e.event, extra = "";
     if (e.event === "calibrate" || e.event === "auto_adjust_daily") {

@@ -8,6 +8,10 @@ import sys
 import unittest
 from pathlib import Path
 
+from _optional import require_modules  # noqa: E402
+
+require_modules("cv2", "trellis_calib.distortion")  # desktop-only: skipped on the Pi
+
 import cv2
 import numpy as np
 

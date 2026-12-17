@@ -16,7 +16,7 @@
   var KEY = "trellisAlertsDismissed", PREFIX = "⚠ ";
   var TITLES = { usb_full: "USB stick full", all_full: "Storage full", usb_nearly_full: "USB stick nearly full",
     usb_required: "USB stick required", sd_reserve: "SD card full", sd_nearly_full: "SD card nearly full",
-    sharpness_drift: "Pictures getting blurry" };
+    sharpness_drift: "Pictures getting blurry", camera_not_responding: "Camera not responding" };
   var baseTitle = document.title.indexOf(PREFIX) === 0 ? document.title.slice(PREFIX.length) : document.title;
   var shown = {}, managed = false, timer = null;
 

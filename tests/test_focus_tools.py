@@ -123,6 +123,24 @@ class FakeLensCamera:
             self.config_lens = float(focus["lens_position"])
 
 
+class DarkLensCamera(FakeLensCamera):
+    """The same scene with the grow lights off: mean luma ~0.3, sensor and row noise only."""
+
+    def frame(self):
+        rng = np.random.default_rng(self.grabs)
+        f = super().frame() * 0.002 + np.abs(rng.normal(0, 0.4, self.base.shape))
+        f += np.abs(rng.normal(0, 0.3, (self.base.shape[0], 1)))  # row noise ("flicker")
+        return f.astype(np.float32)
+
+
+class FlatCamera(FakeLensCamera):
+    """A lit but featureless view (grey wall, lens cap off a blank card): nothing responds to focus."""
+
+    def frame(self):
+        rng = np.random.default_rng(self.grabs)
+        return np.clip(120 + rng.normal(0, 1.5, self.base.shape), 0, 255).astype(np.float32)
+
+
 class FakeService:
     def __init__(self, camera, height=None):
         self.camera = camera
@@ -145,11 +163,19 @@ class FakeService:
         self.events.append((event, details))
 
 
+_APPS = []  # keep every test app alive: Flask 2.2's JSON provider holds only a weak reference to
+# its app, so `make_client(svc).get(...).get_json()` raised ReferenceError on the Pi once the
+# temporary client (and with it the app) had been garbage collected
+
+
 def make_client(service):
     app = Flask(__name__)
     app.register_blueprint(ft.make_blueprint(service))
     app.testing = True
-    return app.test_client()
+    _APPS.append(app)
+    client = app.test_client()
+    client.app_ref = app
+    return client
 
 
 # --------------------------------------------------------------------------- pure functions
@@ -490,6 +516,96 @@ class TestBlueprintFake(unittest.TestCase):
         self.assertTrue(cam._lock.acquire(blocking=False))
         cam._lock.release()
 
+    def test_sweep_without_height_finds_far_optimum(self):
+        # No camera height anywhere, lens parked far from the truth (8 D): the full coarse pass
+        # must find the optimum at 0.9 D (~1.1 m), not search +-0.8 D around 8 D.
+        cam = FakeLensCamera(true_focus=0.9)
+        cam.config_lens = 8.0
+        svc = FakeService(cam, height=None)
+        t0 = time.monotonic()
+        j = make_client(svc).post("/api/quality/focus_sweep", json={"plant_height_mm": 50}).get_json()
+        self.assertTrue(j["ok"], j)
+        self.assertEqual(j["search"], "full")
+        self.assertEqual(j["camera_height_source"], "focus")
+        self.assertAlmostEqual(j["best_lens_position"], 0.9, delta=0.12)
+        self.assertAlmostEqual(j["camera_height_mm"], 1000 / j["best_lens_position"], delta=2)  # from the best focus
+        self.assertLessEqual(min(j["positions"]), 0.05)
+        self.assertGreaterEqual(max(j["positions"]), 3.9)  # the whole usable range was looked at
+        self.assertLessEqual(len(j["positions"]), ft.COARSE_STEPS + ft.SWEEP_DEFAULT_STEPS + ft.SWEEP_EDGE_EXTRA)
+        self.assertTrue(svc.patches)  # locked
+        self.assertLess(time.monotonic() - t0, 20)
+
+    def test_sweep_without_height_near_end_extends(self):
+        cam = FakeLensCamera(true_focus=5.5)  # 18 cm: beyond the usual range, lens can still do it
+        j = make_client(FakeService(cam)).post("/api/quality/focus_sweep", json={"plant_height_mm": 0}).get_json()
+        self.assertAlmostEqual(j["best_lens_position"], 5.5, delta=0.15)
+
+    def test_wrong_height_falls_back_to_full_search(self):
+        cam = FakeLensCamera(true_focus=0.8)  # really ~1.25 m away ...
+        svc = FakeService(cam)
+        j = make_client(svc).post("/api/quality/focus_sweep",
+                                  json={"plant_height_mm": 20, "camera_height_mm": 250}).get_json()  # ... said 25 cm
+        self.assertEqual(j["search"], "narrow+full")
+        self.assertAlmostEqual(j["best_lens_position"], 0.8, delta=0.12)
+
+    def test_dark_sweep_changes_nothing(self):
+        cam = DarkLensCamera(true_focus=2.0)
+        svc = FakeService(cam)
+        r = make_client(svc).post("/api/quality/focus_sweep", json={"plant_height_mm": 30})
+        self.assertEqual(r.status_code, 200)
+        j = r.get_json()
+        self.assertTrue(j["ok"])
+        self.assertEqual(j["status"], "dark")
+        self.assertIn("Too dark to check", j["message"])
+        self.assertIn("lights on", j["action"])
+        self.assertLess(j["mean_luma"], 2)
+        self.assertFalse(j["locked"])
+        self.assertEqual(cam.moves, [])  # the lens never moved
+        self.assertEqual(svc.patches, [])  # config untouched
+        self.assertEqual(svc.cfg["camera"]["focus"]["mode"], "auto")
+        self.assertIsNone(cam.override)
+
+    def test_too_little_detail_does_not_lock(self):
+        cam = FlatCamera()
+        svc = FakeService(cam)
+        j = make_client(svc).post("/api/quality/focus_sweep", json={"plant_height_mm": 30}).get_json()
+        self.assertTrue(j["ok"], j)
+        self.assertEqual(j["status"], "warn")
+        self.assertTrue(j["too_little_detail"])
+        self.assertFalse(j["locked"])
+        self.assertLess(sum(j["responsive"]), ft.min_responsive(9))
+        self.assertEqual(svc.patches, [])
+        self.assertIsNone(cam.override)  # lens back on the configured focus
+        self.assertEqual(ft.min_responsive(9), 4)
+
+    def test_two_responsive_zones_not_enough(self):
+        # 2 of 9 zones respond (e.g. noise blobs): below the 4-zone minimum -> no lock
+        pos = [1.0, 1.5, 2.0, 2.5, 3.0]
+        scores = [[0.01] * 9 for _ in pos]
+        for i, p in enumerate(pos):
+            scores[i][0] = scores[i][4] = 1.0 / (1 + (p - 2.0) ** 2)
+        c = ft.choose_sweep_position(pos, scores)
+        self.assertEqual(sum(c["responsive"]), 2)
+        self.assertLess(sum(c["responsive"]), ft.min_responsive(9))
+
+    def test_dark_zones_and_peaking(self):
+        cam = DarkLensCamera(true_focus=1.0)
+        c = make_client(FakeService(cam))
+        j = c.get("/api/quality/zones").get_json()
+        self.assertTrue(j["ok"])
+        self.assertEqual(j["status"], "dark")
+        self.assertNotIn("tilt", j)  # no sharpness / tilt verdict from noise
+        self.assertEqual(j["grid"], 3)
+        r = c.get("/api/quality/peaking.png?w=320")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["X-Quality-Status"], "dark")
+        self.assertEqual(r.headers["X-Too-Dark"], "1")
+        im = np.asarray(Image.open(io.BytesIO(r.data)))
+        self.assertEqual(im.shape[2], 4)
+        self.assertEqual(int(im[..., 3].max()), 0)  # fully transparent: nothing painted
+        lit = make_client(FakeService(FakeLensCamera(true_focus=1.0))).get("/api/quality/peaking.png?w=320")
+        self.assertEqual(lit.headers["X-Quality-Status"], "ok")
+
     def test_peaking_png_and_cache(self):
         cam = FakeLensCamera(true_focus=1.0)
         c = make_client(FakeService(cam))
@@ -536,7 +652,8 @@ class TestWithMockCamera(unittest.TestCase):
         j = r.get_json()
         # MockCamera's simulated true focus is 2.1 dioptres (no camera height: estimated from the lens)
         self.assertAlmostEqual(j["best_lens_position"], self.camera._af_lens, delta=0.15)
-        self.assertEqual(j["camera_height_source"], "lens")
+        self.assertEqual(j["camera_height_source"], "focus")  # derived from the best focus found
+        self.assertEqual(j["search"], "full")
         focus = self.service.cfg["camera"]["focus"]
         self.assertEqual(focus["mode"], "manual")
         self.assertAlmostEqual(focus["lens_position"], j["chosen_lens_position"], places=3)
