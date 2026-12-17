@@ -10,18 +10,20 @@ The Light is an equal build option alongside the Raspberry Pi 5 Trellis Cam ([`h
 
 ![Assembly](preview.png)
 
+**Printable assembly guide (A4 PDF, inserts, steps, focus, flashing):** [`assembly_guide/Trellis_CAM_Light_Assembly_Guide.pdf`](assembly_guide/Trellis_CAM_Light_Assembly_Guide.pdf)
+
 | File | What |
 |---|---|
 | `trellis_light_case.scad` | The parametric model. `part = "assembly" \| "exploded" \| "section" \| "body" \| "cap" \| "hood" \| "stem" \| "door" \| "plug" \| "window" \| "inlay"`. Every board dimension and tolerance is a parameter at the top. |
-| `test_coupon_light.scad` / `.stl` | Fit-test coupon (1 h 13 min, 10 g). Print it first (see *Fit test first*). |
+| `test_coupon_light.scad` / `.stl` | Fit-test coupon (1 h 22 min, 11.5 g, no brim). Print it first (see *Fit test first*). |
 | `light_body.stl` | Body: an upturned cup with the top and four walls. It holds the board stack and carries the USB, SD, IO0/RST and cable features, the leaf vents, the logo and the two stem bosses. Prints upright. |
 | `light_cap.stl` | Cap, the lens face. It carries the camera seat and square clip, the lens bore and window pocket, the board posts, the flash-LED cup and the leaflet vents/drains. Prints face down. |
-| `light_hood.stl` | Petal anti-glare hood. It pushes into the window pocket and clamps the window. Prints mouth down. |
-| `light_stem.stl` | Leaf-shaped saddle with the GoPro fingers. Prints standing on its flat end (brim). |
+| `light_hood.stl` | Calyx anti-glare hood. It pushes into the window pocket and clamps the window. Prints mouth down on its lobed flange. |
+| `light_stem.stl` | Leaf-shaped saddle with the GoPro fingers. Prints standing on its petiole collar (no brim). |
 | `light_door.stl` | Plug for the microSD slot. |
 | `light_plug.stl` | Flash-LED plug. It blocks the LED by default; print it in clear PETG to make it a light pipe. |
 | `light_window.stl` | 15 × 1 mm disc: a template for cutting the window. |
-| `light_inlay.stl` | Optional logo inlay in a second colour (green). |
+| `light_inlay.stl` | Optional logo inlay in a second colour (green): 13 loose pieces, 0.15 mm smaller per side than the deboss. |
 | `preview.png`, `preview_section.png`, `preview_exploded.png` | Assembly views, the section at the lens axis, and the exploded view (placeholder boards in colour). |
 
 ```
@@ -63,7 +65,7 @@ openscad -o preview_exploded.png --imgsize=1300,1700 --camera=20,13,5,62,0,215,3
 SD │door   ▐OV2640▌clip           ▐cup▐       ▐post
    └──post─┴▀▀▀▀▀▀┴─────────leaflet vents──────┴┘ cap (2.0, hooks in at the USB end)
   (A)       ╲ window ╱                         (A) = cap screws into shoulder inserts
-             ╲hood ╱  petal hood (drip points)
+             ╲hood ╱  calyx hood (lobed flange = drip points)
 ```
 
 * **The stack lies flat.** The OV2640 lens points out of the camera side of the ESP32-CAM, at 90° to the board. To look down, the stack lies flat with the ESP32-CAM at the bottom (camera side down) and the MB shield on top of it (its components face down, onto the CAM's pins).
@@ -115,15 +117,16 @@ Also worth a glance: the MB's back face should be flat between the header rows a
 
 ## Fit test first
 
-`test_coupon_light.stl` (1 h 13 min, 10 g, 7 separate pieces) cuts the critical features out of the real parts, each in its real print orientation:
+`test_coupon_light.stl` (1 h 22 min, 11.5 g; 8 pieces plus 7 inlay bits) cuts the critical features out of the real parts, each in its real print orientation:
 
 1. **Cap, SD end and lens:** the window pocket, bore, seat and camera clip, two board posts and two M3 clearance holes.
 2. **Body, SD end:** the two cap-insert shoulders (inserts A) and the SD slot. Screw 1 onto 2: that is the real cap joint.
 3. **Body, USB end:** the micro-USB opening, the IO0 slot and pin hole (check that a paper clip clicks IO0), and an MB ledge.
 4. **Body, top boss:** stem insert B.
 5. **The real hood, door and plug.**
+6. **Logo:** the lower half of the deboss, upright on a foot as on the body, plus the matching inlay pieces. The pieces should drop in with a visible hairline gap. If they are tight, raise `inlay_clearance` or `inlay_efoot`.
 
-The GoPro fingers are identical to the Pi case's (coupon F there), or print the stem (8 g).
+The GoPro fingers are identical to the Pi case's (coupon F there), or print the stem (56 min, 8 g, no brim).
 
 **Check:**
 * **Camera clip:** the camera module drops into the clip without play and sits flat.
@@ -159,25 +162,44 @@ Use [`hardware/case/print_profiles/trellis_petg_prusaslicer.ini`](../../hardware
 
 | Part | Orientation | Notes | Time / filament (PrusaSlicer 2.9, this profile) |
 |---|---|---|---|
-| Body | Upright, open bottom on the bed | No supports. The ceiling is one ~25 mm bridge (internal, hidden). Every vent is a 45° channel, the openings have short bridges, and the cap groove has a 45° roof. | 2 h 06 min / 17.7 g |
+| Body | Upright, open bottom on the bed | No supports. The ceiling is one ~25 mm bridge (internal, hidden). Every vent is a 45° channel, the openings have short bridges, and the cap groove has a 45° roof. | 2 h 04 min / 17.7 g |
 | Cap | Outer face on the bed | No supports. The window pocket and bore steps are short circular bridges; keep "detect bridging perimeters" on. | 45 min / 6.4 g |
-| Hood | Mouth on the bed | The bore wall is 44° from vertical | 8 min / 1.2 g |
-| Stem | Standing on its flat petiole end, fingers sideways | **5 mm brim** (the part is 37 mm tall). Every finger layer runs root to tip, as on the Pi lid's back fingers. | 58 min / 8.2 g |
+| Hood | Mouth down, on the lobed calyx flange (2.4 cm² on the bed) | The bore wall is 44° from vertical, and the flange fillet is 45°. | 9 min / 1.5 g |
+| Stem | Standing on its petiole collar (30 × 10.9 mm foot, 3.2 cm² on the bed; 35 mm tall), fingers sideways | Every finger layer runs root to tip, as on the Pi lid's back fingers. The leaf edges rise at ≤ 43°. | 56 min / 8.4 g |
 | Door, plug | Head on the bed | Clear PETG for the plug if you want a light pipe | 4 min, 2 min |
-| Inlay (optional) | Face down, 0.4 mm | Press into the logo deboss with a drop of CA | |
+| Inlay (optional) | Face down (visible face on the bed), 0.6 mm = 3 layers | Second colour. See *Logo and inlay* below. | 1 min / 0.1 g |
 
-**Whole case:** about 4 h and 34 g of PETG (PrusaSlicer estimates, `trellis_petg_prusaslicer.ini`; the stem with a 5 mm brim). The coupon takes 1 h 13 min and 10 g.
+**No part needs a brim, mouse ears or supports.** Bed contact: body 4.4 cm² (full rim of a 62 × 39 mm footprint, 32 mm tall), cap 13 cm² (flat), stem 3.2 cm², hood 2.4 cm², door and plug on their heads. Clean the bed and use the profile's first-layer settings.
+
+### Logo and inlay
+
+The shared Trellis logo is drawn for ≥ 28 mm. The RST wall's flat band is only 22.8 mm tall, so the Light uses it at 22 mm and cleans it up for a 0.4 nozzle:
+
+* **Deboss** (in the body, 0.6 mm deep): every groove is thinned by 0.02 mm per side, so the plastic between grooves is ≥ 0.5 mm (`logo_gap_min`). Grooves are ≥ 0.59 mm.
+* **Inlay** (optional, second colour):
+  * **Clearance:** every outline is 0.15 mm per side smaller than the pocket (`inlay_clearance`).
+  * **Thin strokes:** features thinner than 0.45 mm after that are left out (`inlay_min`). These are the helix rungs, the tendril curl and a few hooks. They stay as plain grooves in the body colour (the ladder in relief, the vine in colour).
+  * **Elephant foot:** the first layer is the visible face and prints on the bed. It is inset by 0.25 mm per side (`inlay_efoot`) so it doesn't flare and the pieces still drop in. On thin strokes the inset is only 0.05 mm, so no feature floats on layer 2.
+  * **Fitting:** the inlay is 13 loose pieces. Lay them out with tweezers, press them into the pocket and wick in a drop of thin CA. Coupon piece 6 tests the fit first.
+* `branding = false` removes the logo.
+
+**Whole case:** about 4 h 00 min and 35 g of PETG (PrusaSlicer estimates, `trellis_petg_prusaslicer.ini`, no brims). The coupon takes 1 h 22 min and 11.5 g.
 
 ## Insert map
 
 ```
- body, seen from below (open side up)          body, seen from above
-   SD end                                         SD end
-  (A1)┌───────────────────────┐                  ┌───────────────────────┐
-      │  [SD door]            │                  │  (B1)       (B2)      │  ← top bosses
-      │                       │ ← IO0 pin hole   │      stem saddle      │
-      │                       │ MB-RST pin hole →│                       │
-  (A2)└────────[USB]──────────┘                  └────────[USB]──────────┘
+ body, seen from BELOW (open side up)           body, seen from ABOVE (top up)
+              SD end                                        SD end
+      (A2)╭───────────────╮(A1)                 ╭───────────────────────╮
+          │   [SD door]   │                     │  (B1)          (B2)   │  <- top bosses
+  RST /   │               │   IO0 /      IO0 /  │      stem saddle      │  RST /
+  logo    │               │◄  vent wall  vent   │                       │  logo
+  wall    │               │   (pin hole) wall   │                       │  wall
+          └─────[USB]─────┘                     └────────[USB]──────────┘
+              USB end                                       USB end
+
+ A1, A2 = the two shoulder lobes, both at the SD end: A1 on the IO0 side, A2 on the logo side.
+ B1, B2 = the two top bosses: B1 on the IO0 side, B2 on the logo side.
 ```
 
 | Label | Size | Where | Direction | Screw |
@@ -228,7 +250,7 @@ The OV2640 lens focuses by screwing the barrel in or out. It usually comes set f
   2. The card's end is just inside the slot, under the camera. Push it in with a fingernail or a pen tip until it clicks, and it springs out.
   3. Refit the door. The drip brow above the slot sheds water from the wall.
 * **USB:** it stays plugged in permanently. The opening (12.5 × 8.5 mm) takes the plug overmold. The brow above it and the drip loop keep water off.
-* **Reflashing without opening the case:** the shield's auto-reset does not work on the prototype unit, and Tinytronics states that **the MB's RST button does not work**. The ESP32-CAM's own RST button is on its back, between the boards, facing the MB, so it can't be pressed from outside. **Unplugging and replugging the USB is the reset.** The IO0 button on the MB does work, and the **IO0 pin hole** reaches it: a Ø1.8 mm countersunk hole in a ridge on the IO0/5V-side wall, ~7 mm from the USB end. To enter flash mode:
+* **Reflashing without opening the case:** the shield's auto-reset does not work on the prototype unit, and Tinytronics states that **the MB's RST button does not work**. The ESP32-CAM's own RST button is on its back, between the boards, facing the MB, so it can't be pressed from outside. **Unplugging and replugging the USB is the reset.** The IO0 button on the MB does work, and the **IO0 pin hole** reaches it: a Ø1.8 mm countersunk hole in a ridge on the IO0/5V-side wall, 10.3 mm from the case's outer USB-end face (the button is ~7 mm from the MB's USB end). To enter flash mode:
   1. Unplug the USB cable.
   2. Press and hold **IO0** through its pin hole with a straightened paper clip (the button is side-push, so push straight in).
   3. Plug the USB back in while still holding IO0, then release. The ESP32 is now in download mode.
@@ -251,6 +273,7 @@ The OV2640 lens focuses by screwing the barrel in or out. It usually comes set f
 ## Design checks done
 
 * **Manifold:** every STL is a single closed manifold solid (one shell, no non-manifold edges; checked with a numpy edge count). The inlay is its logo pieces.
+* **Bed contact:** measured from the STLs, as listed under *Print settings*. No brims are needed.
 * **`assert()`s in the SCAD:**
   * No added metal within 5 mm of the PCB antenna (actual minimum 26 mm).
   * Screw lengths A/B fit their insert holes.
@@ -261,12 +284,14 @@ The OV2640 lens focuses by screwing the barrel in or out. It usually comes set f
   * The bore doesn't vignette, and the lens tip clears the window.
   * The MB ledges miss the header tails.
   * The clip is tall enough, and the flash cup clears the PCB.
+  * The stem collar clears the body top.
+  * The logo fits the wall's flat band, and the deboss leaves ≥ 1.6 mm of wall.
 * **Previews:** inspected for the fit of the boards, openings and parts.
 
 ## Open issues
 
 1. **Board heights and the MB offset are assumed** (see *Measure*). They set the cap posts, ledges, USB and button heights. Adjust `male_spacer`, `hdr_h`, `mb_t`, `mod_h`, `holder_h`, `mb_x0` and `btn_from_end` and re-export.
 2. **Camera placement:** the clip forces the module to the designed spot. If your module is stuck far off (> 1 mm), re-stick it square and centred over the SD socket.
-3. **Logo size:** the logo is 22 mm tall, so it fits the 27 mm wall, below the 28 mm minimum in `branding.scad` (lines about 0.67 mm). It prints cleanly as a 0.4 mm deboss; turn it off with `branding = false`.
+3. **Logo size:** the logo is 22 mm tall, the most the RST wall takes, which is below the shared logo's 28 mm minimum. The Light cleans it up for printing instead (see *Logo and inlay*): the deboss gaps are ≥ 0.5 mm, the inlay strokes are ≥ 0.45 mm, and the thinnest strokes are left out of the inlay. Turn it off with `branding = false`.
 4. **Image orientation:** set the camera's flip/mirror in the Light firmware to match how the case hangs. Seen from below with the USB end up, the image is as on the board's pinout drawing.
 5. **Cap screws:** they sit in the two SD-end shoulders only. The USB end is held by the hook (no metal near the antenna).

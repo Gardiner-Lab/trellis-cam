@@ -37,6 +37,7 @@ does the job.
 | [`firmware/src/logic/`](firmware/src/logic/) | Pure C++ (schedule, clock rules, CSV rows, image stats, storage estimate) with native unit tests in `firmware/test/`. |
 | [`tools/mock_server.py`](tools/mock_server.py) | Desktop mock of the camera (same pages, fake API, synthetic photos) for UI work and screenshots. |
 | [`case/`](case/README.md) | 3D-printable case (same mounts as the Pi camera). |
+| [`case/assembly_guide/`](case/assembly_guide/Trellis_CAM_Light_Assembly_Guide.pdf) | Printable A4 assembly guide for the case (PDF). |
 
 ## Hardware
 
@@ -57,17 +58,22 @@ pio run -t upload --upload-port COM18
 pio device monitor -p COM18      # serial log at 115200 (Ctrl+C to quit)
 ```
 
-### Flashing: hold IO0, tap RST
+### Flashing: IO0 + replug
 
 On many ESP32-CAM-MB boards the automatic reset into download mode **does not work** (esptool
-reports *"Failed to connect to ESP32: No serial data received"*). Then put the board into
-download mode by hand:
+reports *"Failed to connect to ESP32: No serial data received"*), and the MB's RST button does
+nothing. Put the board into download mode by hand (this also works with the case closed, through
+the IO0 pin hole on the vent wall, see [`case/README.md`](case/README.md)):
 
-1. Keep the board plugged in. **Hold the IO0 button** (on the MB board).
-2. While holding IO0, **tap RST** (the reset button on the side of the ESP32-CAM).
-3. Release IO0. The board now waits for the flasher (the serial log shows `waiting for download`).
+1. **Unplug** the USB cable.
+2. **Hold the IO0 button** (on the MB board; in the case: a straightened paper clip in the IO0 pin hole).
+3. **Plug the USB in** while still holding IO0, then **release** it. The board now waits for the
+   flasher (the serial log shows `waiting for download`).
 4. Run `pio run -t upload --upload-port COM18` (or press Upload).
-5. When it says *Hard resetting via RTS pin…*, **press RST once** to start the new firmware.
+5. When it says *Hard resetting via RTS pin…*, **unplug and replug the USB** to start the new firmware.
+
+(Holding IO0 and tapping the ESP32-CAM's own RST button only works on a bare board: that button
+sits between the boards, facing the MB, and can't be reached once the stack is in the case.)
 
 Updates after the first flash can be installed from the phone page instead
 (Settings → *Firmware update*, using `firmware/.pio/build/esp32cam/firmware.bin`).
@@ -99,6 +105,7 @@ hotspot name and password.
 | `help` | List the commands |
 | `status` | Status summary (photos, clock, card, Wi-Fi, memory, reset reason) |
 | `show setup` | Hotspot name, **password**, address, client Wi-Fi |
+| `set id <name>` | Rename the camera (e.g. `set id Trellis-LIGHT3`): the camera ID, hotspot name and `<name>.local` address follow; Wi-Fi restarts in 2 s |
 | `set appass <pw>` | Set a new hotspot password (8–63 characters) and restart the hotspot |
 | `forget wifi` | Remove the client Wi-Fi network; hotspot only |
 | `capture` | Take a photo now (saved like a scheduled one, trigger `manual`) |

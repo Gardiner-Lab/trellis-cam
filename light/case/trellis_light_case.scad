@@ -96,6 +96,9 @@ win_t = 1.0;
 spig_d = 1.0;           // hood spigot depth in the window pocket
 hood_h = 4.5;           // hood length below the cap
 hood_fit = 0.1;         // hood spigot clearance per side (friction fit)
+hood_fl_r = 11.6;       // calyx flange at the mouth (prints on the bed: ~2.4 cm2 contact, no brim)
+hood_fl_t = 1.0;        // flange thickness
+hood_lobe_r = 2.4;      // six sepal lobes on the flange rim (drip points)
 cam_preload = 0.2;      // board posts push the module 0.2 into its foam tape
 
 /* [Shell & fit] */
@@ -118,6 +121,9 @@ prong_end_fillet = 2;  prong_fillet = 1.2;
 bolt_x = 20;            // bolt over the centre of mass
 boss_h = 5.3;           // stem bosses above the top
 plate_t = 4.5;  socket_d = 1.5;
+st_collar_t = 3.0;      // stem: petiole collar = the print foot (stem prints on end, fingers root -> tip)
+st_collar_w = 30;       //   collar width across (Y)
+st_collar_up = 3.0;     //   collar top above the plate top (= the finger gusset height there)
 
 /* [Access] */
 cable_d = 3.6;          // USB cable diameter for the clip (3..4.5)
@@ -125,8 +131,14 @@ pin_hole_d = 1.8;       // IO0 / RST pin holes
 
 /* [Branding] */
 branding = true;
-branding_logo_h = 22;   // < 28: lines ~0.67 mm (the wall is only 27 mm tall)
-branding_depth = 0.4;
+branding_logo_h = 22;   // the most the RST wall's flat band (22.8 mm) takes; the shared logo is drawn for >= 28,
+                        // so below it is cleaned up for a 0.4 nozzle (see logo2d_* below)
+branding_depth = 0.6;   // deboss depth = inlay thickness (3 layers at 0.2)
+logo_gap_min = 0.5;     // min plastic between deboss grooves (the 22 mm logo's gaps are 0.47 -> thinned 0.02/side)
+inlay_clearance = 0.15; // inlay smaller than the deboss pocket, per side, on every outline
+inlay_min = 0.45;       // inlay features thinner than this are left out (they stay as plain deboss grooves)
+inlay_efoot = 0.25;     // elephant-foot inset of the inlay's first (bed = visible) layer, per side
+inlay_efoot_h = 0.2;    // ... over this height (one layer)
 
 /* [Hidden] */
 use <../../hardware/case/branding/branding.scad>
@@ -187,6 +199,7 @@ stem_bosses = [[stem_x, yc - 10], [stem_x, yc + 10]];
 z_plb = H + boss_h - socket_d;               // plate bottom
 z_plt = z_plb + plate_t;                     // plate top = finger base
 z_bolt = z_plt + mount_hole_h;
+st_collar_z0 = H + 0.4;                         // collar bottom: 0.4 above the body top
 
 // hood / field of view
 cone_a = lens_fov/2 + 5;
@@ -225,6 +238,10 @@ assert(z_tip - pocket_dp >= 0.5, "lens tip touches the window");
 assert(0.9 < pin_y - 0.85, "MB ledge reaches the header tails");
 assert(collar_h >= 1.5, "collar too low to stop tilt");
 assert(cup_top < z_pf - 0.6, "flash cup hits the PCB");
+assert(st_collar_z0 > H, "stem collar hits the body top");
+assert(logo_dims[1] <= H - roll_d - cap_t, "logo taller than the RST wall's flat band");
+assert(branding_depth <= wall - 1.6, "logo deboss leaves < 1.6 mm of wall");
+assert(inlay_efoot_h < branding_depth, "inlay elephant-foot layer thicker than the inlay");
 // [S] Tinytronics: ESP32-CAM 12 mm thick incl. headers (front pin tails -> back pin tips), without camera
 cam_overall = tail_front + cam_t + male_spacer + male_pin;
 assert(abs(cam_overall - 12) <= 0.5, str("CAM header stack ", cam_overall, " mm disagrees with the seller's 12 mm"));
@@ -394,7 +411,7 @@ module body() {
         ywall_cut(wall + 0.1, 1.0, false) for (g = vsegs_l) seg2d(g[0], g[1], g[2], g[3]);
         for (r = [false, true]) ywall_cut(0.5, 1.0, r) grooves2d(r);
         // logo (RST wall), reads upright with the lens down
-        if (branding) logo_place() trellis_badge(branding_logo_h, 6, "row", false, "deboss", branding_depth);
+        if (branding) logo_place() translate([0, 0, -branding_depth]) linear_extrude(branding_depth + 1) logo2d_pocket();
     }
     // MB stops: edge ledges along both long walls (clear of the header tails) + one cross rib
     zl = z_mbb + mb_gap;
@@ -405,6 +422,12 @@ module body() {
     translate([27, cav[1] - eps, zl]) cube([2, cav[3] - cav[1] + 2*eps, z_ceil - zl + eps]);
 }
 module body_g() if (body_stl != "") translate([0, 0, cap_t]) import(body_stl); else body();
+// logo, 2D: the shared mark drawn at 28 (no warning) and scaled; grooves thinned so gaps >= logo_gap_min
+module logo2d_raw() scale(branding_logo_h/28) trellis_badge_2d(28, 6, "row", false);
+module logo2d_pocket() offset(delta = -max(0, (logo_gap_min - 0.6*branding_logo_h/28)/2)) logo2d_raw();
+module logo2d_inlay() offset(r = inlay_min/2) offset(r = -inlay_min/2) offset(delta = -inlay_clearance) logo2d_pocket();
+module logo2d_inlay_thin() difference() { logo2d_inlay(); offset(r = inlay_min/2 + inlay_efoot) offset(r = -(inlay_min/2 + inlay_efoot)) logo2d_inlay(); }
+module logo2d_inlay_first() union() { offset(delta = -inlay_efoot) logo2d_inlay(); offset(delta = -0.05) logo2d_inlay_thin(); }
 module logo_place() translate([logo_c[0], oy1, logo_c[1]]) multmatrix([[-1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]]) children();
 
 // =====================================================================
@@ -463,29 +486,33 @@ module cap() {
 // =====================================================================
 //  HOOD  (petal / calyx anti-glare hood; spigot clamps the window)
 // =====================================================================
+module calyx2d() offset(r = -0.8) offset(r = 0.8) union() {
+    circle(r = hood_fl_r, $fn = 96);
+    for (i = [0:5]) rotate(i*60 + 30) translate([hood_fl_r, 0]) circle(r = hood_lobe_r, $fn = 32);
+}
 module hood() translate([lens_xy[0], lens_xy[1], 0]) difference() {
     union() {
         cylinder(d = win_d + 0.4 - 2*hood_fit, h = spig_d - 0.05, $fn = 64);
         translate([0, 0, -hood_h]) cylinder(r1 = hood_ro - 0.6, r2 = hood_ro, h = hood_h, $fn = 72);
+        // calyx: flat lobed flange at the mouth (bed face) + 45 deg fillet up to the hood wall
+        translate([0, 0, -hood_h]) linear_extrude(hood_fl_t) calyx2d();
+        translate([0, 0, -hood_h + hood_fl_t - 0.05]) cylinder(r1 = hood_fl_r - 0.3, r2 = hood_ro - 0.65, h = hood_fl_r - hood_ro + 0.35, $fn = 90);
     }
     // field-of-view cone (+5 deg margin)
     translate([0, 0, -hood_h - eps]) cylinder(r1 = hood_rin_mouth, r2 = hood_rin_top, h = hood_h + spig_d + 2*eps, $fn = 64);
-    // six petals: scalloped mouth (petal tips are the drip points) + sepal grooves
-    for (i = [0:5]) rotate(i*60 + 30) {
-        translate([hood_ro, 0, -hood_h]) scale([1, 1, 0.9]) sphere(r = 2.6, $fn = 24);
-    }
-    for (i = [0:5]) rotate(i*60) translate([hood_ro + 0.15, 0, -hood_h + 1.2]) cylinder(r = 0.5, h = hood_h, $fn = 12);
+    // sepal grooves between the lobes, above the fillet
+    for (i = [0:5]) rotate(i*60) translate([hood_ro + 0.15, 0, -hood_h + hood_fl_t + hood_fl_r - hood_ro + 0.6]) cylinder(r = 0.5, h = hood_h, $fn = 12);
 }
 
 // =====================================================================
 //  STEM  (leaf saddle + GoPro fingers, geometry as hardware/case)
 // =====================================================================
-leaf_a = 22;  leaf_b = 15.5;
+leaf_a = 20.5;  leaf_b = 15.5;  leaf_off = -1;   // leaf half-length / half-width; centre offset from stem_x
 leaf_c = (leaf_a*leaf_a - leaf_b*leaf_b)/(2*leaf_b);  leaf_R = leaf_c + leaf_b;
 leaf_flat = -(mount_hole_h + sqrt(2)*prong_r) + (bolt_x - stem_x);   // flat petiole end (bed face) = the gusset end, rel. to stem_x
 module leaf2d() intersection() {
-    translate([0, -leaf_c]) circle(r = leaf_R, $fn = 120);
-    translate([0, leaf_c]) circle(r = leaf_R, $fn = 120);
+    translate([leaf_off, -leaf_c]) circle(r = leaf_R, $fn = 120);
+    translate([leaf_off, leaf_c]) circle(r = leaf_R, $fn = 120);
     translate([leaf_flat, -50]) square([100, 100]);
 }
 // back_finger_2d of hardware/case/trellis_case.scad: u = out from the plate, v = along the root
@@ -509,6 +536,9 @@ module stem() {
     difference() {
         union() {
             translate([stem_x, yc, z_plb]) linear_extrude(plate_t) leaf2d();
+            // petiole collar at the gusset end: the flat face the stem prints on (no brim)
+            translate([stem_x + leaf_flat, yc, 0]) rotate([0, 90, 0]) linear_extrude(st_collar_t)
+                translate([-(z_plt + st_collar_up + st_collar_z0)/2, 0]) rrect(-(z_plt + st_collar_up - st_collar_z0)/2, -st_collar_w/2, (z_plt + st_collar_up - st_collar_z0)/2, st_collar_w/2, 2);
             for (i = [0:mount_prongs - 1]) finger_place(yc - prong_tot/2 + i*(prong_t + prong_gap))
                 linear_extrude(prong_t) finger_2d();
             // concave root fillets on both faces of every finger, clipped to the finger outline
@@ -554,7 +584,12 @@ module plug() {   // flash-LED plug (opaque) or light pipe (clear PETG)
     }
 }
 module window_disc() translate([lens_xy[0], lens_xy[1], pocket_dp - win_t]) cylinder(d = win_d, h = win_t, $fn = 96);
-module inlay() if (branding) logo_place() trellis_badge(branding_logo_h, 6, "row", false, "inlay", branding_depth);
+// inlay: the pocket shrunk by inlay_clearance, features < inlay_min dropped; first (bed = visible) layer
+// inset by inlay_efoot against elephant foot (thin features only 0.05, so nothing floats on layer 2)
+module inlay() if (branding) logo_place() {
+    translate([0, 0, -branding_depth]) linear_extrude(branding_depth - inlay_efoot_h + eps) logo2d_inlay();
+    translate([0, 0, -inlay_efoot_h]) linear_extrude(inlay_efoot_h) logo2d_inlay_first();
+}
 
 // =====================================================================
 //  PLACEHOLDER BOARDS (assembly / section only)
