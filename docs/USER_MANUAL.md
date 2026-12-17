@@ -190,9 +190,29 @@ nRF Connect for Mobile is a free app by Nordic Semiconductor.
 | `err:format` | Use `PIN:on`, `PIN:off` or `PIN:toggle`, sent as TEXT/UTF8. |
 | `err:hotspot not set up (run hotspot.sh up)` | The hotspot was never set up on this camera. Ask the maintainer. |
 
-#### With the toggle page (Chrome on Android, or a desktop browser)
+#### With the Bluetooth page: hotspot switch and latest photo
 
-Your lab may host a **toggle page** (`toggle.html`) on an `https://` link; ask the maintainer. It works in Chrome or Edge on Android, Windows, macOS and Linux, but **not in iOS Safari**. Open it, tap **Connect to camera**, pick the `Trellis-…` device, enter the PIN and tap **Turn ON**. After about 10 seconds the Wi-Fi name appears; join it.
+The **Trellis Cam — Bluetooth** page (`toggle.html`) shows, without any Wi-Fi:
+
+- the **hotspot** with a big on/off switch (after switching on: the Wi-Fi name and the `http://10.42.0.1` link),
+- the **latest photo** the camera took, with its time ("Taken 12 min ago, 14:05"). It refreshes by itself when a newer photo is taken (or tap **Refresh photo**). It is a small preview (320 pixels wide, about 5–15 KB, loads in about a second), not the full photo,
+- a status line: next photo, schedule running or paused, storage alerts, storage days left.
+
+Use it:
+
+1. Open the page (see below for where), tap **Connect to camera** and pick the `Trellis-…` device.
+2. Enter the Bluetooth PIN and tap **Unlock** (tick *Remember PIN* to skip this next time). The PIN unlocks the hotspot switch **and** the photo: nobody nearby can see the photo without it. The unlock lasts 30 minutes or until you disconnect.
+3. The photo loads (progress bar). Flip the **Hotspot** switch to turn the hotspot on or off.
+
+Where to open the page:
+
+| Phone / computer | How |
+|---|---|
+| **Android** (Chrome) | Open the `https://` link your lab gives you (bookmark it or *Add to Home screen*). Chrome needs the *Nearby devices* permission. |
+| **iPhone / iPad** | Safari and Chrome on iPhone have no Bluetooth for web pages. Install the free **Bluefy** browser (or **WebBLE**) and open the same `https://` link there. Or use nRF Connect above (hotspot only, no photo). |
+| **Windows / Mac / Linux** (Chrome or Edge) | The `https://` link, or a saved copy of the page: open the downloaded file (double-click) and it works. |
+
+You can download the page from the camera itself: camera page → **Settings → Connectivity → Bluetooth page: download it** (or `http://10.42.0.1/ble`). Opened straight from the camera (plain `http://`) it **can't** use Bluetooth: browsers allow Bluetooth only on `https://` pages or saved files. That copy is for saving or sharing.
 
 ### 4.4a Hotspot and Bluetooth switches on the camera page
 

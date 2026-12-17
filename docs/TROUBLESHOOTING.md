@@ -750,7 +750,13 @@ sudo python3 /opt/trellis-cam/ble/trellis_ble.py --config /etc/trellis/ble.conf 
 |---|---|
 | "**Web Bluetooth is not available in this browser.**" | iOS Safari and Firefox don't support Web Bluetooth. On iPhone use nRF Connect (or the *Bluefy* browser). On Android and desktop use Chrome or Edge. |
 | Same message in Chrome on Android, or **Connect** does nothing | Web Bluetooth needs a **secure context**: `https://`, `http://localhost`, or a local file on desktop. Host `toggle.html` on an HTTPS static host and bookmark it. |
-| Can't load the page in the field | It isn't an offline app. It needs mobile data or an already-open tab. The camera's own `http://10.42.0.1/` can't host it. |
+| "**Bluetooth can't be used from this address.**" | You opened the copy the camera serves (`http://10.42.0.1/ble` or `http://<camera>/ble`). Plain `http://` can't use Bluetooth: download the page and open the saved file (desktop), or use your lab's `https://` link. |
+| Can't load the page in the field | It isn't an offline app. It needs mobile data or an already-open tab. The camera's own `http://10.42.0.1/` serves only a download copy (no Bluetooth from there). |
+| Photo: "Enter the PIN to see the photo." / photo stays empty | The photo needs the PIN (Unlock). The unlock ends after 30 minutes or when Bluetooth disconnects; the page unlocks again by itself if the PIN is remembered. |
+| Photo: "The camera app is not responding" | The `trellis-cam` service is down or restarting. The hotspot switch still works. Turn the hotspot on and open the camera page, or check `systemctl status trellis-cam`. |
+| Photo: "No photo yet." | The camera has not taken a photo since it was set up (or the schedule never ran). |
+| Photo: "Could not prepare the photo (...)" | The newest thumbnail couldn't be read (for example the USB stick was just pulled). It retries every minute. |
+| "This camera's software has no Bluetooth photo yet" | The camera runs older software without the photo characteristics. Update it (re-run `install.sh`). |
 | "No camera selected." | You closed Chrome's device chooser. Tap Connect again and pick `Trellis-...`. |
 | "Connection failed: ..." | Out of range, Bluetooth off, missing permission, or another phone is connected. |
 | "Enter the PIN first (printed by install_ble.sh)." | The PIN field is empty or not 4–16 letters/digits. Take the PIN from the lab password store. |

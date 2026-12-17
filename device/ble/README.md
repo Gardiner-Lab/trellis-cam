@@ -26,17 +26,22 @@ Two ways to run it:
 
 `device/install.sh` installs the toggle by default (`--no-ble` skips it) and prints the PIN.
 
+The same service also shows the **latest photo** over Bluetooth (a 320 px preview, PIN-protected)
+plus a short camera status, so `toggle.html` ("Trellis Cam — Bluetooth") lets someone at the
+camera see that it is working without any Wi-Fi. See [Latest photo](#latest-photo).
+
 ## Files
 
 | File | What it is |
 |---|---|
 | `trellis_ble.py` | Entry point / CLI. Imports D-Bus lazily. |
 | `ble_logic.py` | Pure logic, no D-Bus: config, PIN parsing, rate limiting, auto-off timer, status JSON, nmcli/iw backend, controller + worker thread. Unit-tested on any OS. |
+| `ble_photo.py` | Pure logic for the latest photo: auth sessions, `/api/status` parsing, thumbnail fetch + re-encode (Pillow), chunking. |
 | `ble_dbus.py` | BlueZ glue: GATT application, advertisement, optional pairing agent. |
 | `trellis-ble.service` | systemd unit (runs as root). |
 | `install_ble.sh` | Installer (idempotent). |
-| `toggle.html` | Single-file Web Bluetooth page (no CDNs). |
-| `../../tests/test_ble_logic.py` | Unit tests. |
+| `toggle.html` | Single-file Web Bluetooth page (no CDNs): hotspot switch, latest photo, status. Also served by the camera at `/ble` (download copy). |
+| `../../tests/test_ble_logic.py`, `../../tests/test_ble_photo.py` | Unit tests. |
 
 ## Install
 
@@ -49,7 +54,7 @@ sudo python3 /opt/trellis-cam/ble/trellis_ble.py --status   # current status JSO
 ```
 
 The installer copies the code to `/opt/trellis-cam/ble/`, installs `python3-dbus python3-gi
-bluez iw rfkill` from apt (no pip), unblocks and enables Bluetooth, creates
+python3-pil bluez iw rfkill` from apt (no pip), unblocks and enables Bluetooth, creates
 `/etc/trellis/ble.conf` (0600, root) with a random 6-digit PIN if it is missing, and
 enables `trellis-ble.service`. Re-run it after `git pull` to deploy a new version.
 
@@ -76,7 +81,8 @@ hotspot_script = /opt/trellis-cam/hotspot.sh   # currently unused: on/off always
 connection = trellis-hotspot
 interface = wlan0
 trellis_config = /home/pi/trellis/config.yaml  # currently unused (was for hotspot.sh)
-status_url = http://127.0.0.1/api/status       # "captures" + storage "alert"; empty = off
+status_url = http://127.0.0.1/api/status       # captures, storage alert, schedule, newest photo; empty = off
+photo_session_minutes = 30   # photo access after "<PIN>:auth" (also ends on disconnect)
 encryption = no              # see "Security"
 set_alias = yes              # set the adapter alias (GAP device name) to `name`
 adapter = hci0
@@ -88,9 +94,11 @@ Service UUID **`a5520001-27c6-44ee-8979-b973bc7a8973`** (advertised, plus the lo
 
 | Characteristic | UUID | Props | Value |
 |---|---|---|---|
-| Hotspot | `a5520002-27c6-44ee-8979-b973bc7a8973` | read, write, notify | Read/notify: `on`, `off`, `starting`, `stopping`, `unknown`. Write: `<PIN>:on`, `<PIN>:off`, `<PIN>:toggle` (UTF-8 text). |
+| Hotspot | `a5520002-27c6-44ee-8979-b973bc7a8973` | read, write, notify | Read/notify: `on`, `off`, `starting`, `stopping`, `unknown`. Write: `<PIN>:on`, `<PIN>:off`, `<PIN>:toggle` (UTF-8 text); `<PIN>:auth` unlocks the photo for this connection (never touches the hotspot). |
 | Status | `a5520003-27c6-44ee-8979-b973bc7a8973` | read, notify | Compact JSON, always <= 180 bytes, e.g. `{"hotspot":"on","alert":"!:USB full>SD 3d RAW off","ssid":"Trellis-01","ip":"10.42.0.1","clients":1,"captures":1234,"off_in":1500}` |
-| Result | `a5520004-27c6-44ee-8979-b973bc7a8973` | read, notify | Outcome of the last write: `pending:on`, `ok:on`, `ok:off`, `auto-ok:off`, `err:pin (4 left)`, `err:locked 57s`, `err:busy`, `err:format`, `err:hotspot not set up (run hotspot.sh up)`, `err:<nmcli error>` (max 64 bytes) |
+| Result | `a5520004-27c6-44ee-8979-b973bc7a8973` | read, notify | Outcome of the last write: `pending:on`, `ok:on`, `ok:off`, `auto-ok:off`, `err:pin (4 left)`, `err:locked 57s`, `err:busy`, `err:format`, `err:hotspot not set up (run hotspot.sh up)`, `err:<nmcli error>` (max 64 bytes); `ok:auth 30m` after an unlock |
+| Photo info | `a5520005-27c6-44ee-8979-b973bc7a8973` | read, notify | JSON about the latest photo, see [Latest photo](#latest-photo). Notify = "changed, re-read". |
+| Photo data | `a5520006-27c6-44ee-8979-b973bc7a8973` | read, write | Needs `<PIN>:auth` on this connection. Write a 4-byte LE offset, read chunks `id(4) + offset(4) + data`. |
 
 Each characteristic has a 0x2901 *User Description* descriptor, so nRF Connect shows names.
 
@@ -99,8 +107,13 @@ on); `clients` = associated Wi-Fi stations (`iw dev wlan0 station dump`); `captu
 the web UI's `/api/status` (first integer found under `capture_count`, `captures_total`,
 `total_captures`, `captures`, `count`, `captures_today`; omitted if none); `off_in` =
 seconds until auto-off (only while the idle countdown runs); `alert` / `alerts` = storage
-alert (see below). If the JSON would exceed 180 bytes, `alerts`, `off_in`, `captures`,
-`clients`, `ip` are dropped in that order, then the SSID is truncated (down to `""`), and
+alert (see below); `web: 0` = the camera app (`/api/status`) is not answering; `photo` = time of
+the newest photo (`20261216T201945Z`, UTC) and `photo_age` its age in seconds; `sched` =
+`run` / `paused` (schedule off) / `hours` (outside the active hours); `next` = seconds to the
+next photo; `days` = storage days left on the active medium. Typical:
+`{"hotspot":"off","ssid":"Trellis-CAM1","clients":0,"captures":7,"photo":"20261216T201945Z","photo_age":812,"sched":"run","next":460,"days":8}`
+(~140 bytes). If the JSON would exceed 180 bytes, `alerts`, `off_in`, `days`, `next`, `sched`,
+`photo_age`, `captures`, `photo`, `clients`, `ip`, `web` are dropped in that order, then the SSID is truncated (down to `""`), and
 only then - never at 180 bytes, which always fits - the alert text, keeping its level
 letter. 180 bytes fits a single read at iOS's default MTU (185); smaller MTUs work too
 because the server honours long reads (BlueZ passes the `offset`, we serve every chunk
@@ -181,6 +194,43 @@ subscribed to notifications, the value shown may be cut off (MTU): tap read agai
 full JSON. The full message is on the camera page or via
 `sudo python3 /opt/trellis-cam/ble/trellis_ble.py --status` (alert line on stderr).
 
+### Latest photo
+
+Lets someone at the camera check that it is working, without Wi-Fi.
+
+- **Source.** The BLE service never reads the data directory. Every poll it already gets the
+  camera app's `/api/status`; `last_capture.thumb_url` (`/thumbs/<day>/<name>.jpg`, the
+  thumbnail trellis-cam keeps for every photo) names the newest one, wherever it is stored (USB
+  stick or the SD fallback). It is fetched from the same localhost server (capped at 1 MB, so a
+  full-resolution photo is never loaded), re-encoded with Pillow to <= 320 px wide, JPEG quality
+  60 (lower if needed to stay <= 16 KB; a real thumbnail gives ~5 KB), EXIF dropped, and cached
+  until `/api/status` names a newer photo. Nothing is fetched or encoded unless a phone holds a
+  photo session; a failed preparation is retried at most once a minute. If trellis-cam is
+  down, Photo info says `web_down` (or keeps serving the cached photo with `"web":0`) and the
+  Status JSON carries `"web":0`; the hotspot side is unaffected.
+- **Access control.** Write `<PIN>:auth` to the Hotspot characteristic: same PIN check, same
+  rate limit and lockout as `on`/`off` (one shared counter). It opens a session for that
+  connection only (BlueZ device path from the `device` option), for `photo_session_minutes`
+  (30) or until that phone disconnects. Without a session, Photo info shows only
+  `{"state":"auth","taken":...,"age":...}` (the time is in the Status JSON anyway) and Photo
+  data answers ATT error 0x08 *Insufficient Authorization*.
+- **Photo info** (`a5520005`), e.g.
+  `{"state":"ok","taken":"20261216T201945Z","age":812,"id":"8f9b136c","bytes":5313,"w":320,"h":180,"chunk":492,"auth":1799}`.
+  `state`: `ok`, `none` (no photo yet), `preparing`, `web_down`, `error` (+ `err`), `auth`.
+  `id` = CRC-32 of the JPEG (hex), `auth` = session seconds left, `chunk` = data bytes per read.
+  A notification is sent when the photo or the state changes; it is a hint, re-read the value.
+- **Photo data** (`a5520006`): write the start offset as 4 bytes little-endian (normally 0),
+  then read repeatedly. Each read returns `crc32 (4, LE) + offset (4, LE) + data` and advances
+  this connection's offset; empty data = end. Each value is sized to the negotiated ATT MTU
+  (`mtu - 2` when BlueZ passes `mtu`, max 500 bytes), so a read is one ATT round trip; without
+  the MTU it is 500 bytes and BlueZ long reads (served from one snapshot) fill in. If the `id`
+  changes mid-transfer, a newer photo replaced it: start again. If the offset is not where the
+  client expected (lost read), write the offset again. Check the CRC at the end.
+- **Speed.** Measured from a Windows PC (MTU 517): a 5.3 KB photo in 12 reads, 0.43 s. A
+  15 KB photo at iOS's MTU 185 is ~90 reads, roughly 2-4 s.
+- **Cost.** Pillow is imported only when a photo is prepared: one ~480 px decode per new photo
+  while someone is looking. No extra polling: it rides on the existing `poll_seconds` poll.
+
 ### Auto-off
 
 Every `poll_seconds` the service reads the hotspot state from nmcli and the number of
@@ -212,28 +262,41 @@ enabled, so a power cycle always leaves a way back in. Without this service inst
 
 ## Using it
 
-### toggle.html (Chrome on Android / desktop)
+### toggle.html: "Trellis Cam — Bluetooth"
 
-A storage alert shows as a banner at the top (amber = warning, red = critical) with the
-same wording as the camera page, and disappears when the alert clears.
+One file, no external resources, Trellis style, phone-sized (>= 44 px targets), dark mode.
 
-1. Host `toggle.html` on any HTTPS static host (GitHub Pages, Netlify Drop, Cloudflare
-   Pages, your own server). It is one file with no external resources. Open it once in
-   Chrome on your phone and bookmark / "Add to Home screen". (It is not an offline PWA:
-   the phone needs mobile data or a cached tab to load it.)
-2. Tap **Connect to camera** -> pick `Trellis-...` in Chrome's device chooser.
-3. Enter the PIN (tick *Remember* to keep it in this browser's localStorage), tap
-   **Turn ON**. After ~10 s the state shows `on`; join the Wi-Fi network shown under
-   *Wi-Fi name* and open `http://10.42.0.1/` if the camera page does not pop up.
+1. Tap **Connect to camera** -> pick `Trellis-...` in the browser's device chooser.
+2. Enter the PIN, tap **Unlock** (sends `<PIN>:auth`; tick *Remember* to keep the PIN in this
+   browser's localStorage and unlock automatically next time).
+3. The page shows the **hotspot** with a big switch (pending -> on, then the Wi-Fi name, the
+   `http://10.42.0.1/` link and the auto-off countdown), the **latest photo** with "Taken 12 min
+   ago, 14:05", a progress bar while it loads and **Refresh photo** (re-sends the unlock, which
+   also makes the camera look for a newer photo right away), and a **status line** (next photo,
+   schedule running/paused, storage alerts, storage days left, photo count).
+4. It reloads the photo when the camera announces a newer one (Photo info notification) and
+   re-checks every 60 s. A lost connection is retried 3 times, then shows a **Reconnect** button.
 
-Requirements: Web Bluetooth needs a secure context: `https://`, `http://localhost`, or a
-local file. Desktop Chrome/Edge work fine from `file://`. On Android, opening a
-downloaded HTML file usually goes through a `content://` URL, which may not be treated as
-a secure context; HTTPS hosting is the reliable option. Android also needs Location /
-"Nearby devices" permission for Chrome. **iOS Safari has no Web Bluetooth**; on iPhone use
-the *Bluefy* browser with the same HTTPS URL, or nRF Connect below.
-The camera's own web UI (`http://10.42.0.1/`) can't host this page usefully: it is not
-HTTPS, and it is unreachable while the hotspot is off.
+A storage alert shows as a banner (amber = warning, red = critical) with the camera page's
+wording. Messages cover: no Web Bluetooth (iPhone -> Bluefy/WebBLE or the hotspot), opened over
+plain http, wrong PIN / lockout, camera app down, no photo yet, older camera software.
+
+#### Where to open the page
+
+Web Bluetooth only works in a **secure context**: `https://`, `http://localhost`, or a file
+opened from disk (`file://` counts as secure in Chromium).
+
+| Option | Android (Chrome) | iPhone | Desktop Chrome/Edge |
+|---|---|---|---|
+| **https link** (GitHub Pages, lab web server, Netlify/Cloudflare Pages) | Works. Bookmark / Add to Home screen. | Works in the **Bluefy** (free) or **WebBLE** browser app, not in Safari/Chrome. | Works. |
+| **Downloaded file** (`toggle.html`, or `/ble?download=1` from the camera) | Unreliable: Android opens downloads through `content://` URLs and blocks `file://` on recent versions; don't count on Web Bluetooth there. | Bluefy/WebBLE open URLs, not local files. | Works (double-click the file). |
+| **Camera's own copy** `http://<camera>/ble` | No Bluetooth (plain http). Use it to download/share. | No. | No (download it, then open the file). |
+
+**Recommendation:** host `toggle.html` once on an https URL (simplest: GitHub Pages or the
+lab's web server) and hand out that link. Android: open it in Chrome and Add to Home screen.
+iPhone: open the same link in Bluefy. Desktop: the link or the downloaded file. The page is
+not an offline app: the phone needs mobile data (or an open tab) to load it. Android also
+needs the Location / "Nearby devices" permission for Chrome.
 
 ### nRF Connect (iOS and Android, free, by Nordic Semiconductor)
 
@@ -262,9 +325,13 @@ Any generic BLE app that can write UTF-8 text to a characteristic works the same
   address, because phones use rotating random BLE addresses). 6 digits + this back-off
   make online guessing impractical. Downside: someone in range can lock you out for up to
   an hour by spamming wrong PINs (re-run `install_ble.sh` or restart the service to clear).
+- **The photo needs the PIN too** (`<PIN>:auth`, same lockout), per connection, for 30 min
+  or until disconnect. Only a 320 px preview of the newest photo is exposed; no other photo,
+  no settings. Like the PIN itself, a preview read over an unencrypted link can be sniffed by
+  someone with a BLE sniffer nearby; set `encryption = yes` if that matters.
 - **Without pairing the link is not encrypted:** someone with a BLE sniffer near you while
-  you toggle can capture the PIN and replay it later. What they gain is only the ability
-  to turn the hotspot on/off; the hotspot itself is still WPA2-protected and the BLE
+  you toggle can capture the PIN and replay it later. What they gain is the ability
+  to turn the hotspot on/off and see the latest photo preview; the hotspot itself is still WPA2-protected and the BLE
   service exposes nothing else (status shows SSID/IP/client count, never the password).
   Change the PIN (`--new-pin`) if you suspect it leaked.
 - **Bonding (`encryption = yes`).** Characteristics then use `encrypt-read`/`encrypt-write`
@@ -333,5 +400,8 @@ Covers PIN parsing, lockout/back-off (fake clock), auto-off with a fake clock an
 hotspot, status JSON size limit, storage alert formatting / selection / budget /
 notifications / legacy and broken `/api/status`, `node --check` of toggle.html's script
 and its alert wording (skipped without node), nmcli/iw output parsing, the controller state machine,
+the photo feature (`test_ble_photo.py`: sessions, shared lockout, `/api/status` parsing, re-encode
+size bound with Pillow, chunking/offsets incl. the JS downloader against Python-made chunks,
+cache invalidation, no-photo / web-down cases, the `/ble` page),
 the worker thread, and that `trellis_ble.py` imports without D-Bus. The BlueZ part
 (`ble_dbus.py`) is only syntax-checked off-Pi.

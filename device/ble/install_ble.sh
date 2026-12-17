@@ -7,10 +7,10 @@
 #   sudo bash device/ble/install_ble.sh --pin 4711   # ...and set this PIN (4-16 letters/digits)
 #
 # What it does (idempotent - safe to re-run after `git pull`):
-#   1. apt installs python3-dbus python3-gi bluez iw rfkill (only the missing ones).
+#   1. apt installs python3-dbus python3-gi python3-pil bluez iw rfkill (only the missing ones).
 #   2. Unblocks + enables Bluetooth. No `bluetoothd --experimental` is needed: GattManager1
 #      and LEAdvertisingManager1 are stable APIs in BlueZ >= 5.48 (Bookworm ships 5.66).
-#   3. Copies trellis_ble.py, ble_logic.py, ble_dbus.py (+ toggle.html) to /opt/trellis-cam/ble.
+#   3. Copies trellis_ble.py, ble_logic.py, ble_photo.py, ble_dbus.py (+ toggle.html) to /opt/trellis-cam/ble.
 #   4. Creates /etc/trellis/ble.conf (root-only, 0600) with a random 6-digit PIN if missing.
 #   5. Installs + (re)starts /etc/systemd/system/trellis-ble.service.
 #   6. Prints the device name and PIN.
@@ -46,12 +46,13 @@ if [ -n "$SET_PIN" ] && ! [[ "$SET_PIN" =~ ^[0-9A-Za-z]{4,16}$ ]]; then
     exit 1
 fi
 
-for f in trellis_ble.py ble_logic.py ble_dbus.py trellis-ble.service; do
+for f in trellis_ble.py ble_logic.py ble_photo.py ble_dbus.py trellis-ble.service; do
     [ -f "$SCRIPT_DIR/$f" ] || { echo "error: $SCRIPT_DIR/$f not found" >&2; exit 1; }
 done
 
 echo "==> Packages"
-PKGS=(python3-dbus python3-gi bluez iw rfkill)
+# python3-pil: shrinks the newest thumbnail for the Bluetooth photo view (already there for trellis-cam).
+PKGS=(python3-dbus python3-gi python3-pil bluez iw rfkill)
 MISSING=()
 for p in "${PKGS[@]}"; do
     dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || MISSING+=("$p")
@@ -84,7 +85,7 @@ fi
 
 echo "==> Installing to $APP_DIR"
 install -d -m 0755 "$APP_DIR"
-install -m 0644 "$SCRIPT_DIR/ble_logic.py" "$SCRIPT_DIR/ble_dbus.py" "$APP_DIR/"
+install -m 0644 "$SCRIPT_DIR/ble_logic.py" "$SCRIPT_DIR/ble_photo.py" "$SCRIPT_DIR/ble_dbus.py" "$APP_DIR/"
 install -m 0755 "$SCRIPT_DIR/trellis_ble.py" "$APP_DIR/trellis_ble.py"
 [ -f "$SCRIPT_DIR/toggle.html" ] && install -m 0644 "$SCRIPT_DIR/toggle.html" "$APP_DIR/toggle.html"
 rm -rf "$APP_DIR/__pycache__"
@@ -134,10 +135,13 @@ connection = trellis-hotspot
 interface = wlan0
 # Camera config.yaml, passed to hotspot.sh as TRELLIS_CONFIG (only matters for the default SSID).
 trellis_config = $TRELLIS_CONFIG
-# Web UI status endpoint; used only for the "captures" number in the status JSON. Empty = off.
+# Web UI status endpoint: captures, storage alert, schedule and the newest photo (its thumbnail
+# is fetched from the same server for the Bluetooth photo view). Empty = off.
 status_url = $STATUS_URL
 # yes = require an encrypted link (phone must pair, "Just Works"). See README before enabling.
 encryption = no
+# Minutes a phone may read the latest photo after sending "<pin>:auth" (also ends on disconnect).
+photo_session_minutes = 30
 # Set the Bluetooth adapter alias (GAP device name) to the name above.
 set_alias = yes
 adapter = hci0

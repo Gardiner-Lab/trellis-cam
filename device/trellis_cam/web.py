@@ -759,6 +759,21 @@ def create_app(service) -> Flask:
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
+    @app.get("/ble")
+    def ble_page():
+        """A copy of the Bluetooth page (device/ble/toggle.html, installed next to this package
+        by install_ble.sh) to download or share. Web Bluetooth needs https or a local file, so
+        it can't connect when opened from here over plain http; the page says so and offers the
+        download. ?download=1 sends it as a file."""
+        page = Path(__file__).resolve().parent.parent / "ble" / "toggle.html"
+        if not page.is_file():
+            return _json_error("Bluetooth page not installed (install.sh --no-ble?)", 404)
+        resp = send_from_directory(page.parent, page.name, mimetype="text/html", max_age=0)
+        if request.args.get("download"):
+            resp.headers["Content-Disposition"] = 'attachment; filename="trellis-cam-bluetooth.html"'
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
     def _usb_call(method: str, **kwargs):
         fn = getattr(service, method, None)
         if not callable(fn):

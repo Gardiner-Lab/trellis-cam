@@ -348,7 +348,7 @@ The installer sets up the `trellis-ble` service (skip it with `--no-ble`). With 
 
 1. Note the **PIN** that the installer printed at the end. To see it again: `sudo grep '^pin' /etc/trellis/ble.conf`. To set a new one: `sudo bash ~/trellis-plant-cam/device/ble/install_ble.sh --new-pin` (random) or `--pin 4711` (your own, 4–16 letters/digits).
 2. Store the PIN in the lab password store next to the hotspot password. Don't put it on the camera's label.
-3. If you want to use `toggle.html`, host it on any HTTPS static host (the camera can't serve it) and give your users the link.
+3. If you want to use `toggle.html` (hotspot switch + latest photo + status), host it on an HTTPS static host (GitHub Pages, the lab web server, Netlify/Cloudflare Pages) and give your users the link; Android opens it in Chrome, iPhone in the free Bluefy (or WebBLE) browser. The camera serves a copy at `/ble` (and *Settings → Connectivity*) for downloading, but over plain `http://` that copy can't use Bluetooth itself. A downloaded copy opened from disk works in desktop Chrome/Edge. See [`device/ble/README.md`](../device/ble/README.md#where-to-open-the-page).
 
 How it behaves:
 - Bluetooth only switches an **existing** hotspot. Set the hotspot up first (5.2); otherwise `on` fails with `err:hotspot not set up (run hotspot.sh up)`.

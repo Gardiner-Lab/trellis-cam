@@ -14,6 +14,7 @@ Contents:
   * ``extract_alert``                 - most severe storage alert from /api/status, short form
   * ``HotspotBackend`` / ``NmHotspot``- the only code that touches nmcli/iw/hotspot.sh
   * ``Controller``                    - ties it together; ``Worker`` runs it off the GLib loop
+  * latest photo over BLE (sessions, small JPEG, chunks): ``ble_photo.py``
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence, Tuple
 
+from ble_photo import PHOTO_DATA_CHAR_UUID, PHOTO_INFO_CHAR_UUID, PhotoService  # noqa: F401 - re-exported
+
 log = logging.getLogger("trellis-ble")
 
 # --------------------------------------------------------------------------- protocol
@@ -44,7 +47,9 @@ HOTSPOT_CHAR_UUID = "a5520002-27c6-44ee-8979-b973bc7a8973"  # read / write / not
 STATUS_CHAR_UUID = "a5520003-27c6-44ee-8979-b973bc7a8973"  # read (JSON)
 RESULT_CHAR_UUID = "a5520004-27c6-44ee-8979-b973bc7a8973"  # read / notify (last command result)
 
-COMMANDS = ("on", "off", "toggle")
+COMMANDS = ("on", "off", "toggle")  # hotspot commands
+AUTH_COMMAND = "auth"  # "<PIN>:auth": unlock the photo characteristics for this connection
+PHOTO_JOB = "\x00photo"  # Worker job: fetch /api/status now and prepare the small JPEG
 # Hotspot characteristic values.
 STATE_ON = "on"
 STATE_OFF = "off"
@@ -96,6 +101,7 @@ class BleConfig:
     status_url: str = "http://127.0.0.1/api/status"  # empty -> no capture count
     encryption: bool = False  # require an encrypted (Just Works paired) link
     set_alias: bool = True  # set the adapter Alias (GAP device name) to `name`
+    photo_session_minutes: float = 30.0  # photo access after "<PIN>:auth" (ends on disconnect too)
 
     @property
     def advertised_name(self) -> str:
@@ -158,6 +164,7 @@ def parse_config_text(text: str) -> BleConfig:
         status_url=s.get("status_url", fallback="http://127.0.0.1/api/status").strip(),
         encryption=_getbool(s, "encryption", False),
         set_alias=_getbool(s, "set_alias", True),
+        photo_session_minutes=_getnum(s, "photo_session_minutes", 30.0, minimum=1),
     )
 
 
@@ -216,7 +223,7 @@ def parse_command(payload) -> Tuple[str, str]:
         raise CommandError(CommandError.FORMAT, "expected '<PIN>:on|off|toggle'")
     pin, cmd = text.split(":", 1)
     pin, cmd = pin.strip(), cmd.strip().lower()
-    if cmd not in COMMANDS:
+    if cmd not in COMMANDS and cmd != AUTH_COMMAND:
         raise CommandError(CommandError.FORMAT, f"unknown command {cmd[:10]!r}")
     if not pin:
         raise CommandError(CommandError.FORMAT, "missing PIN")
@@ -337,6 +344,7 @@ def format_status(
     off_in: Optional[float] = None,
     max_bytes: int = STATUS_MAX_BYTES,
     alert: Optional["StorageAlert"] = None,
+    extra: Optional[dict] = None,
 ) -> bytes:
     """Compact UTF-8 JSON, guaranteed <= max_bytes.
 
@@ -344,6 +352,11 @@ def format_status(
     the payload would be too long. A storage ``alert`` outlives all of them: it sits right
     after ``hotspot`` (so it is also in a short, MTU-truncated notification) and is only
     shortened - never below its level letter - if even an empty SSID does not fit.
+
+    ``extra`` (from ble_photo.PhotoService.status_fields): ``web`` (0 = camera app not
+    answering), ``photo`` (newest photo, "20261216T201945Z" UTC), ``photo_age`` (s), ``sched``
+    (run/paused/hours), ``next`` (s to the next photo), ``days`` (storage days left). They go
+    first when space is short (``web`` last of them).
     """
     d = {"hotspot": state}
     if alert is not None and alert.text:
@@ -361,12 +374,16 @@ def format_status(
         d["captures"] = int(captures)
     if off_in is not None:
         d["off_in"] = int(round(off_in))
+    for key in ("web", "photo", "photo_age", "next", "sched", "days"):
+        if extra and extra.get(key) is not None:
+            d[key] = extra[key]
 
     def enc(obj) -> bytes:
         return json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
     out = enc(d)
-    for key in ("alerts", "off_in", "captures", "clients", "ip"):
+    for key in ("alerts", "off_in", "days", "next", "sched", "photo_age", "captures", "photo", "clients", "ip",
+                "web"):
         if len(out) <= max_bytes:
             return out
         d.pop(key, None)
@@ -851,6 +868,7 @@ class Controller:
         status_fn: Optional[Callable[[], Optional[dict]]] = None,
         web_on_since_fn: Optional[Callable[[], Optional[float]]] = None,
         wall_clock: Callable[[], float] = time.time,
+        photo: Optional[PhotoService] = None,
     ):
         self.backend = backend
         self.guard = guard
@@ -872,6 +890,8 @@ class Controller:
         # web_on_since_fn(): when the web UI last switched the hotspot on (trellis-net marker).
         self.web_on_since_fn = web_on_since_fn or (lambda: None)
         self._wall = wall_clock
+        # Latest photo (ble_photo.py). Without a status_fn there is no photo source.
+        self.photo = photo if photo is not None else PhotoService("")
 
     # ---- read side
     def state_bytes(self) -> bytes:
@@ -883,7 +903,9 @@ class Controller:
     def status_bytes(self) -> bytes:
         with self._lock:
             remaining = self.auto_off.remaining() if self.ble_session else None
-            return format_status(self.state, self.info, self.captures, remaining, alert=self.alert)
+            alert = self.alert
+            state, info, captures = self.state, self.info, self.captures
+        return format_status(state, info, captures, remaining, alert=alert, extra=self.photo.status_fields())
 
     # ---- helpers
     def _set_state(self, state: str) -> None:
@@ -897,8 +919,13 @@ class Controller:
         self.on_change("result")
 
     # ---- write side (main thread)
-    def authorize(self, payload) -> str:
-        """Validate a write. Returns the command to queue, or raises CommandError."""
+    def authorize(self, payload, device: Optional[str] = None) -> str:
+        """Validate a write. Returns the command to queue, or raises CommandError.
+
+        ``<PIN>:auth`` (same PIN check, rate limit and lockout as on/off) opens a photo session
+        for ``device`` (the BlueZ device path of the connection) and returns ``AUTH_COMMAND``;
+        queue ``PHOTO_JOB`` so the photo is ready right away. It never touches the hotspot.
+        """
         try:
             pin, cmd = parse_command(payload)
         except CommandError as exc:
@@ -915,6 +942,11 @@ class Controller:
             else:
                 self._set_result(f"err:pin ({self.guard.attempts_left()} left)")
             raise CommandError(CommandError.PIN, "wrong PIN")
+        if cmd == AUTH_COMMAND:
+            secs = self.photo.grant(device or "")
+            self.photo.want_photo()
+            self._set_result(f"ok:auth {int(secs // 60)}m")
+            return AUTH_COMMAND
         with self._lock:
             if self._busy:
                 self._set_result("err:busy")
@@ -967,20 +999,36 @@ class Controller:
         self.on_change("status")
         return res
 
-    def _fetch_web_status(self) -> Tuple[Optional[int], Optional[StorageAlert]]:
-        """captures + storage alert from ONE /api/status request; never raises."""
+    def _fetch_web_status(self) -> Tuple[Optional[int], Optional[StorageAlert], Optional[dict]]:
+        """captures + storage alert (+ the raw object) from ONE /api/status request; never raises."""
         try:
             if self.status_fn is not None:
                 data = self.status_fn()
-                return extract_capture_count(data), extract_alert(data)
-            return (self.captures_fn() if self.captures_fn else None), None
+                return extract_capture_count(data), extract_alert(data), data
+            return (self.captures_fn() if self.captures_fn else None), None, None
         except Exception as exc:  # a broken web UI must never break BLE
             log.debug("web status fetch failed: %s", exc)
-            return None, None
+            return None, None, None
+
+    def _update_photo(self, data: Optional[dict]) -> None:
+        if self.status_fn is None:
+            return  # no web UI configured: no photo
+        try:
+            if self.photo.update_from_status(data):
+                self.on_change("photo")
+        except Exception as exc:  # the photo must never break the hotspot side
+            log.warning("photo update failed: %s", exc)
+
+    def photo_job(self) -> None:
+        """Worker: fetch /api/status now and prepare the photo (after a fresh "<PIN>:auth")."""
+        _, _, data = self._fetch_web_status()
+        self._update_photo(data)
+        self.on_change("status")
 
     def _refresh(self) -> None:
         info = self.backend.info()
-        captures, alert = self._fetch_web_status()
+        captures, alert, data = self._fetch_web_status()
+        self._update_photo(data)
         with self._lock:
             self.info = info
             self.captures = captures
@@ -1060,7 +1108,9 @@ class Worker(threading.Thread):
             if self._stop_evt.is_set():
                 break
             try:
-                if cmd:
+                if cmd == PHOTO_JOB:
+                    self.controller.photo_job()
+                elif cmd:
                     self.controller.execute(cmd)
                 else:
                     self.controller.poll()
@@ -1074,5 +1124,6 @@ def build_controller(cfg: BleConfig, on_change=None, runner: Optional[Runner] = 
     guard = PinGuard(cfg.pin, cfg.max_failures, cfg.lockout_seconds, cfg.max_lockout_seconds)
     auto_off = AutoOffTimer(cfg.auto_off_minutes * 60)
     url = cfg.status_url
+    photo = PhotoService(url, cfg.photo_session_minutes)
     return Controller(backend, guard, auto_off, on_change=on_change, status_fn=(lambda: fetch_status(url)),
-                      web_on_since_fn=web_marker_mtime)
+                      web_on_since_fn=web_marker_mtime, photo=photo)

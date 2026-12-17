@@ -26,6 +26,7 @@ import dbus.service
 from gi.repository import GLib
 
 import ble_logic as L
+import ble_photo as P
 
 log = logging.getLogger("trellis-ble")
 
@@ -100,6 +101,12 @@ def _bytes_array(data: bytes) -> dbus.Array:
     return dbus.Array([dbus.Byte(b) for b in data], signature="y")
 
 
+def _device_of(options):
+    """BlueZ passes the connection's device object path in ReadValue/WriteValue options."""
+    dev = options.get("device") if options else None
+    return str(dev) if dev else None
+
+
 def _slice_for_offset(data: bytes, options) -> bytes:
     offset = int(options.get("offset", 0)) if options else 0
     if offset > len(data):
@@ -169,9 +176,13 @@ class Characteristic(dbus.service.Object):
     """Generic characteristic backed by callables.
 
     read_fn() -> bytes; write_fn(bytes) -> None (may raise DBusException).
+    With ``with_options=True`` they get the connection too: read_fn(device, mtu) and
+    write_fn(bytes, device), ``device`` being the BlueZ device path (or None) and ``mtu`` the
+    negotiated ATT MTU (or None); notifications then use read_fn(None, None).
     """
 
-    def __init__(self, bus, index, uuid, flags, service, description, read_fn=None, write_fn=None):
+    def __init__(self, bus, index, uuid, flags, service, description, read_fn=None, write_fn=None,
+                 with_options=False):
         self.path = f"{service.path}/char{index}"
         self.bus = bus
         self.uuid = uuid
@@ -179,11 +190,12 @@ class Characteristic(dbus.service.Object):
         self.service = service
         self.read_fn = read_fn
         self.write_fn = write_fn
+        self.with_options = with_options
         self.notifying = False
         self.descriptors = []
         super().__init__(bus, self.path)
         self.descriptors.append(UserDescription(bus, 0, self, description))
-        self._cache = b""
+        self._cache = {}  # device path -> value snapshot for long reads
         self._last_notified = None
 
     def get_path(self):
@@ -210,10 +222,20 @@ class Characteristic(dbus.service.Object):
         if self.read_fn is None:
             raise NotPermittedException("not readable")
         # Long reads arrive as several ReadValue calls with increasing "offset"; serve
-        # them all from one snapshot so the client never sees a torn value.
-        if int(options.get("offset", 0)) == 0:
-            self._cache = self.read_fn()
-        return _bytes_array(_slice_for_offset(self._cache, options))
+        # them all from one snapshot (per connection) so the client never sees a torn value.
+        device = _device_of(options)
+        if int(options.get("offset", 0)) == 0 or device not in self._cache:
+            if self.with_options:
+                try:
+                    value = self.read_fn(device, options.get("mtu"))
+                except P.PhotoAuthError as exc:
+                    raise NotAuthorizedException(str(exc))
+            else:
+                value = self.read_fn()
+            if len(self._cache) > 16:  # stale entries of gone connections
+                self._cache.clear()
+            self._cache[device] = value
+        return _bytes_array(_slice_for_offset(self._cache[device], options))
 
     @dbus.service.method(GATT_CHRC_IFACE, in_signature="aya{sv}")
     def WriteValue(self, value, options):
@@ -221,7 +243,10 @@ class Characteristic(dbus.service.Object):
             raise NotPermittedException("not writable")
         if int(options.get("offset", 0)) != 0:
             raise InvalidOffsetException("offset writes not supported")
-        self.write_fn(L.to_bytes(value))
+        if self.with_options:
+            self.write_fn(L.to_bytes(value), _device_of(options))
+        else:
+            self.write_fn(L.to_bytes(value))
 
     @dbus.service.method(GATT_CHRC_IFACE)
     def StartNotify(self):
@@ -239,7 +264,7 @@ class Characteristic(dbus.service.Object):
     def notify(self):
         if not self.notifying or self.read_fn is None:
             return
-        value = self.read_fn()
+        value = self.read_fn(None, None) if self.with_options else self.read_fn()
         if value == self._last_notified:
             return  # don't wake the phone's radio for an unchanged value
         self._last_notified = value
@@ -412,15 +437,33 @@ class BleDaemon:
                 log.exception("notify failed")
         return False  # one-shot idle callback
 
-    # ---- write handler (main thread)
-    def _write_hotspot(self, data: bytes):
+    # ---- write handlers (main thread)
+    def _write_hotspot(self, data: bytes, device=None):
         try:
-            cmd = self.controller.authorize(data)
+            cmd = self.controller.authorize(data, device=device)
         except L.CommandError as exc:
             log.warning("rejected write: %s", exc.message)
             raise ERROR_FOR_KIND.get(exc.kind, FailedException)(exc.message)
+        if cmd == L.AUTH_COMMAND:
+            log.info("photo session opened for %s", device or "?")
+            self.worker.submit(L.PHOTO_JOB)
+            return
         log.info("accepted command %s", cmd)
         self.worker.submit(cmd)
+
+    def _read_photo_info(self, device, mtu):
+        return self.controller.photo.info_bytes(device, mtu)
+
+    def _read_photo_data(self, device, mtu):
+        return self.controller.photo.chunk(device or "", mtu)  # PhotoAuthError -> NotAuthorized
+
+    def _write_photo_offset(self, data: bytes, device=None):
+        try:
+            self.controller.photo.set_offset(device or "", data)
+        except P.PhotoAuthError as exc:
+            raise NotAuthorizedException(str(exc))
+        except P.PhotoOffsetError as exc:
+            raise InvalidValueLengthException(str(exc))
 
     # ---- setup
     def _build_app(self):
@@ -432,8 +475,8 @@ class BleDaemon:
         c = self.controller
         hotspot = Characteristic(
             self.bus, 0, L.HOTSPOT_CHAR_UUID, [rd, wr, "notify"], svc,
-            "Hotspot: on/off; write <PIN>:on|off|toggle",
-            read_fn=c.state_bytes, write_fn=self._write_hotspot,
+            "Hotspot: on/off; write <PIN>:on|off|toggle (or <PIN>:auth for the photo)",
+            read_fn=lambda device, mtu: c.state_bytes(), write_fn=self._write_hotspot, with_options=True,
         )
         status = Characteristic(
             self.bus, 1, L.STATUS_CHAR_UUID, [rd, "notify"], svc,
@@ -443,10 +486,19 @@ class BleDaemon:
             self.bus, 2, L.RESULT_CHAR_UUID, [rd, "notify"], svc,
             "Last command result", read_fn=c.result_bytes,
         )
-        for ch in (hotspot, status, result):
+        photo_info = Characteristic(
+            self.bus, 3, L.PHOTO_INFO_CHAR_UUID, [rd, "notify"], svc,
+            "Latest photo info JSON", read_fn=self._read_photo_info, with_options=True,
+        )
+        photo_data = Characteristic(
+            self.bus, 4, L.PHOTO_DATA_CHAR_UUID, [rd, wr], svc,
+            "Latest photo data: write offset, read chunks", read_fn=self._read_photo_data,
+            write_fn=self._write_photo_offset, with_options=True,
+        )
+        for ch in (hotspot, status, result, photo_info, photo_data):
             svc.add_characteristic(ch)
         app.add_service(svc)
-        self.chars = {"state": hotspot, "status": status, "result": result}
+        self.chars = {"state": hotspot, "status": status, "result": result, "photo": photo_info}
         return app
 
     def _adapter_props(self):
@@ -509,6 +561,7 @@ class BleDaemon:
             log.info("central connected: %s", path)
         else:
             log.info("central disconnected: %s", path)
+            self.controller.photo.forget(str(path))
             GLib.timeout_add(500, self._readvertise)
 
     def _on_bluez_owner(self, owner):
