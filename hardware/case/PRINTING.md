@@ -155,7 +155,7 @@ Effect: the modifier region is ~5 cm³ and already mostly solid at 4 perimeters,
 
 ## 3. Orientation and printability (Pi 5 case)
 
-Both STLs are exported in print orientation. **Don't re-orient them.** Note that the **body lies flat** (33.4 mm tall; Wide 34.7 mm), while the **lid is the tall part** (93.7 mm on a 36.9 × 66 mm footprint).
+Both STLs are exported in print orientation. **Don't re-orient them.** Note that the **body lies flat** (36.9 mm tall; Wide 38.2 mm; fold-200 47.9 / 49.2 mm), while the **lid is the tall part** (93.7 mm on a 40.4 × 66 mm footprint, Wide stub; fold-200 Wide 51.5 × 66 mm).
 
 | Part | Orientation | Print height / bed contact | Why |
 |---|---|---|---|
@@ -270,16 +270,16 @@ The solid STL volume is computed separately with numpy as a cross-check: the lid
 
 **Uncertainty:** grams ±5 % (flow and density vary). Time ±25 %: real printers differ from the estimator, and Bambu/MK4 stock profiles can be faster than "fast".
 
-Re-sliced after the mount and FEA changes (back mount with pad, `mount_hole_h = 13`; 2026-12-15). Profile speeds only ("conservative"); the "fast" column of the previous table was not re-sliced, expect about 0.7× these times on a fast printer. Volumes are the solid STL volumes.
+Re-sliced after the camera-connector-down redesign (2026-12-17; Pi 5 case rows only, the Zero 2 W, HQ and coupon rows are from 2026-12-15). Profile speeds only ("conservative"); the "fast" column of the previous table was not re-sliced, expect about 0.7× these times on a fast printer. Volumes are the solid STL volumes.
 
 | Variant | Part | Solid volume | Filament | Time, conservative |
 |---|---|---|---|---|
-| **CM3 Wide** | `body_wide.stl` / `lid_wide.stl` | 20.2 / 35.5 cm³ | **21.5 / 45.2 g (~67 g)** | 2 h 03 / 4 h 45 (**~6 h 50**) |
-| CM3 standard | `body.stl` / `lid.stl` | 20.0 / 35.1 cm³ | 21.2 / 44.6 g (~66 g) | 2 h 00 / 4 h 43 |
-| **Long cable, CM3 Wide** | `body_wide_fold200.stl` / `lid_wide_fold200.stl` | 25.3 / 41.2 cm³ | **27.7 / 52.3 g (~80 g)** | 2 h 50 / 5 h 24 (**~8 h 14**) |
-| Long cable, CM3 standard | `body_fold200.stl` / `lid_fold200.stl` | 25.0 / 40.5 cm³ | 27.4 / 51.4 g (~79 g) | 2 h 44 / 5 h 20 |
-| **Prototype build** (Wide, fold 200, USB opening, side badge) | `body_wide_fold200_usb.stl` / `lid_wide_fold200_usb.stl` | 25.3 / 41.0 cm³ | **27.7 / 51.9 g (~80 g)** | 2 h 50 / 5 h 28 (**~8 h 18**) |
-| Same, bio style (**the chosen prototype print**) | `body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl` | 25.3 / 53.3 cm³ | **27.7 / 67.2 g (~95 g)** | 2 h 53 / 7 h 34 (**~10 h 27**) |
+| **CM3 Wide** | `body_wide.stl` / `lid_wide.stl` | 20.4 / 37.2 cm³ | **21.8 / 47.2 g (~69 g)** | 2 h 10 / 4 h 55 (**~7 h 05**) |
+| CM3 standard | `body.stl` / `lid.stl` | 20.4 / 36.5 cm³ | 21.7 / 46.4 g (~68 g) | 2 h 05 / 4 h 50 |
+| **Long cable, CM3 Wide** | `body_wide_fold200.stl` / `lid_wide_fold200.stl` | 25.4 / 42.1 cm³ | **27.9 / 53.4 g (~81 g)** | 2 h 52 / 5 h 28 (**~8 h 20**) |
+| Long cable, CM3 standard | `body_fold200.stl` / `lid_fold200.stl` | 24.8 / 41.7 cm³ | 27.2 / 52.9 g (~80 g) | 2 h 46 / 5 h 26 |
+| **Prototype build** (Wide, fold 200, USB opening, side badge) | `body_wide_fold200_usb.stl` / `lid_wide_fold200_usb.stl` | 25.4 / 41.9 cm³ | **27.9 / 53.0 g (~81 g)** | 2 h 52 / 5 h 33 (**~8 h 25**) |
+| Same, bio style (**the chosen prototype print**) | `body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl` | 25.4 / 54.5 cm³ | **27.8 / 68.6 g (~96 g)** | 2 h 54 / 7 h 41 (**~10 h 35**) |
 | Zero 2 W | `zero2w/body.stl` / `lid.stl` (brim on both) | 11.1 / 23.1 cm³ | 13.6 / 29.4 g (~43 g) | 2 h 05 / 3 h 15 |
 | HQ | `hq/body.stl` / `lid.stl` | 30.8 / 41.2 cm³ | 31.2 / 52.2 g (~83 g) | 3 h 15 / 5 h 41 |
 | HQ accessories | `hq/hood.stl` / `collar.stl` | 5.2 / 3.7 cm³ | 6.4 / 4.7 g | 0 h 35 / 0 h 27 |
@@ -310,10 +310,10 @@ The stub-cable case is now ~66 g (the back mount and its pad add ~5 g to the lid
 
 | Variant | Files | Differences that matter for printing |
 |---|---|---|
-| CM3 standard | `body.stl` + `lid.stl` | Bore Ø8; case 35.6 mm deep; camera bosses 5.7 mm |
-| **CM3 Wide (prototype)** | **`body_wide.stl` + `lid_wide.stl`** | Bore Ø9; case 36.9 mm deep (1.3 mm more); camera bosses 7.0 mm. A Wide body does not fit a standard lid. |
-| **Long cable (official 150/200 mm), CM3 Wide** | **`body_wide_fold200.stl` + `lid_wide_fold200.stl`** | See README *Long-cable variant*. Case **48.9 mm** deep (12 mm more), so the body prints **48.9 mm tall** (front face down) and the lid has a 48.9 × 66 mm top on the bed. The body carries a ribbon cage: 1.6 mm side fences and wedge lips. They grow off the front wall and floor at ≤ 45°, and the lips start with a 0.8 mm overhang, so no support is needed. Lid: same settings and 4 mm brim. The body still lies on its whole front face, so it needs no brim. **Deburr the fence and lip edges** (the ribbon rubs on them). Doesn't fit the non-fold parts. |
-| Long cable, CM3 standard | `body_fold200.stl` + `lid_fold200.stl` | As above, 47.6 mm deep. |
+| CM3 standard | `body.stl` + `lid.stl` | Bore Ø8; case 39.1 mm deep; camera bosses 5.7 mm |
+| **CM3 Wide (prototype)** | **`body_wide.stl` + `lid_wide.stl`** | Bore Ø9; case 40.4 mm deep (1.3 mm more); camera bosses 7.0 mm. A Wide body does not fit a standard lid. |
+| **Long cable (official 150/200 mm), CM3 Wide** | **`body_wide_fold200.stl` + `lid_wide_fold200.stl`** | See README *Long-cable variant*. Case **51.5 mm** deep (11 mm more), so the body prints **49.2 mm tall** (front face down) and the lid has a 51.5 × 66 mm top on the bed. The body carries a ribbon cage below the camera: 1.6 mm side fences and wedge lips behind run 2. They grow off the front wall and floor at ≤ 45°, and the lips start with a 0.8 mm overhang, so no support is needed. Lid: same settings and 4 mm brim. The body still lies on its whole front face, so it needs no brim. **Deburr the fence and lip edges** (the ribbon rubs on them). Doesn't fit the non-fold parts. |
+| Long cable, CM3 standard | `body_fold200.stl` + `lid_fold200.stl` | As above, 50.2 mm deep. |
 | Pi Zero 2 W | `zero2w/body.stl` + `zero2w/lid.stl` | Older design, 4 M3 lid inserts. Here the **body** is the tall part (82 mm on an 11 cm² footprint): **brim on the body**. Same settings otherwise. See `zero2w/README.md`. |
 | HQ camera (in progress) | `hq/` | Draft. Bigger (lid ~94 mm tall on 62 × 75 mm) and heavier (~80 g). Extra printable `hood` and `collar` parts; a horizontal M3 side screw; a thicker 4 mm front wall. The `.scad` uses the same teardrop "solid point to the bed, holes point up" rules. **Check `hq/README.md` when it is finished** for orientation, inserts and brim. |
 
@@ -321,14 +321,14 @@ Re-exported STLs (Active Cooler, bottom mount, `quarter20`, self-tap) keep the s
 
 ### 9.1 Bio-inspired style (`style = "bio"`)
 
-Same profile, orientation and settings as classic: body front face down, lid top down with a 4 mm brim, supports off. Files: **`body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl`** (the prototype print). Sliced with `print_profiles/trellis_petg_prusaslicer.ini` and the PrusaSlicer 2.9.7 CLI (Wide, fold-200, USB-A opening, side badge, back mount; final geometry, `mount_hole_h = 13`; re-sliced 2026-12-15 after the rename: same numbers, no warnings):
+Same profile, orientation and settings as classic: body front face down, lid top down with a 4 mm brim, supports off. Files: **`body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl`** (the prototype print). Sliced with `print_profiles/trellis_petg_prusaslicer.ini` and the PrusaSlicer 2.9.7 CLI (Wide, fold-200, USB-A opening, side badge, back mount; camera connector down, `mount_hole_h = 13`; re-sliced 2026-12-17 after the redesign, no warnings):
 
 | Part | Classic | Bio | Change |
 |---|---|---|---|
-| Body | 27.7 g, 2 h 50 | 27.7 g, 2 h 53 | +2 % time |
-| Lid | 51.9 g, 5 h 28 | 67.2 g, 7 h 34 | +30 % g, +38 % time (thicker walls, groove perimeters) |
-| **Pair** | **79.6 g, 8 h 18** | **94.9 g, 10 h 27** | **+19 % g, +26 % time** |
-| Lid, `texture = "none"` | | 68.3 g, 7 h 25 | pair 96.0 g, 10 h 18: +24 % time |
+| Body | 27.9 g, 2 h 52 | 27.8 g, 2 h 54 | +1 % time |
+| Lid | 53.0 g, 5 h 33 | 68.6 g, 7 h 41 | +29 % g, +38 % time (thicker walls, groove perimeters) |
+| **Pair** | **80.9 g, 8 h 25** | **96.4 g, 10 h 35** | **+19 % g, +26 % time** |
+| Lid, `texture = "none"` (2026-12-15, before the redesign; not re-sliced) | | 68.3 g, 7 h 25 | pair 96.0 g, 10 h 18: +24 % time |
 
 The vein texture itself costs only ~9 min; most of the extra time is the 1 mm thicker lid walls (`bio_grow`). Without grooves the walls are slightly more solid, so the plain bio lid is 1 g heavier.
 

@@ -12,7 +12,9 @@
 //
 //   * CAMERA: the 38 x 38 HQ board sits on 4 tall bosses (30 x 30 pattern)
 //     on the INSIDE of the front wall, connector edge UP (rotated 180 deg,
-//     same as the CM3 case -> hflip = vflip = true).  The bosses are as
+//     as the FIRST CM3 design -> set hflip = vflip = true).  UNVERIFIED: the
+//     CM3 build showed a same-side cable delivers the connector edge DOWN;
+//     see README before printing.  The bosses are as
 //     tall as the aluminium lens mount's tabs (10.6 mm), so the whole mount
 //     incl. the tripod tab stays inside and only the knurled back-focus
 //     ring + the lens come out through a round hole in the front wall.

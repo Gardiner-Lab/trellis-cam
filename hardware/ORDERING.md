@@ -78,7 +78,7 @@ Everything here is needed for the camera to work, and everything linked is in st
 - **Spare cable (suggested, not essential):** add one 200 mm cable (€1.15) to the Kiwi order. No extra shipping; folded FFCs are fragile.
 - **No insert iron?** Re-export the case with `*_fix = "selftap"` and skip the three insert packs (−€27.27; 3DJake order then = PETG + €6.90). Use M2 × 6, M2.5 × 6 and M3 × 8 self-tapping screws.
 
-> **Cable decision.** No official 38 mm stub (SC0004) was in stock at any shop that delivers to NL, so the prototype default is the **official 200 mm Standard-Mini cable** (Kiwi KW-3231) folded inside the **fold200 bio** Wide case (`cable = "fold"`, `cable_len = 200`; `case/body_wide_fold200_usb_bio.stl` + `case/lid_wide_fold200_usb_bio.stl`, see `case/README.md`). The original `body_wide`/`lid_wide` case still takes a **38 mm same-side** stub (~25–60 mm fits); the Arducam CB008 (Welectron) is the only NL-deliverable in-stock one found, with unstated contact orientation. Either way: check the contact side on your real Pi 5 and test with `rpicam-hello` before closing the case.
+> **Cable decision.** No official 38 mm stub (SC0004) was in stock at any shop that delivers to NL, so the prototype default is the **official 200 mm Standard-Mini cable** (Kiwi KW-3231) folded inside the **fold200 bio** Wide case (`cable = "fold"`, `cable_len = 200`; `case/body_wide_fold200_usb_bio.stl` + `case/lid_wide_fold200_usb_bio.stl`, see `case/README.md`). The original `body_wide`/`lid_wide` case still takes a **38 mm same-side** stub (~25–60 mm fits); the Arducam CB008 (Welectron) is the only NL-deliverable in-stock one found, with unstated contact orientation. Either way: check the contact side on your real Pi 5 and test with `rpicam-hello` before closing the case. **Prototype finding (2026-12-17):** the official 200 mm cable is same-side and delivers the camera connector edge down; the case was redesigned to match (reprint body and lid if printed before 2026-12-17).
 
 ### A2. Five units: landed cost
 
@@ -175,7 +175,7 @@ For a seedling tray (~50–60 × 30–40 cm) imaged top-down from ~1 m (BOM sect
 
 ### Unverified items (summary)
 
-- Camera cable: the fold200 bio case's fold and contact side are untested on a real Pi 5 (`case/README.md`); the 38 mm stub alternative (Arducam CB008) has unstated contact orientation and no published Pi 5 test.
+- Camera cable: the official 200 mm cable is confirmed same-side (2026-12-17) and the case now mounts the camera connector edge down to match it; camera detection seated that way and the fold in the redesigned cage are still untested on a real Pi 5 (`case/README.md`); the 38 mm stub alternative (Arducam CB008) has unstated contact orientation and no published Pi 5 test.
 - bol.com marketplace offers (dataio.nl) change often; quantity for 5 cards not shown. Welectron shipping to NL not checked in a cart.
 - HQ Camera stock (none in stock in the EU), HQ case details (`case/hq/README.md` not written yet; draft `.scad` values quoted), real lens sharpness (zoom rated 3 MP; LN049 unrated), and whether the Edatec barrel fits the HQ case.
 - RAW/averaging config key names and DNG size: from the software changes being added at the time of writing.

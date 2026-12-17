@@ -237,6 +237,25 @@ class TestConfig(ServiceTestCase):
         self.assertEqual(on_disk["camera"]["exposure"]["exposure_time_us"], 10000)
         self.assertEqual(self.camera._cam_cfg["exposure"]["mode"], "manual")
 
+    def test_flip_defaults_upright_and_explicit_flips_kept(self):
+        # The Pi 5 case mounts the camera connector edge down (upright): no flips by default,
+        # in the code defaults and in config.example.yaml.
+        self.assertIs(config_mod.DEFAULTS["camera"]["hflip"], False)
+        self.assertIs(config_mod.DEFAULTS["camera"]["vflip"], False)
+        root = Path(__file__).resolve().parent.parent
+        example = yaml.safe_load((root / "device" / "config.example.yaml").read_text(encoding="utf-8"))
+        self.assertIs(example["camera"]["hflip"], False)
+        self.assertIs(example["camera"]["vflip"], False)
+        # A config.yaml without flip keys gets the new default ...
+        p = Path(self.tmp) / "noflip.yaml"
+        p.write_text("camera_id: test-cam\ncamera:\n  jpeg_quality: 90\n", encoding="utf-8")
+        cfg = config_mod.load(p)
+        self.assertEqual((cfg["camera"]["hflip"], cfg["camera"]["vflip"]), (False, False))
+        # ... and an existing one with explicit flips (older case, camera connector up) keeps them.
+        p.write_text("camera_id: test-cam\ncamera:\n  hflip: true\n  vflip: true\n", encoding="utf-8")
+        cfg = config_mod.load(p)
+        self.assertEqual((cfg["camera"]["hflip"], cfg["camera"]["vflip"]), (True, True))
+
     def test_calibrate_sets_manual(self):
         cfg = self.service.calibrate()
         cam = cfg["camera"]

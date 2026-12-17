@@ -11,17 +11,23 @@
 //     slot, power button and status LED in the floor (pointing down, away
 //     from drips) and the USB-C socket low on a side wall.
 //   * The Pi 5 MIPI (CAM/DISP) connectors are top-entry: the ribbon leaves
-//     the board at 90 deg, straight toward the camera.  One gentle 90 deg
-//     bend (r ~7 mm) turns it DOWN into the camera, so the camera hangs
-//     below the connector with its FPC connector at the TOP = rotated
-//     180 deg.  Software must rotate the image 180 deg (hflip+vflip),
-//     exactly as for the Zero case.  Same-side-contact cable, no twist.
-//   * cable = "fold" (official 150/200 mm Standard-Mini cable): the excess
-//     is stored as a Z-fold of three vertical runs (down / up / down) with
-//     two 180 deg folds of r = fold_r, between the heatsink envelope and the
-//     camera.  All bends stay in one plane, so the contact sides end up as
-//     with the stub: same-side cable, no twist.  A cage of side fences and
-//     wedge lips on the body keeps the pack in its band.  Case ~12 mm deeper.
+//     the board at 90 deg, straight toward the camera.  The camera is
+//     mounted CONNECTOR EDGE DOWN (its natural, upright orientation: no
+//     software flip) high on the front wall, in front of the USB/Ethernet
+//     stack, and the ribbon ENTERS ITS CONNECTOR FROM BELOW.
+//     Why: every bend in this case lies in one plane, and in-plane bends
+//     cannot change which way the camera ends up facing.  The prototype
+//     build (official Standard-Mini 200 mm cable, same-side contacts, both
+//     ends seated per Raspberry Pi) showed that this cable delivers the
+//     camera connector edge DOWN.  The first design (connector UP, cable
+//     coming down into it) could only be met with a half twist.
+//   * cable = "stub" (38 mm Zero stub): one 90 deg bend UP out of the Pi
+//     connector, straight up into the camera.
+//   * cable = "fold" (official 150/200 mm Standard-Mini cable): Z-fold of
+//     three vertical runs (UP in front of the Ethernet jack / DOWN / UP into
+//     the camera) with two 180 deg folds of r = fold_r.  The bottom fold
+//     rolls with the cable length.  A lower cage of side fences and wedge
+//     lips on the body keeps the pack in its band below the camera.
 //   * "body" = chassis: floor plate + front wall.  Carries the camera
 //     (M2 bosses), lens aperture / window pocket, floor vents, microSD
 //     slot + finger scoop, power-button access, LED window and the bottom
@@ -59,7 +65,7 @@ mipi_port = "eth";          // [eth, hdmi]  which CAM/DISP connector: nearer the
 cable = "stub";             // [stub, fold]  stub = short ribbon, one bend (38 mm Zero stub)
                             //   fold = official Standard-Mini 150/200 mm cable stored as a Z-fold in a cage (case ~12 mm deeper)
 cable_len = 38;             // ribbon length (22-pin -> 15-pin, same-side contacts).  stub: 25..60, only checked.
-                            //   fold: 150 or 200 (anything ~130..205); sets where the bottom fold sits
+                            //   fold: 150 or 200 (anything ~100..205); sets where the bottom fold sits
 fold_r = 3.0;               // fold: inner radius of the two 180 deg folds (= 10x a 0.3 mm ribbon; don't go below 2)
 
 /* [Pi] */
@@ -168,6 +174,7 @@ sd_by = 29.2;                         // ASSUMED microSD centre (Raspberry Pi ST
 sd_protrude = 2.5;                    // ASSUMED card tail past the PCB edge
 sd_cx = 0.9;                          // ASSUMED card plane behind the PCB back face
 eth_h = 16.0;                         // ASSUMED tallest stack (USB) above PCB (drawing side view ~15.5)
+eth_jack_h = 13.5;                    // ASSUMED Ethernet jack height above PCB (it is the part in the ribbon band)
 stack_bx = [66, 88];                  // scaled; 3 mm overhang VERIFIED
 usb3_by = 29.1;  usb2_by = 47;  eth_by = 10.2;   // VERIFIED port centres
 usb_up_cz = 11.9;                     // ASSUMED outer USB port centre above PCB
@@ -205,14 +212,14 @@ fpc_off = 1.5;                        // ASSUMED FPC plane behind PCB back face
 // ---------------------------------------------------------------------
 //  Ribbon cable routing
 // ---------------------------------------------------------------------
-cable_straight_pi = 1.5;              // straight run out of the Pi MIPI latch (+X)
-cable_straight_cam = 2.0;             // straight run into the camera connector (-Z)
+cable_straight_pi = 1.5;              // min. straight run out of the Pi MIPI latch (+X)
+cable_straight_cam = 2.0;             // min. straight run into the camera connector (+Z: from below)
 fpc_in_pi = 3.5;  fpc_in_cam = 4.0;   // ASSUMED cable length hidden inside each connector
 // "fold" cable: ribbon body and fold cage
 is_fold = cable == "fold";
 fpc_t = 0.3;                          // ASSUMED ribbon thickness incl. shield, away from the stiffeners
 fpc_w = 16;                           // 15-pin end (15 x 1 mm pitch); the body is taken as this wide (22-pin end ~11.5)
-lip_clr = 0.4;  lip_t = 1.2;  lip_d = 2.0;   // backstop lips: gap to the heatsink envelope, depth (x), reach (y)
+lip_t = 1.2;  lip_d = 2.0;            // backstop lips: depth (x), reach (y)
 fen_t = 1.6;  fen_clr = 0.5;          // cage side fences: thickness, gap to the ribbon edge
 
 // =====================================================================
@@ -230,63 +237,81 @@ pcb_front = pcb_back + pi_t;
 function pmap(bx, by) = [y_usb - by, pi_z0 + bx];
 
 cool_h = cooling == "active" ? ac_h : hs_h;
-// fold: three vertical runs (down, up, down) in front of the heatsink envelope
-x_lip0 = pcb_front + cool_h + lip_clr;                 // back face of the backstop lips
-x_run1 = x_lip0 + lip_t + 0.3 + fpc_t/2;               // run 1 (Pi -> bottom fold) centre line
-fold_p = 2*fold_r + fpc_t;                             // run-to-run pitch
-x_run2 = x_run1 + fold_p;                              // run 2 (bottom fold -> top fold)
-x_run3 = x_run2 + fold_p;                              // run 3 (top fold -> camera) = camera FPC plane
-cam_conn_back = is_fold ? x_run3 + fpc_off - cam_conn_t : pcb_front + cool_h + cool_clear;
-cam_xb = cam_conn_back + cam_conn_t;                   // camera PCB back face
-cam_xf = cam_xb + cam_t;
-x_v = cam_xb - fpc_off;                                // vertical FPC run
-mipi_top = pcb_front + mipi_h;
-cable_r = (is_fold ? x_run1 : x_v) - mipi_top - cable_straight_pi;   // the 90 deg bend out of the Pi connector
-mipi_sel = mipi_port == "hdmi" ? mipi_bx[0] : mipi_bx[1];
-z_conn = pi_z0 + mipi_sel;
-// camera upper (connector) edge.  fold: fixed 12 mm below the Ethernet-side connector, either port
-cam_zt = is_fold ? pi_z0 + mipi_bx[1] - 12 : z_conn - cable_r - cable_straight_cam;
-cam_zb = cam_zt - cam_h;
-cam_yc = y_usb - mipi_cy;
-lens_z = cam_zt - cam_lens_z;
-tip_x = cam_xf + lens_len;
-pocket_dp = window ? window_t + 0.2 : 0;
-lens_gap = 0.5;
-OL = tip_x + lens_gap + pocket_dp;                     // outer length (depth)
-front_in = OL - front_t;
-boss_len = front_in - cam_xf;
 ceil_z = pi_z0 + stack_bx[1] + 0.7;                    // USB/Ethernet overhang + clearance
 H = ceil_z + top_t;
-cable_path = fpc_in_pi + cable_straight_pi + PI/2*cable_r + cable_straight_cam + fpc_in_cam;
-// fold: top fold just under the lid top; the bottom fold height takes up the length
-fold_zt = ceil_z - 1 - fold_r - fpc_t;                 // top fold centre
-fold_arc = PI*(fold_r + fpc_t/2);                      // length of one 180 deg fold
-fold_fixed = cable_straight_pi + PI/2*cable_r + (z_conn - cable_r) + 2*fold_arc + 2*fold_zt - cam_zt;
-fold_zb = (fold_fixed - (cable_len - fpc_in_pi - fpc_in_cam))/2;   // bottom fold centre
-fold_len_max = fpc_in_pi + fpc_in_cam + fold_fixed - 2*(floor_t + 0.5 + fold_r + fpc_t);
-fold_len_min = fpc_in_pi + fpc_in_cam + fold_fixed - 2*(z_conn - cable_r - 3 - fold_r - fpc_t);
-
-pi_holes = [for (h = pi_holes_b) pmap(h[0], h[1])];    // [y, z]
-cam_holes = [for (dy = [-cam_hole_dy, cam_hole_dy], hz = cam_hole_z) [cam_yc + dy, cam_zt - hz]];
-
-// Floor features (case x, y)
-sd_xy  = [pcb_back - sd_cx, pmap(0, sd_by)[0]];
-btn_xy = [pcb_front + btn_cz, pmap(0, btn_by)[0]];
-led_xy = [pcb_front + 0.8, pmap(0, led_by)[0]];
+lid_rib_h = 5;                                         // rib under the lid top that captures the front wall
+mipi_top = pcb_front + mipi_h;
+mipi_sel = mipi_port == "hdmi" ? mipi_bx[0] : mipi_bx[1];
+z_conn = pi_z0 + mipi_sel;
 
 // USB-C cutout (lid, USB side wall): overmold of the official 27 W PSU is
 // 12 x 7 mm (VERIFIED, product brief) -> 13.5 x 8.5 opening
 usbc_c = [pcb_front + usbc_cz, pmap(usbc_x, 0)[1]];   // [x, z]
 usbc_cut = [8.5, 13.5];                               // [x, z]
 
-// Lid screw blocks.  Front pair behind the front wall at both side walls,
-// one back block in the USB-side back corner (behind the Pi).
+// Lid screw blocks (3x M3 from under the floor).  GPIO side: one block just
+// behind the front wall.  USB side: a "mid" block between the USB-C plug and
+// the camera connector (the camera overhangs the USB-side wall, so a block
+// under it could not pass the camera when the lid is lowered), and the back
+// block in the back corner (behind the Pi).
 blk_l = 8;  blk_w = 7;  blk_h = 8;
 bblk_l = pi_standoff_h - 1.5;                          // back block depth (x)
+mblk_l = 7;                                            // mid block depth (x)
+mblk_x = usbc_c[0] + usbc_cut[0]/2 + 0.3;              // mid block back face: just in front of the USB-C plug
+
+// fold: three vertical runs, UP (in front of the Ethernet jack) / DOWN / UP into the camera
+fold_p = 2*fold_r + fpc_t;                             // run-to-run pitch
+x_run1 = pcb_front + eth_jack_h + 1 + fpc_t/2;         // run 1 (Pi -> top fold), 1 mm in front of the Ethernet jack
+x_run2 = x_run1 + fold_p;                              // run 2 (top fold -> bottom fold)
+x_run3 = x_run2 + fold_p;                              // run 3 (bottom fold -> camera) = camera FPC plane
+// stub: the camera connector must clear the Ethernet jack (beside it in z), the camera PCB the USB stack,
+// the mid lid-screw block (below it, in the lid's drop path) and the heatsink / Active Cooler / PoE pins
+cam_conn_back = is_fold ? x_run3 + fpc_off - cam_conn_t
+              : max(pcb_front + eth_jack_h + 1, pcb_front + eth_h + 0.5 - cam_conn_t,
+                    mblk_x + mblk_l + 0.5, pcb_front + max(cool_h, 8.5) + cool_clear);
+cam_xb = cam_conn_back + cam_conn_t;                   // camera PCB back face
+cam_xf = cam_xb + cam_t;
+x_v = cam_xb - fpc_off;                                // vertical FPC run into the camera (from below)
+// camera lower (connector) edge: as high as the lid allows, the lens housing 1 mm under the lid rib.
+// Same for both cable modes and both MIPI ports.
+cam_zb = ceil_z - lid_rib_h - 1 - (cam_lens_z + cam_housing/2);
+cam_zt = cam_zb + cam_h;
+cam_yc = y_usb - mipi_cy;
+lens_z = cam_zb + cam_lens_z;
+// the 90 deg bend UP out of the Pi connector.  stub: as large as fits both ways
+cable_r = is_fold ? x_run1 - mipi_top - cable_straight_pi
+        : min(x_v - mipi_top - cable_straight_pi, cam_zb - cable_straight_cam - z_conn);
+cable_run_pi = (is_fold ? x_run1 : x_v) - mipi_top - cable_r;   // straight run out of the latch (>= cable_straight_pi)
+cable_run_cam = cam_zb - z_conn - cable_r;             // stub: straight run up into the camera (>= cable_straight_cam)
+tip_x = cam_xf + lens_len;
+pocket_dp = window ? window_t + 0.2 : 0;
+lens_gap = 0.5;
+OL = tip_x + lens_gap + pocket_dp;                     // outer length (depth)
+front_in = OL - front_t;
+boss_len = front_in - cam_xf;
+cable_path = fpc_in_pi + cable_run_pi + PI/2*cable_r + cable_run_cam + fpc_in_cam;
+// fold: top fold just under the lid top; the bottom fold height takes up the length
+fold_zt = ceil_z - 1 - fold_r - fpc_t;                 // top fold centre
+fold_arc = PI*(fold_r + fpc_t/2);                      // length of one 180 deg fold
+z_r1 = z_conn + cable_r;                               // fold: bottom of run 1 (end of the first bend)
+// visible length = fold_fixed - 2*fold_zb  (run 2 and run 3 both end at the bottom fold)
+fold_fixed = cable_run_pi + PI/2*cable_r + (fold_zt - z_r1) + 2*fold_arc + fold_zt + cam_zb;
+fold_zb = (fold_fixed - (cable_len - fpc_in_pi - fpc_in_cam))/2;   // bottom fold centre
+fold_len_max = fpc_in_pi + fpc_in_cam + fold_fixed - 2*(floor_t + 0.5 + fold_r + fpc_t);
+fold_len_min = fpc_in_pi + fpc_in_cam + fold_fixed - 2*(cam_zb - 3 - fold_r - fpc_t);
+
+pi_holes = [for (h = pi_holes_b) pmap(h[0], h[1])];    // [y, z]
+cam_holes = [for (dy = [-cam_hole_dy, cam_hole_dy], hz = cam_hole_z) [cam_yc + dy, cam_zb + hz]];
+
+// Floor features (case x, y)
+sd_xy  = [pcb_back - sd_cx, pmap(0, sd_by)[0]];
+btn_xy = [pcb_front + btn_cz, pmap(0, btn_by)[0]];
+led_xy = [pcb_front + 0.8, pmap(0, led_by)[0]];
+
 fblk_x = front_in - tol - blk_l;
-lid_screws = [[fblk_x + blk_l/2, wall + blk_w/2],
-              [fblk_x + blk_l/2, OW - wall - blk_w/2],
-              [wall + bblk_l/2,  OW - wall - blk_w/2]];
+lid_screws = [[fblk_x + blk_l/2, wall + blk_w/2],      // front, GPIO side
+              [mblk_x + mblk_l/2, OW - wall - blk_w/2],  // mid, USB side
+              [wall + bblk_l/2,  OW - wall - blk_w/2]];  // back, USB side
 
 // RTC battery (official: ML-2020, 20 x 2.0 mm, JST-SH lead, adhesive pad)
 bat_d = 20;  bat_t = 2.5;                              // incl. pad (ASSUMED)
@@ -319,6 +344,21 @@ for (p = metal) assert(!in_ko(p), str("Fastener inside Wi-Fi keep-out at ", p));
 
 // ---- sanity checks ----
 assert(cable_r >= 3, str("Ribbon bend too tight: r = ", cable_r));
+assert(cable_run_pi >= cable_straight_pi - 0.01, "No straight run out of the Pi connector");
+assert(is_fold || cable_run_cam >= cable_straight_cam - 0.01, "No straight run into the camera connector");
+// the first bend (centre bend_c, radius cable_r) passes over the PoE header: the ribbon at the header's
+// lowest edge (or z_conn if higher) must stay 0.5 mm in front of the 8.5 mm pins
+bend_c = [(is_fold ? x_run1 : x_v) - cable_r, z_conn + cable_r];
+poe_z0 = max(pi_z0 + poe_b[0], z_conn);
+poe_dx = poe_z0 >= bend_c[1] ? cable_r : sqrt(cable_r*cable_r - pow(bend_c[1] - poe_z0, 2));
+assert(bend_c[0] + poe_dx - fpc_t/2 > pcb_front + 8.5 + 0.5, "Ribbon bend hits the PoE header");
+// camera (connector edge down, high on the front wall) vs the Pi stack, the lid and the lid's rib
+assert(cam_conn_back >= pcb_front + eth_jack_h + 1 - 0.01, "Camera connector hits the Ethernet jack");
+assert(cam_xb >= pcb_front + eth_h + 0.5 - 0.01, "Camera PCB hits the USB stack");
+assert(cam_conn_back >= pcb_front + max(cool_h, 8.5) + 0.5, "Camera connector hits the heatsink / PoE pins");
+assert(cam_zt <= ceil_z - 0.5, "Camera PCB hits the lid top");
+assert(lens_z + cam_housing/2 <= ceil_z - lid_rib_h - 0.5, "Lens housing hits the lid rib");
+assert(mblk_x + mblk_l + 0.5 <= cam_conn_back, "Mid lid-screw block under the camera (the lid could not be lowered)");
 assert(is_fold || cable_len >= cable_path - 1, str("cable_len too short; path needs ", cable_path, " mm"));
 assert(is_fold || cable_len <= cable_path + 40, str("cable_len leaves ", cable_len - cable_path,
        " mm slack: too much to fold in (use cable=\"fold\" for 150/200 mm cables)"));
@@ -328,7 +368,8 @@ assert(!is_fold || cable_len <= fold_len_max, str("cable_len ", cable_len, " too
 assert(!is_fold || cable_len >= fold_len_min, str("cable_len ", cable_len, " too short for the fold cage (min ", fold_len_min, ")"));
 assert(!is_fold || fold_r >= 2, "fold_r below 2 mm creases the ribbon");
 assert(!is_fold || fold_y[0] - fen_clr - fen_t > ko_y[1] + 3, "Ribbon cage inside the Wi-Fi keep-out");
-assert(!is_fold || x_run2 - fpc_t/2 > pcb_front + 13.5 + 1, "Run 2 too close to the Ethernet jack");
+assert(!is_fold || x_run1 - fpc_t/2 >= pcb_front + eth_jack_h + 1 - 0.01, "Run 1 too close to the Ethernet jack");
+assert(!is_fold || fold_zt - fold_r - fpc_t > z_r1 + 3, "No room for run 1 above the first bend");
 assert(!is_fold || x_run2 + fpc_t/2 + 1 < cam_conn_back, "Run 2 rubs the camera connector");
 assert(!is_fold || !rtc_battery || fold_y[1] + fen_clr + fen_t < OW - wall - bat_t - 0.3, "Ribbon cage hits the RTC battery");
 assert(!is_fold || cam_zb - 0.6 > floor_t + 10, "No room for the lower cage below the camera");
@@ -340,6 +381,9 @@ assert(pi_standoff_h + wall - 0.8 >= (pi_fix == "insert" ? m25_insert_depth : 5.
 assert(blk_h - 0.8 >= m3_insert_depth, "Lid screw block too short for M3 insert");
 assert(cam_fix != "insert" || boss_len + front_t - 1 >= m2_insert_depth, "Camera boss too short for M2 insert");
 assert(wall + bblk_l < usbc_c[0] - usbc_cut[0]/2 - 0.3, "Back screw block blocks the USB-C plug");
+assert(mblk_x >= usbc_c[0] + usbc_cut[0]/2 + 0.3 - 0.01, "Mid screw block blocks the USB-C plug");
+assert(mblk_l - m3_insert_d >= 2.5, "Mid screw block too short for the M3 insert");
+assert(!rtc_battery || bat_c[1] - bat_d/2 > floor_t + blk_h + blk_w + 0.5, "RTC battery sits on the mid screw block");
 assert(norm([lid_screws[2][1] - pi_holes[0][0], 0]) >= m3_insert_d/2 + m25_insert_d/2 + 0.8, "Back M3 insert hits the Pi standoff insert");
 // the camera connector (20 wide) stays inboard of the battery; only the PCB edge overhangs it
 assert(!rtc_battery || cam_yc + cam_conn_w/2 < OW - wall - bat_t - 0.5, "RTC battery hits the camera connector");
@@ -391,10 +435,10 @@ echo(str("TRELLIS CASE (Pi 5)  outer D x W x H = ", OL, " x ", OW, " x ", H, " m
        : mount_pos == "back" ? str(mount_pad + mount_hole_h + prong_r, " mount behind)")
        : mount_pos == "quarter20" ? str(mount_pad + q20_boss_l, " 1/4\"-20 boss behind)") : "0 mount)"));
 if (!is_fold)
-echo(str("  lens axis z = ", lens_z, "  camera boss length = ", boss_len,
-         "  ribbon bend r = ", cable_r, "  ribbon path = ", cable_path, " mm (slack with ", cable_len, " mm cable: ", cable_len - cable_path, ")"));
+echo(str("  lens axis z = ", lens_z, "  camera boss length = ", boss_len, "  ribbon: ", cable_run_pi, " out, bend UP r = ", cable_r,
+         ", ", cable_run_cam, " up  path = ", cable_path, " mm (slack with ", cable_len, " mm cable: ", cable_len - cable_path, ")"));
 if (is_fold)
-echo(str("  FOLD ", cable_len, " mm: lens z = ", lens_z, "  boss = ", boss_len, "  first bend r = ", cable_r,
+echo(str("  FOLD ", cable_len, " mm: lens z = ", lens_z, "  boss = ", boss_len, "  first bend (up) r = ", cable_r,
          "  folds r = ", fold_r, "  runs x = ", x_run1, " / ", x_run2, " / ", x_run3,
          "  top fold z = ", fold_zt, "  bottom fold z = ", fold_zb, " (outer ", fold_zb - fold_r - fpc_t, ")",
          "  cable range ", fold_len_min, "..", fold_len_max, " mm"));
@@ -566,22 +610,22 @@ module q20_cut() {   // nut pocket from inside + bolt hole (teardrop point -> -Z
 
 // =====================================================================
 //  FOLD CAGE  (cable = "fold"; part of the body)
-//  Two side fences outside the ribbon band, below and above the camera
-//  (the camera slides in from behind between them), with wedge lips that
-//  reach 1.5 mm over the ribbon edges: behind run 1 (keeps the pack off the
-//  heatsink) and behind run 2 (keeps it off the Ethernet jack / PoE pins).
-//  Everything grows from the front wall or the floor at <= 45 deg, so it
-//  prints front face down without support, and nothing sits in the path of
-//  the lid (Pi, heatsink, Ethernet, screw blocks) as it drops on.
+//  Two side fences outside the ribbon band, from the floor up to just under
+//  the camera, tied to the front wall and the floor, each with a wedge lip
+//  that reaches 1.5 mm over the ribbon edge behind run 2 (the rearmost run
+//  below the Pi connector): it keeps the bottom fold and runs 2/3 in their
+//  band and off the heatsink.  Nothing of the cage is at the camera's height
+//  or behind it, so the camera still slides in from behind, and nothing is in
+//  the path of the Pi, heatsink, Ethernet jack or lid screw blocks as the lid
+//  is lowered.  Fences grow from the front wall, lips at 45 deg: printed
+//  front face down without support.
 // =====================================================================
 fen_yl = [fold_y[0] - fen_clr - fen_t, fold_y[0] - fen_clr];   // GPIO-side fence
 fen_yr = [fold_y[1] + fen_clr, fold_y[1] + fen_clr + fen_t];   // USB-C-side fence
-fen_xr = fblk_x - 0.5;                                         // stop short of the lid's front screw block
-z_lo1 = cam_zb - 0.6;                                          // lower cage top
-z_up0 = cam_zt + 1;  z_up1 = ceil_z - 6;                       // upper cage (under the lid rib)
-x_eth = pcb_front + 13.5 + 0.5;  z_eth = pi_z0 + stack_bx[0] - 0.5;   // Ethernet jack front face / bottom
-x_lip2 = x_run2 - fpc_t/2 - 0.3 - lip_t;                       // lips behind run 2
-ztop_r = min(z_lo1, floor_t + fen_xr - x_lip0);                // right lower fence: 45 deg off the floor
+x_lip2 = x_run2 - fpc_t/2 - 0.3 - lip_t;                       // lips behind run 2 (back face)
+z_lo1 = cam_zb - 0.6;                                          // cage top
+assert(!is_fold || x_lip2 > mblk_x + mblk_l + 0.5, "Fold cage hits the mid lid-screw block");
+assert(!is_fold || x_lip2 > pcb_front + cool_h + 0.5, "Fold cage hits the heatsink envelope");
 
 // plate normal to Y from y0 to y0+t, profile pts in (x, z)
 module yplate(y0, t, pts) translate([0, y0 + t, 0]) rotate([90, 0, 0]) linear_extrude(t) polygon(pts);
@@ -592,27 +636,10 @@ module lip(x0, y0, dir, z0, z1)
 
 module fold_cage() {
     fl = floor_t - eps;  fx = front_in + eps;
-    lo_l = [[x_lip0, fl], [fx, fl], [fx, z_lo1], [x_lip0, z_lo1]];
-    lo_r = [[x_lip0, fl], [fen_xr, fl], [fen_xr - (ztop_r - floor_t), ztop_r], [x_lip0, ztop_r]];
-    up_l = [[x_lip0, z_up0], [fx, z_up0], [fx, z_up1], [x_eth, z_up1], [x_eth, z_eth], [x_lip0, z_eth]];
-    up_r = [[x_lip0, z_up0], [fx, z_up0], [fx, z_up1], [x_lip0, z_up1]];
-    z_r1 = z_conn - cable_r - 0.5;                             // top of run 1
-    // fences
-    yplate(fen_yl[0], fen_t, lo_l);
-    yplate(fen_yr[0], fen_t, lo_r);
-    yplate(fen_yl[0], fen_t, up_l);
-    yplate(fen_yr[0], fen_t, up_r);
-    // lips behind run 1 (lower cage)
-    lip(x_lip0, fen_yl[1], +1, fl, z_lo1);
-    intersection() {   // right one follows the 45 deg fence profile
-        lip(x_lip0, fen_yr[0], -1, fl, ztop_r);
-        yplate(fen_yr[0] - lip_d - 1, lip_d + 2, lo_r);
-    }
-    // lips behind run 1 above the camera (up to the first bend)
-    if (z_r1 > z_up0 + 1)
-        for (s = [[fen_yl[1], +1], [fen_yr[0], -1]]) lip(x_lip0, s[0], s[1], z_up0, z_r1);
-    // lips behind run 2 above the camera
-    for (s = [[fen_yl[1], +1], [fen_yr[0], -1]]) lip(x_lip2, s[0], s[1], z_up0, z_up1);
+    prof = [[x_lip2, fl], [fx, fl], [fx, z_lo1], [x_lip2, z_lo1]];
+    yplate(fen_yl[0], fen_t, prof);
+    yplate(fen_yr[0], fen_t, prof);
+    for (s = [[fen_yl[1], +1], [fen_yr[0], -1]]) lip(x_lip2, s[0], s[1], fl, z_lo1);
 }
 
 // =====================================================================
@@ -624,8 +651,8 @@ floor_ko = concat(
     [[btn_xy[0]-4, btn_xy[1]-5.5, btn_xy[0]+8, btn_xy[1]+5.5]],            // button (+ flexure)
     [[led_xy[0]-3, led_xy[1]-3, led_xy[0]+3, led_xy[1]+3]],
     mount_pos == "bottom" ? [[OL - bpad_l - mount_pad - 2, OW/2 - pad_w/2 - mount_pad - 2, OL + 1, OW/2 + pad_w/2 + mount_pad + 2]] : [],
-    is_fold ? [[x_lip0 - 1, fen_yl[0] - 1, front_in, fen_yl[1] + lip_d + 1],      // fold cage feet
-               [x_lip0 - 1, fen_yr[0] - lip_d - 1, fen_xr, fen_yr[1] + 1]] : [],
+    is_fold ? [[x_lip2 - 1, fen_yl[0] - 1, front_in, fen_yl[1] + lip_d + 1],      // fold cage feet
+               [x_lip2 - 1, fen_yr[0] - lip_d - 1, front_in, fen_yr[1] + 1]] : [],
     [[front_in - 1.5, -1, OL + 1, OW + 1]]);
 function hits(r, k) = r[0] < k[2] && r[2] > k[0] && r[1] < k[3] && r[3] > k[1];
 function free(r) = len([for (k = floor_ko) if (hits(r, k)) 1]) == 0;
@@ -734,12 +761,12 @@ module lid() {
             // Pi standoffs on the back wall (teardrop: prints without support)
             for (p = pi_holes)
                 translate([wall - eps, p[0], p[1]]) teardrop_x(so_d, pi_standoff_h + eps);
-            // front lid-screw blocks with 45 deg tops sloping to the side wall
-            for (by = [wall, OW - wall - blk_w])
+            // front (GPIO side) and mid (USB side) lid-screw blocks with 45 deg tops sloping to the side wall
+            for (b = [[fblk_x, wall, blk_l], [mblk_x, OW - wall - blk_w, mblk_l]])
                 hull() {
-                    translate([fblk_x, by, floor_t]) cube([blk_l, blk_w, blk_h]);
-                    translate([fblk_x, by < OW/2 ? wall - eps : OW - wall, floor_t])
-                        cube([blk_l, eps, blk_h + blk_w]);
+                    translate([b[0], b[1], floor_t]) cube([b[2], blk_w, blk_h]);
+                    translate([b[0], b[1] < OW/2 ? wall - eps : OW - wall, floor_t])
+                        cube([b[2], eps, blk_h + blk_w]);
                 }
             // back lid-screw block (USB side) with 45 deg top sloping to the back wall
             hull() {
@@ -747,7 +774,7 @@ module lid() {
                 translate([wall - eps, OW - wall - blk_w, floor_t]) cube([eps, blk_w + eps, blk_h + bblk_l]);
             }
             // rib behind the top edge of the body's front wall
-            translate([front_in - tol - 2, wall - eps, ceil_z - 5]) cube([2, OW - 2*wall + 2*eps, 5 + eps]);
+            translate([front_in - tol - 2, wall - eps, ceil_z - lid_rib_h]) cube([2, OW - 2*wall + 2*eps, lid_rib_h + eps]);
             // RTC battery locating ring (inner face of the USB-side wall), gap for the lead
             if (rtc_battery)
                 translate([bat_c[0], OW - wall + eps, bat_c[1]]) rotate([90,0,0])
@@ -795,7 +822,8 @@ module lid() {
                 in_bat = right && rtc_battery && xr[0] < bat_c[0] + bat_d/2 + 2
                                && zr[1] > bat_c[1] - bat_d/2 - 2 && zr[0] < bat_c[1] + bat_d/2 + 2;
                 in_blk = right && zr[0] < floor_t + blk_h + bblk_l + 1 && xr[0] < wall + bblk_l + 1;
-                if (!in_usbc && !in_bat && !in_blk) vent_slot(vx, 6, z0, 1.8, right);
+                in_mblk = right && zr[0] < floor_t + blk_h + blk_w + 1 && xr[1] > mblk_x - 1 && xr[0] < mblk_x + mblk_l + 1;
+                if (!in_usbc && !in_bat && !in_blk && !in_mblk) vent_slot(vx, 6, z0, 1.8, right);
             }
         }
     }
@@ -844,7 +872,7 @@ module cam_placeholder() {
         cube([housing_dp, cam_housing, cam_housing]);
     color("Black") translate([cam_xf + housing_dp, cam_yc, lens_z]) rotate([0,90,0])
         cylinder(d=nose_d - 0.5, h=lens_len - housing_dp);
-    color("Beige") translate([cam_xb - cam_conn_t, cam_yc - cam_conn_w/2, cam_zt - cam_conn_h])
+    color("Beige") translate([cam_xb - cam_conn_t, cam_yc - cam_conn_w/2, cam_zb])   // connector edge DOWN
         cube([cam_conn_t, cam_conn_w, cam_conn_h]);
 }
 
@@ -855,26 +883,25 @@ module rib_arc(cx, cz, r, a0, a1, w, t)
 module rib_run(x, z0, z1, w, t) translate([x - t/2, cam_yc - w/2, min(z0, z1)]) cube([t, w, abs(z1 - z0)]);
 
 module ribbon_fold(w=fpc_w, t=0.3) {
-    x0 = mipi_top - 3;  x1 = mipi_top + cable_straight_pi;  rc = fold_r + fpc_t/2;
+    x0 = mipi_top - 3;  x1 = mipi_top + cable_run_pi;  rc = fold_r + fpc_t/2;
     color("Orange") {
         translate([x0, cam_yc - w/2, z_conn - t/2]) cube([x1 - x0, w, t]);
-        rib_arc(x1, z_conn - cable_r, cable_r, 0, 90, w, t);           // out of the Pi connector, down
-        rib_run(x_run1, z_conn - cable_r, fold_zb, w, t);              // run 1 down
-        rib_arc(x_run1 + rc, fold_zb, rc, 180, 360, w, t);             // bottom fold
-        rib_run(x_run2, fold_zb, fold_zt, w, t);                       // run 2 up
-        rib_arc(x_run2 + rc, fold_zt, rc, 0, 180, w, t);               // top fold
-        rib_run(x_run3, fold_zt, cam_zt - 3, w, t);                    // run 3 down into the camera
+        rib_arc(x1, z_conn + cable_r, cable_r, -90, 0, w, t);          // out of the Pi connector, bend UP
+        rib_run(x_run1, z_r1, fold_zt, w, t);                          // run 1 up (in front of the Ethernet jack)
+        rib_arc(x_run1 + rc, fold_zt, rc, 0, 180, w, t);               // top fold
+        rib_run(x_run2, fold_zt, fold_zb, w, t);                       // run 2 down
+        rib_arc(x_run2 + rc, fold_zb, rc, 180, 360, w, t);             // bottom fold
+        rib_run(x_run3, fold_zb, cam_zb + 3, w, t);                    // run 3 up into the camera (from below)
     }
 }
 
 module ribbon(w=14, t=0.3) if (is_fold) ribbon_fold(t=t); else ribbon_stub(w, t);
 module ribbon_stub(w=14, t=0.3) {
-    x0 = mipi_top - 3;  x1 = x0 + 3 + cable_straight_pi;
+    x0 = mipi_top - 3;  x1 = mipi_top + cable_run_pi;
     color("Orange") {
         translate([x0, cam_yc - w/2, z_conn - t/2]) cube([x1 - x0, w, t]);
-        translate([x1, cam_yc, z_conn - cable_r]) rotate([90,0,0])
-            rotate_extrude(angle=90) translate([cable_r - t/2, -w/2]) square([t, w]);
-        translate([x_v - t/2, cam_yc - w/2, cam_zt - 3]) cube([t, w, z_conn - cable_r - cam_zt + 3]);
+        rib_arc(x1, z_conn + cable_r, cable_r, -90, 0, w, t);          // bend UP
+        rib_run(x_v, z_conn + cable_r, cam_zb + 3, w, t);              // straight up into the camera
     }
 }
 
@@ -911,16 +938,16 @@ if (part == "body") {
     color("Red", 0.35) translate([pcb_back - 2, ko_z[0], -0.5]) cube([8, ko_z[1] - ko_z[0], 0.4]);
     color("Black") translate([0, 0, 1]) {
         translate([OL + 3, lens_z - 1.5]) text("lens", size=3);
-        translate([OL + 3, cam_zt - 2]) text("camera: FPC connector UP (rotate 180)", size=2.4);
-        if (!is_fold) translate([OL + 3, z_conn - cable_r]) text(str("ribbon, one 90 deg bend r=", cable_r), size=2.4);
+        translate([OL + 3, cam_zb + 1]) text("camera: FPC connector DOWN (upright, no flip)", size=2.4);
+        if (!is_fold) translate([OL + 3, z_conn + cable_r - 2]) text(str("ribbon: one 90 deg bend UP r=", cable_r), size=2.4);
         if (is_fold) {
             translate([OL + 3, fold_zt]) text(str("top fold r=", fold_r), size=2.4);
-            translate([OL + 3, fold_zt - 18]) text(str(cable_len, " mm ribbon: Z-fold, 3 runs"), size=2.4);
+            translate([OL + 3, z_conn - 12]) text(str(cable_len, " mm ribbon: Z-fold, 3 runs (up/down/up)"), size=2.4);
             translate([OL + 3, max(fold_zb, 3)]) text(str("bottom fold r=", fold_r, " (rolls with length)"), size=2.4);
-            translate([OL + 3, 17]) text("cage fences + lips (body)", size=2.4);
+            translate([OL + 3, 32]) text("cage fences + lips (body)", size=2.4);
         }
-        translate([OL + 3, z_conn + 4]) text("Pi 5 MIPI (top-entry)", size=2.4);
-        translate([OL + 3, pi_z0 + 75]) text("USB / Ethernet (covered)", size=2.4);
+        translate([OL + 3, z_conn - 4]) text("Pi 5 MIPI (top-entry)", size=2.4);
+        translate([OL + 3, lens_z - 8]) text("USB / Ethernet (covered)", size=2.4);
         translate([OL + 3, pi_z0 + 20]) text(cooling == "active" ? "Active Cooler" : "passive heatsink envelope", size=2.4);
         translate([OL + 3, 2]) text("microSD slot + button/LED in floor", size=2.4);
         translate([-24, pi_z0 + 45]) text("Pi 5", size=4);

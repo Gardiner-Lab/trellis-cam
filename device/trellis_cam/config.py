@@ -36,10 +36,11 @@ DEFAULTS = {
         # Camera Module 3 full resolution (16:9). Rendered down to 3840x2160 on the desktop.
         "resolution": [4608, 2592],
         "jpeg_quality": 93,
-        # The 3D-printed case (hardware/case) mounts the camera rotated 180 degrees (ribbon
-        # connector up), so both flips are on by default. Set both to false for an upright camera.
-        "hflip": True,
-        "vflip": True,
+        # The Pi 5 case (hardware/case) mounts the camera upright (ribbon connector edge down),
+        # so both flips are off by default. Set both to true for a camera mounted rotated 180
+        # degrees (connector edge up: the Zero 2 W and HQ cases, cases printed before 2026-12-17).
+        "hflip": False,
+        "vflip": False,
         "exposure": {
             "mode": "auto",  # auto | manual
             "exposure_time_us": 20000,

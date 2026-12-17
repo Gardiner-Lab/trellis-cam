@@ -42,8 +42,9 @@ camera:
   # Camera Module 3 full resolution (16:9).
   resolution: [4608, 2592]
   jpeg_quality: 93          # 1-100
-  hflip: true              # both true = rotate 180 degrees (default: the Trellis Cam case mounts
-  vflip: true              # the camera upside down). Set both to false for an upright camera.
+  hflip: false             # both false = upright camera (default: the Pi 5 case mounts it connector
+  vflip: false             # edge down). Both true = rotate 180 degrees (camera connector edge up:
+                           # Zero 2 W / HQ cases, Pi 5 cases printed before 2026-12-17).
 
   # For research timelapses use "manual" (or press "Calibrate & lock" in the web UI)
   # so every frame is shot with identical settings. "Lock only: Exposure / White balance /

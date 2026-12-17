@@ -425,7 +425,7 @@ Count the **long** flashes, then the **short** ones. Long flashes always come fi
 **Only one program can use the camera at a time.** While `trellis-cam` is running, `rpicam-still`, `rpicam-hello` (preview) or your own Picamera2 scripts fail with "camera in use" or "pipeline handler in use" errors. Stop the service before testing by hand, then start it again:
 ```bash
 sudo systemctl stop trellis-cam
-rpicam-still -o test.jpg --rotation 180
+rpicam-still -o test.jpg
 sudo systemctl start trellis-cam
 ```
 `rpicam-hello --list-cameras` only lists the cameras, so it usually works while the service runs. `diagnose.sh` reports `Camera owner` / `Other camera users` if something else holds the camera.
@@ -439,7 +439,7 @@ The last point matters: the service opens the camera **before** it starts the we
 
 **Likely causes (most likely first):**
 1. Ribbon not fully seated at one end, or a latch not closed.
-2. Contacts on the wrong side. At the **Pi 5** end: contacts **away from the flap** (toward the Ethernet jack in this case). At the **camera** end: contacts **toward the camera PCB**.
+2. Contacts on the wrong side. At the **Pi 5** end: contacts **away from the flap**. At the **camera** end: contacts **toward the camera PCB**. With a same-side cable seated this way, the camera hangs **connector edge down** (lens forward), as the case mounts it.
 3. **Folded 200 mm cable:** disturbed while folding or closing the lid, or creased ([§11.6](#folded-cable)).
 4. Wrong cable: the Pi 5 (like the Zero) has the narrow **22-pin** connector, so it needs a 22-pin to 15-pin "Standard–Mini" cable. The 15-to-15 cable in some camera boxes doesn't fit.
 5. Ribbon or connector damaged; a sharp crease ([§11.5](#ribbon-stub)).
@@ -460,7 +460,7 @@ grep -E "camera_auto_detect|dtoverlay" /boot/firmware/config.txt
 - Either CAM/DISP connector works on the Pi 5; the case is designed for the one **nearer the Ethernet jack**, and the software auto-detects it.
 - Make sure `camera_auto_detect=1` is in `/boot/firmware/config.txt` (the default). For a manual overlay use `dtoverlay=imx708` (and `camera_auto_detect=0`).
 - `sudo apt update && sudo apt full-upgrade -y && sudo reboot`.
-- Try another cable. If both ends are seated correctly and it still fails, the cable may have **opposite-side** contacts ([§11.6](#folded-cable), case README open issue 1).
+- Try another cable. If both ends are seated correctly and it still fails, check the cable type: laid flat, both ends' gold contacts must be on the same face (same-side cable). An opposite-side cable also shows up as the camera coming out connector edge **up** when it hangs from the seated cable ([§11.6](#folded-cable), case README *Contacts and cable orientation*).
 
 **When to escalate:** two known-good cables fail on the same board, or `dmesg` shows repeated `timeout` errors on a correctly seated cable.
 
@@ -560,13 +560,13 @@ Captures never overlap: the service waits until the previous one is stored. File
 <a id="image-orientation"></a>
 ### 2.7 Image upside down or mirrored
 
-**Cause:** the Trellis case mounts the camera upside down (connector edge up), so the software rotates every image 180° **by default** (`camera.hflip: true` and `camera.vflip: true`). A camera outside the case (bench test) gives upside-down photos; a camera in the case gives upside-down photos if both flips were turned off.
+**Cause:** the flip settings don't match how the camera is mounted. The Pi 5 case (since 2026-12-17) mounts the camera **connector edge down**, its natural upright orientation, so the default is **no flip** (`camera.hflip: false`, `camera.vflip: false`). A camera mounted **connector edge up** (a Pi 5 case printed before 2026-12-17, the Zero 2 W or HQ case) needs **both on**. After a software update, a `config.yaml` without flip keys follows the new default: a camera still in an old case then shows upside down.
 
-**Fix:** in **Settings → Image**, set **Flip horizontally** and **Flip vertically** to match your mounting: both on for the case, both off for an upright camera. Only one of them on gives a mirror image. The setup wizard's **Framing** step has a **Turn picture 180°** button that does the same. Photos already taken keep their orientation; the renderer doesn't rotate them.
+**Fix:** in **Settings → Image**, set **Flip horizontally** and **Flip vertically** to match your mounting: both off for the current Pi 5 case (connector edge down), both on for a connector-up camera. Only one of them on gives a mirror image. The setup wizard's **Framing** step has a **Turn picture 180°** button that toggles both together. Photos already taken keep their orientation; the renderer doesn't rotate them.
 
 Changing the flips **clears a drawn auto-adjust reference patch** (it pointed at the old image position): `events.csv` gets an `auto_adjust_roi` row with the reason `image flip changed: reference patch cleared, draw it again`. Draw it again ([§16.3](#aa-patch)). It also invalidates a measurement calibration ([§17.4](#profile-invalidated)).
 
-For manual tests with `rpicam-still`, add `--rotation 180`.
+For manual tests with `rpicam-still`, add `--rotation 180` only for a connector-up camera.
 
 <a id="camera-timeout"></a>
 ### 2.8 "Camera not responding — restarting camera" (camera freeze recovery)
@@ -1327,19 +1327,19 @@ If the camera worked on the bench but not after closing the case, the ribbon is 
 <a id="folded-cable"></a>
 ### 11.6 Folded 200 mm cable: camera not detected, or the lid won't close
 
-The `*_fold200.stl` case variant (12 mm deeper) takes the official 150 or 200 mm Standard–Mini cable, folded in a Z over a printed former (fold radius 3 mm). Case README, "fold variant", has the assembly steps with a re-seat check after each.
+The `*_fold200.stl` case variant (11 mm deeper) takes the official 150 or 200 mm Standard–Mini cable, folded in a Z over a printed former (fold radius 3 mm): up from the Pi connector in front of the Ethernet jack, down behind the camera, and up into the camera's connector from below (the camera is mounted connector edge down). Case README, "fold variant", has the assembly steps with a re-seat check after each.
 
 **Camera not detected after folding**
 
 **Likely causes (most likely first):**
 1. A connector was pulled half-out while folding (the fold puts tension on both ends).
-2. **Contact side wrong.** Pi end: contacts **away from the flap** (towards the Ethernet jack). Camera end: contacts **towards the camera PCB**. With an **opposite-side** cable (contacts on opposite faces at the two ends) one end ends up wrong: the fix is **one half-twist**, spread along the long middle run (run 2), never a sharp twist at a connector.
+2. **Contact side wrong.** Pi end: contacts **away from the flap**. Camera end: contacts **towards the camera PCB**. The case needs a **same-side** cable (contacts on the same face at both ends, like the official Standard–Mini cable); with it, the camera hangs connector edge down. An **opposite-side** cable makes one end wrong whatever you do: replace it with a same-side cable (a half twist would also work, but isn't used in this case).
 3. **Crease damage:** folded tighter than the former's radius, pressed flat with a fingernail, or folded more than once at the same place.
 4. A sharp edge on the cable fences cut the insulation (deburr the fences before fitting the cable).
 
 **Checks:** power off; open the case; look at both connectors square-on (no gold showing at the latch edge on the contact side); hold the folded cable against light and look for white lines or kinks; `dmesg | grep -i imx708` after reseating.
 
-**Fix:** reseat both ends with power off; redo the folds over the former, never creasing; apply the half-twist if the contacts end up on the wrong side; replace a creased cable. **Never** connect or disconnect the ribbon with power on.
+**Fix:** reseat both ends with power off; redo the folds over the former, never creasing; replace an opposite-side or creased cable. **Never** connect or disconnect the ribbon with power on.
 
 **The lid won't close: the cable bunches up**
 

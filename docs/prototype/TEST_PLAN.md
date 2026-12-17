@@ -22,7 +22,7 @@ Conventions:
 | Item | Part |
 |---|---|
 | Computer | Raspberry Pi 5, **1 GB** |
-| Camera | Camera Module 3 **Wide** (IMX708, 102° × 67°), mounted rotated 180° (software flips both axes) |
+| Camera | Camera Module 3 **Wide** (IMX708, 102° × 67°), mounted connector edge down, upright (no software flip; changed 2026-12-17, see INC-04) |
 | Case | Bio case `hardware/case/body_wide_fold200_usb_bio.stl` + `lid_wide_fold200_usb_bio.stl` (PETG): folded 200 mm cable, USB-A stick opening, logo on the side, `cooling = passive`, `pwr_button = pin`, back GoPro mount (`mount_pos = back`, `mount_hole_h = 13`; thumb screw finger-tight + ¼ turn) |
 | Cable | Official Standard–Mini **200 mm** 22→15-pin (SC1892), folded in a Z inside the case (`cable = "fold"`, `cable_len = 200`), same-side contacts assumed |
 | Power | Official **15 W** USB-C PSU (5.1 V 3 A) |
@@ -161,6 +161,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **Steps:** lay the 200 mm cable (and the spare) flat and look at both ends. Note on which face the exposed contacts are at each end. Photograph both ends against a ruler.
 - **PASS:** information recorded (the functional verdict is FIT-16 + BRG-04).
 - **Record:** "same-side" or "opposite-side", measured length.
+- **Result so far (2026-12-17, official Standard–Mini 200 mm):** **same-side** (gold contacts on the same face at both ends). With both ends seated (Pi: connector nearer the Ethernet jack, contacts away from the flap; camera: contacts toward the camera PCB), the camera's **connector edge pointed to the microSD end (down)**, the opposite of the first case design (connector up, "no twist needed"). All bends in the case are in one plane and can't change that, so the case was redesigned with the camera connector edge down and the cable entering it from below (case README *Contacts and cable orientation*). Still to record: which way the contacts face at the Pi (toward the Ethernet jack or the HDMI side; with a same-side cable "toward the Ethernet jack" would predict connector up), and that the camera is detected seated this way (FIT-16).
 - **If it fails →** n/a (information only).
 
 #### INC-05 Measure the real Pi 5 against the case's assumed dimensions
@@ -207,7 +208,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** case README assumed `pi_standoff_h`, standoff positions.
 
 #### FIT-04 Camera on the bosses
-- **Steps:** peel the lens film (BUILD.md §3.3). Fit the 15-pin end of the cable first (contacts toward the camera PCB). Slide the camera in from behind between the cage fences, connector edge **up**, lens through the bore; 4 × M2 × 5, snug only.
+- **Steps:** peel the lens film (BUILD.md §3.3). Fit the 15-pin end of the cable first (contacts toward the camera PCB). Check that the camera, hanging from the seated cable lens forward, has its connector edge **down**. Slide the camera in from behind, above the cage fences, connector edge **down**, lens through the bore; 4 × M2 × 5, snug only.
 - **PASS:** lens centred in the bore with visible clearance all round (no rubbing); PCB flat (no visible bow); the Wide's lens tip doesn't protrude past the front face or the window pocket.
 - **Record:** clearance estimate; photo from the front.
 - **If it fails →** `nose_d`, `cam_variant = "wide"` in the .scad.
@@ -217,13 +218,13 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **Purpose:** open issues 1 and 2 (`hardware/case/README.md`). The contact side at the Pi 5 connector, and whether the Zero stub cable works on a Pi 5, have never been checked.
 - **Steps:**
   1. Lid upside down, Pi fastened, case **open**. Lift the flap of the CAM/DISP connector nearer the Ethernet jack.
-  2. Insert the 22-pin end with the contacts **facing away from the flap** (expected: toward the Ethernet jack). Close the flap.
-  3. Check that the cable can make **one** 90° bend down into the camera with the camera's contacts facing its PCB, **without a twist or a fold**.
+  2. Insert the 22-pin end with the contacts **facing away from the flap**. Record which way that is (toward the Ethernet jack or the HDMI side). Close the flap.
+  3. Check that the cable can make **one** 90° bend **up** into the camera (camera connector edge down, cable entering from below) with the camera's contacts facing its PCB, **without a twist or a fold**.
   4. Run BRG-04 (camera detection) in this state before closing the case.
   5. Close the case (FIT-06) and repeat BRG-04 and one capture.
 - **PASS:** cable fits without a twist; camera detected before **and** after closing; no visible crease; slack loop stays clear of the heatsink.
 - **Record:** which face the contacts face at each connector; whether same-side or opposite-side was needed; photo of the bend.
-- **If it fails →** reverse/reseat (BUILD.md §9 table, "no cameras"); if the camera end arrives contacts-away, add one half twist along run 2 (BUILD.md §3.2); TROUBLESHOOTING.md §2.1, §11.5.
+- **If it fails →** reverse/reseat (BUILD.md §9 table, "no cameras"); if the camera comes out connector edge up, the cable is opposite-side: use a same-side cable (BUILD.md §3.2); TROUBLESHOOTING.md §2.1, §11.5.
 
 #### FIT-06 Close the lid: screws, front wall, 4th corner ★
 - **Purpose:** open issues 5 (three lid screws) and 6 (front wall bowing).
@@ -288,25 +289,25 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** `ant_b` in the .scad.
 
 #### FIT-15 Fold200 cable: ribbon width vs the cage (`fpc_w`) ★
-- **Purpose:** case README open issue 12. The cage fences and wedge lips are placed for a 16 mm ribbon (`fpc_w = 16`); they only hold a ribbon ≥ ~14 mm wide.
+- **Purpose:** case README open issue 12. The cage fences and wedge lips (below the camera, lips behind run 2) are placed for a 16 mm ribbon (`fpc_w = 16`); they only hold a ribbon ≥ ~14 mm wide. Needs the redesigned body (camera connector down, 2026-12-17).
 - **Steps:** with calipers, measure the 200 mm cable's width along its long middle section (at 3 points), at the 15-pin end and at the 22-pin end, and its thickness with the shield. Lay the cable in the printed body's cage between the side fences, without folding, and check that both edges sit under the lips.
 - **PASS:** middle-section width ≥ 14 mm and within ± 0.5 mm of `fpc_w` (16); the ribbon slides between the fences without binding; the lips overlap both edges.
 - **Record:** widths (3 points + both ends), thickness, fit in the cage.
 - **If it fails →** re-export with `-D fpc_w=<measured>` (case README *Parameters*, open issue 12); TROUBLESHOOTING.md §11.6.
 
 #### FIT-16 Fold200 cable: contact side and detection before and after folding ★
-- **Purpose:** case README open issue 1 and *Contacts and cable orientation*. Replaces FIT-05 for the fold200 build. The official Standard–Mini cable is assumed same-side; the folds are all in one plane, so no twist should be needed.
+- **Purpose:** case README open issue 1 and *Contacts and cable orientation*. Replaces FIT-05 for the fold200 build. **Finding (2026-12-17, first build attempt on the old body):** the cable is same-side, and seated by the rules it delivers the camera connector edge **down**; the old body (connector up) could only be met with a half twist, so the case was redesigned (connector down, Z-fold up / down / up into the camera from below). Run this test on the redesigned body.
 - **Steps:** follow `hardware/case/README.md`, fold variant, *Assembly* steps 2–8:
   1. Lay the cable flat: both ends' gold contacts face the same way (INC-04)?
-  2. Pi end: contacts **away from the flap** (toward the Ethernet jack). Camera end: contacts **toward the camera PCB**.
+  2. Pi end: contacts **away from the flap** (record: toward the Ethernet jack or the HDMI side). Camera end: contacts **toward the camera PCB**. The camera, hanging from the cable lens forward, must have its connector edge **down**.
   3. Before folding: `$ rpicam-hello --list-cameras` (BRG-04).
-  4. Form the Z over the ~6 mm former (runs 3, 2, 1), close the lid slowly, and repeat BRG-04 + `rpicam-still -o test.jpg` with the lid resting on; then again with the 3 × M3 fastened.
-- **PASS:** `imx708_wide` detected before folding, after closing and after screwing; no half-twist needed (or, if one was needed, it is spread along run 2 and recorded); the lid closes without force; no crease.
-- **Record:** contact face at each end; same-side or opposite-side; twist yes/no; number of re-dresses needed; photos of the folds before closing.
+  4. Form the Z over the ~6 mm former (run 3 down from the camera, bottom fold, run 2 up in front of the lips, top fold, run 1 down to the Pi), close the lid slowly and straight, and repeat BRG-04 + `rpicam-still -o test.jpg` with the lid resting on; then again with the 3 × M3 fastened.
+- **PASS:** `imx708_wide` detected before folding, after closing and after screwing; camera connector edge down with no twist; the lid lowers straight on without force (nothing catches on the camera or the cage); no crease.
+- **Record:** contact face at each end; same-side or opposite-side; connector edge up or down; number of re-dresses needed; photos of the folds before closing.
 - **If it fails →** TROUBLESHOOTING.md §11.6, §2.1; re-seat checks in case README step 9.
 
 #### FIT-17 Fold200 cable: torch check through the floor vents
-- **Purpose:** the bottom fold must stay round and clear of the heatsink after closing (case README open issue 12, "Thickness and spring-back").
+- **Purpose:** the bottom fold must stay round and clear of the heatsink after closing (case README open issue 12, "Thickness and spring-back"). In the redesigned case (2026-12-17) the bottom fold joins run 2 and run 3 below the camera, ~3 mm above the floor with 200 mm; also check that run 1 (above the cage, in front of the Ethernet jack) hasn't wandered sideways (through the USB-A opening).
 - **Steps:** case closed and screwed. Shine a torch up through the floor vents under the cable pack. Repeat after 24 h, after THM-05 and at the end of Phase 8.
 - **PASS:** bottom fold visible, round (not flattened or creased) and not touching the heatsink at every check; camera still detected (Status → Camera "Camera Module").
 - **Record:** photo through the vents at each check; any movement of the pack.
@@ -383,7 +384,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 
 #### BRG-05 `rpicam-still` test photo
 - **Steps:** `$ rpicam-hello -t 5000` (no errors), then `$ rpicam-still -o test.jpg` and `$ rpicam-still --rotation 180 -o test_rot.jpg`. `PS> scp USER@<pi>:test*.jpg .`
-- **PASS:** both files open; `test.jpg` is upside down in the case, `test_rot.jpg` the right way up; sharp centre; normal colours.
+- **PASS:** both files open; in the redesigned case (camera connector edge down) `test.jpg` is the right way up and `test_rot.jpg` upside down; sharp centre; normal colours.
 - **Record:** file sizes, observations.
 - **If it fails →** TROUBLESHOOTING.md §2.
 
@@ -435,7 +436,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** TROUBLESHOOTING.md §2.3 (report with `dpkg -l python3-picamera2` and a sample JPEG).
 
 #### CAM-03 Orientation in the case ★
-- **Steps:** case closed, defaults `hflip: true`, `vflip: true`. Put the scale bar (with handwritten text) in view, top of the sheet toward the top of the case (the USB/Ethernet end). Check live view, the JPEG and the thumbnail. Then untick **Flip horizontally** only and **Save settings**: the image must mirror. Restore.
+- **Steps:** case closed, defaults `hflip: false`, `vflip: false` (redesigned case, camera connector edge down; an old `config.yaml` that sets both `true` must be changed first). Put the scale bar (with handwritten text) in view, top of the sheet toward the top of the case (the USB/Ethernet end). Check live view, the JPEG and the thumbnail. Then untick **Flip horizontally** only and **Save settings**: the image must mirror. Restore.
 - **PASS:** text readable (not mirrored), top of the scene at the top of the image, in all three views; toggling a flip changes the next photo; `events.csv` logs both changes.
 - **Record:** observation; note what "top" means on the mounted case (for Phase 7 and the docs).
 - **If it fails →** TROUBLESHOOTING.md §2.7.
@@ -1081,7 +1082,7 @@ Also required: no open **S1** issue; every **S2** issue has a fix or a documente
 |---|---|---|
 | Cooling | Passive heatsink (default) vs official Active Cooler (`cooling = "active"`, reprint) | THM-01–05, SOAK-03, ambient of the real site |
 | PSU | Keep 15 W vs 27 W | PWR-07, BRG-03 |
-| Camera cable | 200 mm folded, same-side (current) vs opposite-side with a half-twist vs 38 mm stub | FIT-15, FIT-16, FIT-17, BRG-04, INC-04 |
+| Camera cable | 200 mm folded, same-side (current, camera connector edge down) vs 38 mm stub (an opposite-side cable doesn't suit the case) | FIT-15, FIT-16, FIT-17, BRG-04, INC-04 |
 | Case changes | `sd_gap`/scoop, `prong_t`/`prong_gap`, `tol`, standoffs, LED hole, `fpc_w`, label faces, any measured dimension | INC-05, FIT-01–18, MNT-01–04 |
 | Camera for 1 m | Wide at 30–40 cm (recommended) vs standard CM3 at 55–60 cm vs HQ + 2.8–12 mm at 1 m | IMG-01–05 (px/mm, distortion, coverage), user's required resolution per seedling |
 | Default averaging N | 1 / 4 / 8 | CAM-12 (noise ratio, time, RAM), THM-03 |

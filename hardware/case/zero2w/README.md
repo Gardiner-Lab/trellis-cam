@@ -40,7 +40,8 @@ openscad -o preview.png -D 'part="assembly"' -D cutaway=true trellis_case.scad
 ```
 
 * The Pi hangs from the lid ceiling on M2.5 standoffs, component side down. The camera sits below it, on the front wall.
-* **The camera is mounted rotated 180° (FPC connector at the top), so the image must be rotated 180° in software.** The Trellis Cam software does this by default (`camera.hflip: true` and `camera.vflip: true` in `device/config.example.yaml`; set both to `false` for an upright camera outside this case).
+* **The camera is mounted rotated 180° (FPC connector at the top), so the image must be rotated 180° in software.** Set `camera.hflip: true` and `camera.vflip: true` in `config.yaml` (or tap **Turn picture 180°** in the setup wizard). Since 2026-12-17 the software default is `false`, because the Pi 5 case now mounts its camera upright.
+  * **Cable orientation, not re-checked:** the Pi 5 prototype build found that its same-side cable delivers the camera connector edge *down* (the Pi 5 case was redesigned). This Zero case uses a different connector (side-entry, contacts toward the Pi PCB) and the 38 mm stub, and its connector-up layout follows from those; the Pi 5 finding doesn't carry over directly. Before closing, check that the camera, hanging from the seated cable lens forward, has its connector edge **up**.
   * rpicam-apps (manual tests): `--rotation 180`
   * Picamera2: `Transform(hflip=1, vflip=1)`
 

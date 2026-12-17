@@ -82,7 +82,7 @@ ECHO_VARS = ["OL", "OW", "H", "cam_holes", "cam_xf", "cam_xb", "boss_len", "fron
              "m3_insert_depth", "m3_clear_d", "window_d", "window_t", "pocket_dp", "cam_fix", "pi_fix",
              "lid_fix", "mount_pos", "mount_prongs", "mount_hole_d", "mount_hole_h", "is_bio", "usb_a_cutout",
              "rtc_battery", "cooling", "hs_h", "hs_b", "mipi_bx", "mipi_cy", "usb3_by", "usb_up_cz", "stack_bx",
-             "bat_b", "eth_by", "back_off", "x_lip0", "cam_h", "cam_w", "lens_len", "boss_d_ins"]
+             "bat_b", "eth_by", "back_off", "cam_h", "cam_w", "lens_len", "boss_d_ins"]
 
 
 def sha(data: bytes, n=12) -> str:
@@ -160,7 +160,7 @@ def points(G):
     b_order = sorted(range(4), key=lambda i: (-ph[i][1], ph[i][0]))
     for n, i in enumerate(b_order):
         P[f"B{n + 1}"] = [G["pcb_back"], ph[i][0], ph[i][1]]
-    # C1 front GPIO side, C2 front USB-C side, C3 back USB-C side (lid_screws order in the .scad)
+    # C1 front GPIO side, C2 middle of the USB-C side, C3 back USB-C side (lid_screws order in the .scad)
     for i in range(3):
         P[f"C{i + 1}"] = [ls[i][0], ls[i][1], G["floor_t"]]
         P[f"F{i + 1}"] = [ls[i][0], ls[i][1], 0.0]          # floor clearance hole (underside)
@@ -178,7 +178,6 @@ def points(G):
     P["usba"] = [G["pcb_front"] + G["usb_up_cz"], u_y, H]
     P["stick"] = [G["pcb_front"] + G["usb_up_cz"], u_y, H + 15]
     P["cage"] = [G["x_run2"], G["cam_yc"] - G["fpc_w"] / 2 - 1.3, 12.0]
-    P["cage_up"] = [G["x_run2"], G["cam_yc"] - G["fpc_w"] / 2 - 1.3, G["cam_zt"] + 14]
     P["front_top"] = [G["front_in"] + 1.5, OW / 2, G["ceil_z"] - 0.5]
     P["rib"] = [G["front_in"] - 1.5, 15.0, G["ceil_z"] - 3]
     P["backwall"] = [G["wall"], OW / 2, H / 2 + 20]
@@ -204,14 +203,15 @@ def points(G):
     P["pi_sd_end"] = [G["pcb_back"], y, z]
     y, z = pm(84, 28)
     P["pi_top_end"] = [G["pcb_front"], y, z]
-    P["cam_conn"] = [G["cam_xb"] - 3.2, G["cam_yc"], G["cam_zt"] - 2]
+    P["cam_conn"] = [G["cam_xb"] - 3.2, G["cam_yc"], G["cam_zb"] + 2]
     P["cam_lens"] = [G["cam_xf"] + 6, G["cam_yc"], G["lens_z"]]
     # ribbon path (Z-fold)
-    P["run1"] = [G["x_run1"], G["cam_yc"], (G["fold_zb"] + G["z_conn"] - G["cable_r"]) / 2]
-    P["run2"] = [G["x_run2"], G["cam_yc"], (G["fold_zb"] + G["fold_zt"]) / 2 + 12]
-    P["run3"] = [G["x_run3"], G["cam_yc"], (G["fold_zt"] + G["cam_zt"]) / 2]
-    P["fold_top"] = [G["x_run2"] + G["fold_r"], G["cam_yc"], G["fold_zt"] + G["fold_r"]]
-    P["fold_bot"] = [G["x_run1"] + G["fold_r"], G["cam_yc"], G["fold_zb"] - G["fold_r"]]
+    # (camera connector DOWN: run 1 up from the Pi, top fold, run 2 down, bottom fold, run 3 up into the camera)
+    P["run1"] = [G["x_run1"], G["cam_yc"], (G["z_conn"] + G["cable_r"] + G["fold_zt"]) / 2]
+    P["run2"] = [G["x_run2"], G["cam_yc"], (G["fold_zb"] + G["fold_zt"]) / 2 - 8]
+    P["run3"] = [G["x_run3"], G["cam_yc"], (G["fold_zb"] + G["cam_zb"]) / 2]
+    P["fold_top"] = [G["x_run1"] + G["fold_r"], G["cam_yc"], G["fold_zt"] + G["fold_r"]]
+    P["fold_bot"] = [G["x_run2"] + G["fold_r"], G["cam_yc"], G["fold_zb"] - G["fold_r"]]
     return P
 
 
@@ -264,7 +264,7 @@ def views(G):
         View("s_rtc", f'difference(){{ lid_part("{hi}"); color("{hi}") translate([-10,-10,-10]) cube([80, 12.6, 120]); }} '
                       f'rtc_cell(9);', [16, 40, 36, 80, 0, 8, 250], marks=pick("bat", "usbc")),
         View("s_camera", f'body_part("{hi}"); camera_board(22); screws_A(40, "#7a7f86");',
-             [24, 40, 36, 58, 0, 228, 330], marks=pick(*A, "cage", "cage_up", "cam_conn")),
+             [24, 40, 36, 58, 0, 228, 330], marks={**pick(*A, "cage"), **shift(P, -22, "cam_conn")}),
         View("s_fold", f'difference(){{ union(){{ body_part("{hi}"); lid_part("#b9cfe0"); }} '
                        f'color("{hi}") translate([-30, {G["cam_yc"] + G["fpc_w"] / 2 + 1.5}, -30]) cube([120, 60, 160]); }} '
                        f'pi_board(); camera_board(); ribbon_z();',

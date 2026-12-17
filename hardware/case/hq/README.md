@@ -71,7 +71,9 @@ openscad -o preview_section.png --imgsize=1400,1100 --viewall --autocenter --pro
 
 The HQ board is mounted **connector edge (and tripod tab) toward the case top**, which is rotated 180° from its natural "tripod tab down, cable out the bottom" orientation. The CM3 in the main case is rotated the same way.
 
-**Software: keep `camera.hflip: true` and `camera.vflip: true`** (the main config default; no change).
+**Software: set `camera.hflip: true` and `camera.vflip: true`** (since 2026-12-17 the main config default is `false`, for the redesigned CM3 case; tap **Turn picture 180°** in the setup wizard).
+
+**⚠ Unverified cable orientation.** This case still uses the first CM3 design's path (one bend *down* into the connector at the top). The CM3 prototype build (2026-12-17) showed that the official same-side cable, seated by the rules, delivers the camera connector edge **down**, so the CM3 case was redesigned. The same is likely here with a same-side cable. Before printing, seat the 38 mm cable on the Pi 5 and the HQ board and check which way the HQ board's connector edge points when it hangs lens forward. If it's down, this case needs the same redesign (camera connector down, cable entering from below).
 * rpicam-apps: `--rotation 180`.
 * Picamera2: `Transform(hflip=1, vflip=1)`.
 

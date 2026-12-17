@@ -734,10 +734,15 @@ class TestWithMockCamera(unittest.TestCase):
         self.assertIn("LensPosition", md)
 
     def test_mock_override_changes_blur(self):
+        # The same zone of the *scene* (the mock's texture is uneven across the frame), whichever
+        # way camera.vflip turns the image: image row 0 when flipped, row 2 when not.
+        row = 2 if self.camera._cam_cfg.get("vflip") else 0
+        def zone():
+            return ft.zone_sharpness(ft.to_luma(self.camera.preview_image(640)[0]), 3)[2 - row][1]
         self.camera.set_lens_override(2.1)
-        sharp = ft.zone_sharpness(ft.to_luma(self.camera.preview_image(640)[0]), 3)[0][1]
+        sharp = zone()
         self.camera.set_lens_override(3.5)
-        soft = ft.zone_sharpness(ft.to_luma(self.camera.preview_image(640)[0]), 3)[0][1]
+        soft = zone()
         self.camera.set_lens_override(None)
         self.assertLess(soft, 0.5 * sharp)
 

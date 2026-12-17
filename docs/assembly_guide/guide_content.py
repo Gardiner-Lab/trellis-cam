@@ -109,18 +109,15 @@ def pi_conn_svg(width_mm=84):
     out.append('<rect x="4" y="30" width="76" height="3" fill="#1f7a3a"/>')  # PCB
     out.append(t(6, 38, "Pi 5 board (component side up)", 2.3, fill=MUTED))
     out.append('<rect x="34" y="22" width="12" height="8" fill="#d9c08f" stroke="#8a7650" stroke-width="0.3"/>')  # connector
-    # flap (opened), on the HDMI side = left
+    # flap (opened)
     out.append('<path d="M34,22 L28,13 L30,12 L35.5,21 Z" fill="#333"/>')
     out.append(t(27, 10, "black flap (lift it)", 2.3, "end"))
-    # ribbon going in from top, contacts on the right (toward Ethernet)
+    # ribbon going in from top, contacts on the side away from the flap
     out.append(f'<rect x="39" y="3" width="1.2" height="25" fill="{RIB}"/>')
     out.append(f'<rect x="40.2" y="18" width="0.7" height="10" fill="{GOLD}"/>')
     out.append(f'<line x1="44" y1="18" x2="56" y2="18" stroke="{INK}" stroke-width="0.3"/>')
     out.append(t(57, 17, "gold contacts face", 2.4, weight="bold"))
     out.append(t(57, 20.2, "AWAY from the flap", 2.4, weight="bold"))
-    out.append('<rect x="69" y="22" width="13" height="8" fill="#bbb" stroke="#888" stroke-width="0.3"/>')
-    out.append(t(75.5, 27, "Ethernet", 2.2, "middle"))
-    out.append(t(48, 28.5, "= toward Ethernet →", 2.3, fill=MUTED))
     out.append(f'<line x1="39.6" y1="1" x2="39.6" y2="6" stroke="#b42318" stroke-width="0.6" marker-end="url(#ah)"/>')
     out.append(t(43, 6, "push in square, close flap, tug gently", 2.3))
     out.append("</svg>")
@@ -128,20 +125,22 @@ def pi_conn_svg(width_mm=84):
 
 
 def cam_conn_svg(width_mm=84):
-    out = [svg_open(84, 40, width_mm), '<g transform="translate(14,0)">']
+    """Side view of the camera as mounted: connector at the BOTTOM, ribbon entering from below."""
+    out = [svg_open(84, 46, width_mm), '<g transform="translate(14,0)">']
     out.append('<rect x="30" y="4" width="3" height="32" fill="#2c4fa8"/>')   # camera PCB, side view
-    out.append(t(31.5, 39.5, "camera PCB", 2.3, "middle", fill=MUTED))
-    out.append('<rect x="21" y="6" width="9" height="6" fill="#d9c08f" stroke="#8a7650" stroke-width="0.3"/>')  # connector
-    out.append('<rect x="33" y="17" width="5" height="9" fill="#333"/>')  # lens housing
-    out.append('<rect x="38" y="19" width="4" height="5" fill="#111"/>')
-    out.append(t(44, 22.5, "lens → front", 2.3))
-    out.append(f'<rect x="25.2" y="5" width="1.2" height="32" fill="{RIB}"/>')
-    out.append(f'<rect x="26.4" y="6.5" width="0.7" height="5" fill="{GOLD}"/>')
-    out.append(t(19, 17, "15-pin end: gold", 2.4, "end", "bold"))
-    out.append(t(19, 20.2, "contacts TOWARD", 2.4, "end", "bold"))
-    out.append(t(19, 23.4, "the camera PCB", 2.4, "end", "bold"))
-    out.append(f'<line x1="20" y1="18" x2="26.6" y2="10" stroke="{INK}" stroke-width="0.3"/>')
-    out.append(t(17, 3.2, "latch at the top (connector edge UP in the case)", 2.2, fill=MUTED))
+    out.append(t(36, 7, "camera PCB", 2.3, fill=MUTED))
+    out.append('<rect x="21" y="28" width="9" height="6" fill="#d9c08f" stroke="#8a7650" stroke-width="0.3"/>')  # connector
+    out.append('<rect x="33" y="13" width="5" height="9" fill="#333"/>')  # lens housing
+    out.append('<rect x="38" y="15" width="4" height="5" fill="#111"/>')
+    out.append(t(44, 18.5, "lens → front", 2.3))
+    out.append(f'<rect x="25.2" y="28.5" width="1.2" height="17.5" fill="{RIB}"/>')
+    out.append(f'<rect x="26.4" y="28.5" width="0.7" height="5" fill="{GOLD}"/>')
+    out.append(t(19, 13, "15-pin end: gold", 2.4, "end", "bold"))
+    out.append(t(19, 16.2, "contacts TOWARD", 2.4, "end", "bold"))
+    out.append(t(19, 19.4, "the camera PCB", 2.4, "end", "bold"))
+    out.append(f'<line x1="20" y1="20" x2="26.6" y2="30" stroke="{INK}" stroke-width="0.3"/>')
+    out.append(t(36, 40, "latch at the BOTTOM: connector", 2.2, fill=MUTED))
+    out.append(t(36, 43, "edge DOWN, cable from below", 2.2, fill=MUTED))
     out.append("</g></svg>")
     return "".join(out)
 
@@ -168,45 +167,45 @@ def zfold_svg(G, width_mm=92):
              f'stroke="#7d93ad" stroke-width="0.35" stroke-dasharray="1.2 0.8"/>')
     o.append(f'<rect x="{X(G["pcb_front"] + 4.1)}" y="{Y(G["z_conn"] + 1.5)}" width="4.1" height="3" fill="#d9c08f"/>')
     o.append(f'<rect x="{X(G["cam_xf"])}" y="{Y(G["cam_zt"])}" width="1.12" height="{G["cam_zt"] - G["cam_zb"]}" fill="#2c4fa8"/>')
-    o.append(f'<rect x="{X(G["cam_xb"])}" y="{Y(G["cam_zt"])}" width="3.2" height="5.7" fill="#d9c08f"/>')
+    o.append(f'<rect x="{X(G["cam_xb"])}" y="{Y(G["cam_zb"] + 5.7)}" width="3.2" height="5.7" fill="#d9c08f"/>')
     o.append(f'<rect x="{X(G["cam_xf"] + 4)}" y="{Y(G["lens_z"] + 5.4)}" width="4" height="10.8" fill="#444"/>')
     r1, r2, r3 = G["x_run1"], G["x_run2"], G["x_run3"]
     zb, zt, zc, cr = G["fold_zb"], G["fold_zt"], G["z_conn"], G["cable_r"]
     rc = G["fold_r"] + 0.15
-    x1 = G["mipi_top"] + 1.5
+    x1 = r1 - cr                          # end of the straight run out of the Pi connector
     d = (f'M{X(G["mipi_top"] - 3)},{Y(zc)} L{X(x1)},{Y(zc)} '
-         f'A{cr},{cr} 0 0 0 {X(r1)},{Y(zc - cr)} L{X(r1)},{Y(zb)} '
-         f'A{rc},{rc} 0 0 1 {X(r2)},{Y(zb)} L{X(r2)},{Y(zt)} '
-         f'A{rc},{rc} 0 0 0 {X(r3)},{Y(zt)} L{X(r3)},{Y(G["cam_zt"] - 3)}')
+         f'A{cr},{cr} 0 0 1 {X(r1)},{Y(zc + cr)} L{X(r1)},{Y(zt)} '
+         f'A{rc},{rc} 0 0 0 {X(r2)},{Y(zt)} L{X(r2)},{Y(zb)} '
+         f'A{rc},{rc} 0 0 1 {X(r3)},{Y(zb)} L{X(r3)},{Y(G["cam_zb"] + 3)}')
     o.append(f'<path d="{d}" fill="none" stroke="{RIB}" stroke-width="1.1" stroke-linejoin="round"/>')
-    for cx, cz in ((r1 + rc, zb), (r2 + rc, zt)):
+    for cx, cz in ((r1 + rc, zt), (r2 + rc, zb)):
         o.append(f'<circle cx="{X(cx)}" cy="{Y(cz)}" r="3" fill="none" stroke="#8b5a2b" stroke-width="0.45" stroke-dasharray="0.9 0.6"/>')
 
     def badge(x, z, n):
         o.append(f'<circle cx="{X(x)}" cy="{Y(z)}" r="2.6" fill="#2b8040"/>')
         o.append(t(X(x), Y(z) + 0.95, str(n), 2.7, "middle", "bold", "white"))
-    badge(r3 + 3.8, 70, 1)
-    badge(r2 + rc, zt + 7.0, 2)
-    badge(r2 + rc, 60, 3)
-    badge(r1 + rc, zb + 7.5, 4)
-    badge(r1 - 3.4, (zb + zc - cr) / 2 - 4, 5)
+    badge(r3 + 3.8, (zb + G["cam_zb"]) / 2, 1)          # run 3 (down from the camera)
+    badge(r2 + rc, zb + 7.5, 2)                          # bottom fold
+    badge(r2 + rc, (zb + G["cam_zb"]) / 2 + 12, 3)       # run 2 (up)
+    badge(r1 + rc, zt - 7.0, 4)                          # top fold
+    badge(r1 + rc, (zc + cr + zt) / 2 - 6, 5)            # run 1 (down to the Pi)
 
     def lab(x, z, s, zl=None):
         zl = z if zl is None else zl
         o.append(f'<line x1="{X(x)}" y1="{Y(z)}" x2="{L - 1}" y2="{Y(zl)}" stroke="{MUTED}" stroke-width="0.22"/>')
         for i, line in enumerate(s.split("\n")):
             o.append(t(L - 1.6, Y(zl) - 0.6 + i * 2.7, line, 2.3, "end"))
-    lab(r2 + rc, zt + 3, "Ø6 former\n(top fold)", zt + 1)
-    lab(G["cam_xb"] - 1.6, G["cam_zt"] - 2, "camera,\nconnector UP", G["cam_zt"] + 4)
+    lab(r1 + rc, zt + 3, "Ø6 former\n(top fold)", zt + 1)
+    lab(G["cam_xb"] - 1.6, G["cam_zb"] + 2, "camera,\nconnector DOWN", G["cam_zb"] - 4)
     lab(G["cam_xf"] + 6, G["lens_z"], "lens", G["lens_z"] - 2)
-    lab(r1 + rc, zb - 3, "Ø6 former\n(bottom fold)", 12)
+    lab(r2 + rc, zb - 3, "Ø6 former\n(bottom fold)", 12)
     o.append(t(X(G["pcb_back"]) + 2.2, Y(pz1) + 0.5, "Pi 5", 2.4, "start", "bold"))
     o.append(t(X(G["pcb_front"]) - 0.4, Y(zc) - 2.6, "CAM/DISP", 1.9, "end"))
     o.append(t(X(G["pcb_front"] + G["hs_h"]) + 0.6, Y(pz0 + 9), "heatsink", 1.9, fill="#5b6f88"))
     o.append(t(X(OL / 2), Y(-3.2), "front (lens)  ←   seen from the USB-C side   →  back", 2.2, "middle", fill=MUTED))
-    yy = Y(zb + 40)
-    o.append(f'<line x1="{X(r1)}" y1="{yy}" x2="{X(r2)}" y2="{yy}" stroke="{INK}" stroke-width="0.25"/>')
-    o.append(t(X((r1 + r2) / 2), yy - 1, f"{r2 - r1:.1f}", 2.0, "middle"))
+    yy = Y(zb + 18)
+    o.append(f'<line x1="{X(r2)}" y1="{yy}" x2="{X(r3)}" y2="{yy}" stroke="{INK}" stroke-width="0.25"/>')
+    o.append(t(X((r2 + r3) / 2), yy - 1, f"{r3 - r2:.1f}", 2.0, "middle"))
     o.append("</svg>")
     return "".join(o)
 
@@ -324,7 +323,7 @@ def build_pages(c):
 <td>Pi standoffs on the lid's back wall (horizontal in use)</td><td>Ø{f1(G['m25_insert_d'])} × {f1(G['m25_insert_depth'])} deep</td>
 <td>lid <b>on its back wall</b>, standoffs up</td><td>230 °C</td><td>M2.5 × 6</td></tr>
 <tr><td>{ic('M3', 18)}</td><td><b>C1–C3</b></td><td>M3 × 5.7<br><span class="small">RX-M3x5.7, OD ≈ 4.6</span></td><td>3</td>
-<td>lid screw blocks: C1 front GPIO side, C2 front USB-C side, C3 back USB-C side</td><td>Ø{f1(G['m3_insert_d'])} × {f1(G['m3_insert_depth'])} deep</td>
+<td>lid screw blocks: C1 front GPIO side, C2 middle of the USB-C side, C3 back USB-C side</td><td>Ø{f1(G['m3_insert_d'])} × {f1(G['m3_insert_depth'])} deep</td>
 <td>lid <b>on its top</b> (open side up)</td><td>230 °C</td><td>M3 × 8 from under the floor</td></tr>
 </table>"""
     p3 = f"""
@@ -339,7 +338,7 @@ letter tells you the size. This case has no other inserts (the GoPro mount uses 
 </div>
 <div class="two fig2">
 <div><h3>{ic('M3', 15)} Lid: C1–C3 · 3 × M3 × 5.7</h3>
-{fig(c['meta'], 'map_lid_C', c_call, 56, pad=(12, 4, 12, 4), caption="Lid from below, looking into the open bottom; front (lens) edge at the top. C1 front GPIO side, C2 front USB-C side, C3 back USB-C side.")}</div>
+{fig(c['meta'], 'map_lid_C', c_call, 56, pad=(12, 4, 12, 4), caption="Lid from below, looking into the open bottom; front (lens) edge at the top. C1 front GPIO side, C2 middle of the USB-C side, C3 back USB-C side.")}</div>
 <div class="mapnote">
 <p><b>Read the map like this</b></p>
 <p>{ic('M2', 14)} <b>A</b> = M2 (smallest) → the camera.<br>{ic('M25', 14)} <b>B</b> = M2.5 → the Pi.<br>{ic('M3', 14)} <b>C</b> = M3 → closes the lid.</p>
@@ -402,10 +401,10 @@ An M3 insert in a B hole won't take the Pi screws; an M2.5 in a C hole won't tak
     p6 = panel(3, "Check the cable, then plug the 22-pin end into the Pi",
                "<ol><li>Lay the 200 mm cable flat: <b>both</b> gold contact strips should face up (same-side cable). Handle it by the edges.</li>"
                "<li>On the CAM/DISP connector <b>nearer the Ethernet jack</b>, lift the black flap.</li>"
-               "<li>Slide the <b>narrow 22-pin end</b> in, gold contacts <b>away from the flap</b> (toward the Ethernet jack), straight and fully.</li>"
+               "<li>Slide the <b>narrow 22-pin end</b> in, gold contacts <b>away from the flap</b>, straight and fully.</li>"
                "<li>Close the flap until it clicks; tug gently. No gold visible at the latch edge.</li></ol>",
                cable_check_svg(80) + pi_conn_svg(80), "200 mm Standard–Mini cable, Pi 5",
-               ["If a contact strip faces down on one end, your cable is opposite-side: see BUILD.md 3.2 (one gentle half twist in the middle run later; no extra fold)."]) + panel(
+               ["If a contact strip faces down on one end, your cable is opposite-side: it won't fit this case. Use a same-side cable (BUILD.md 3.2)."]) + panel(
         4, "Pi into the lid · 4 × M2.5 × 6 into B1–B4",
         "<ol><li>Turn the lid upside down (or lay it on its back, propped clear of the fingers).</li>"
         "<li>Lay the Pi on the four standoffs: <b>components facing you</b>, <b>microSD end toward the open bottom</b>, "
@@ -429,13 +428,13 @@ An M3 insert in a B hole won't take the Pi screws; an M2.5 in a C hole won't tak
                ["Never enable charging (<code>--rtc</code>) with a non-rechargeable CR2032."]) + panel(
         6, "Camera into the body · 4 × M2 × 5 into A1–A4",
         "<ol><li>Peel the lens film. Open the camera's latch and slide in the <b>wide 15-pin end</b>, contacts <b>toward the camera PCB</b>; close the latch.</li>"
-        "<li>With the lid (and Pi) lying next to the body, slide the camera in <b>from behind</b>, <b>connector edge UP</b>, between the lower and upper cage fences, lens through the bore.</li>"
+        "<li>Check: hanging from the cable, lens forward, the camera's <b>connector edge points DOWN</b>. With the lid (and Pi) lying next to the body, slide the camera in <b>from behind</b>, <b>connector edge DOWN</b>, above the cage fences, lens through the bore.</li>"
         "<li>Fasten with 4 × M2 × 5. <b>Snug only</b>: the PCB is thin and the bosses are thin.</li></ol>",
-        fig(c['meta'], 's_camera', [("A1", "A1", -9, -6, "M2"), ("A3", "A3", -9, 5, "M2"), ("cam_conn", "connector\nedge UP", 12, -8, "note"),
-                                    ("cage_up", "upper fence", 12, -12, "note"), ("cage", "lower fence", 12, 6, "note")], 50, pad=(14, 12, 22, 6))
+        fig(c['meta'], 's_camera', [("A1", "A1", -9, -6, "M2"), ("A3", "A3", -9, 5, "M2"), ("cam_conn", "connector\nedge DOWN", 12, -6, "note"),
+                                    ("cage", "cage fences", 12, 6, "note")], 50, pad=(14, 12, 22, 6))
         + cam_conn_svg(66),
         f"camera, {sc('M2')} 4 × M2 × 5, PH0 screwdriver",
-        ["Upside-down camera = image upside down AND a twisted cable. Connector edge goes UP (the software already rotates the image 180°)."])
+        ["Connector edge goes DOWN (the camera's natural upright way; no software flip). If it comes out connector edge UP, the cable is opposite-side or a contact side is wrong: re-check step 3."])
     pages.append(("Steps 5–6", p7, ""))
 
     p8 = (f"""<div class="panel test"><div class="ph"><span class="sn">7</span><h3>Test before folding</h3></div><div class="pb1">
@@ -445,11 +444,11 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
 <p>Not found? <b>Shut down and unplug first</b>, then re-seat both cable ends (contacts, latches). Only fold once the camera is found.</p></div></div>"""
           + panel(8, "Fold the 200 mm cable into a Z (around a Ø6 mm former)",
                   "<p>Work from the camera toward the back. Every fold goes <b>around the former</b>, never pinched flat.</p><ol>"
-                  "<li><b>Run 3:</b> lead the cable straight <b>up</b> from the camera, along its back, to ~3 mm below the front wall's top edge.</li>"
-                  "<li><b>Top fold:</b> bend it backward and down over the former (180°). Slide the former out.</li>"
-                  "<li><b>Run 2:</b> down behind the camera, in front of the upper lips, edges between the side fences.</li>"
-                  f"<li><b>Bottom fold:</b> 180° over the former, near the floor (outer edge ≈ {f1(G['fold_zb'] - G['fold_r'])} mm up).</li>"
-                  "<li><b>Run 1:</b> back <b>up</b> toward the Pi, in front of the lower lips (lips on the heatsink side).</li></ol>"
+                  "<li><b>Run 3:</b> lead the cable straight <b>down</b> from the camera's connector, along its back, between the cage fences.</li>"
+                  f"<li><b>Bottom fold:</b> bend it backward and up over the former (180°), near the floor (outer edge ≈ {f1(G['fold_zb'] - G['fold_r'])} mm up). Slide the former out.</li>"
+                  "<li><b>Run 2:</b> <b>up</b> behind run 3, edges between the fences, in front of the lips (lips on the heatsink side), to ~3 mm below the front wall's top edge.</li>"
+                  "<li><b>Top fold:</b> 180° over the former, backward and down.</li>"
+                  "<li><b>Run 1:</b> down toward the Pi, in front of the Ethernet jack; its lower end curves into the Pi connector.</li></ol>"
                   f"<p>The three runs lie parallel, about {f1(G['x_run2'] - G['x_run1'])} mm apart, inside the cage's {f1(G['fpc_w'])} mm band. No kinks, no twist.</p>",
                   zfold_svg(G, 96) + fig(c['meta'], 's_fold', [], 50, pad=(2, 2, 2, 2),
                                                           caption="The real model, cut open on the USB-C side."),
@@ -460,7 +459,7 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
 
     p9 = panel(9, "Close the lid",
                "<ol><li>Hold the lid over the body, <b>Pi facing the camera</b>.</li>"
-               "<li><b>Lower it slowly and straight.</b> The bottom fold rolls down as the lid comes down; the bend out of the Pi ends up just above the camera.</li>"
+               "<li><b>Lower it slowly and straight.</b> The bottom fold rolls down as the lid comes down; the bend out of the Pi ends up just below the camera, curving up into run 1.</li>"
                "<li><b>If anything resists, stop</b>, lift and re-dress the folds. Never force it.</li>"
                "<li>Check the front wall's top edge sits <b>in front of the rib</b> under the lid top.</li>"
                "<li><b>Test again</b> with the lid resting on (USB-C reachable): repeat the two <code>rpicam</code> commands. "
@@ -470,8 +469,8 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
         10, "Lid screws · 3 × M3 × 8 from underneath into C1–C3",
         "<ol><li>Turn the closed case over. The three Ø3.4 holes in the floor line up with C1–C3 in the lid blocks.</li>"
         "<li>Drive the 3 × M3 × 8 button-head screws with the 2.0 mm hex key. <b>Snug, not tight</b>: they go into heat-set inserts in PETG.</li>"
-        "<li>C1 and C2 are at the front corners, C3 at the back corner on the USB-C side. The 4th corner has no screw on purpose.</li></ol>",
-        fig(c['meta'], 's_screws', [("F1", "C1", -9, -3, "M3"), ("F2", "C2", 9, 3, "M3"), ("F3", "C3", 9, -5, "M3")], 52, pad=(12, 2, 12, 2),
+        "<li>C1 is at the front corner on the GPIO side, C2 in the middle of the USB-C side (between the USB-C socket and the camera), C3 at the back corner on the USB-C side. The 4th corner has no screw on purpose.</li></ol>",
+        fig(c['meta'], 's_screws', [("F1", "C1", -9, -3, "M3"), ("F2", "C2", 2, 12, "M3"), ("F3", "C3", 12, -7, "M3")], 52, pad=(12, 2, 12, 2),
             caption="Case seen from below."),
         f"{sc('M3')} 3 × M3 × 8 button head, 2.0 mm hex key")
     pages.append(("Steps 9–10", p9, ""))
@@ -501,7 +500,7 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
     checks = [
         ("Inserts", "All 11 flush and square; each screw threads in by hand first."),
         ("Ribbon latches", "Both latches closed and level; gentle tug at each end holds; no gold visible at a latch edge."),
-        ("Contacts", "Pi end: away from the flap (toward Ethernet). Camera end: toward the camera PCB."),
+        ("Contacts", "Pi end: away from the flap. Camera end: toward the camera PCB. Camera connector edge DOWN, no twist."),
         ("Nothing pinched", "Torch up through the floor vents: bottom fold round, not flattened. Lid sat down without force."),
         ("Front wall", "Top edge in front of the rib under the lid top; no gap or bow."),
         ("Screws", "4 × M2 × 5 (camera), 4 × M2.5 × 6 (Pi), 3 × M3 × 8 (lid): all snug, none stripped."),
@@ -516,9 +515,9 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
     rows = "".join(f'<tr><td class="cb">☐</td><td><b>{a}</b></td><td>{b}</td></tr>' for a, b in checks)
     p11 = f"""<h2>Final checks</h2><table class="checks">{rows}</table>
 <div class="two">{warn("<b>Camera not found?</b> Power off, unplug, then re-seat: latches closed and level, cable square, contacts on the right side. Re-test before re-folding.")}
-{warn("<b>Image upside down on a PC?</b> That's expected for raw <code>rpicam-still</code> tests: the camera is mounted rotated 180° and the capture service corrects it (hflip + vflip on by default).")}</div>
+{warn("<b>Image upside down?</b> This case mounts the camera upright (connector edge down), so photos need no flip (hflip + vflip off by default). Upside down = flips switched on (an old <code>config.yaml</code>): turn both off in Settings.")}</div>
 <p class="small">Sources: <code>hardware/case/README.md</code> (Long-cable variant: Assembly; Hardware list; Assembly), <code>hardware/case/PRINTING.md</code> §5,
-<code>docs/BUILD.md</code> §3. Test IDs: <code>docs/prototype/TEST_PLAN.md</code>. Assembly video: <code>docs/assembly_video/</code>.</p>"""
+<code>docs/BUILD.md</code> §3. Test IDs: <code>docs/prototype/TEST_PLAN.md</code>. (The assembly video in <code>docs/assembly_video/</code> still shows the old connector-up layout.)</p>"""
     pages.append(("Final checks", p11, ""))
 
     # ---------------- cheat sheet ----------------
@@ -532,7 +531,7 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
 <tr><th></th><th>Label</th><th>Insert</th><th>Where</th><th>Hole</th><th>Press insert</th><th>Iron</th><th>Screw</th></tr>
 {cs_row('M2', 'A1–A4', 'camera bosses, body front wall', f"Ø{f1(G['m2_insert_d'])} × {f1(G['m2_insert_depth'])}", 'body front face down', '≈ 220 °C', 'M2 × 5 pan/cheese', 4, 4)}
 {cs_row('M25', 'B1–B4', 'Pi standoffs, lid back wall', f"Ø{f1(G['m25_insert_d'])} × {f1(G['m25_insert_depth'])}", 'lid on its back', '230 °C', 'M2.5 × 6 pan', 4, 4)}
-{cs_row('M3', 'C1–C3', 'lid blocks: 2 front, 1 back (USB-C side)', f"Ø{f1(G['m3_insert_d'])} × {f1(G['m3_insert_depth'])}", 'lid on its top', '230 °C', 'M3 × 8 button, from under the floor', 3, 3)}
+{cs_row('M3', 'C1–C3', 'lid blocks: front GPIO side, mid + back USB-C side', f"Ø{f1(G['m3_insert_d'])} × {f1(G['m3_insert_depth'])}", 'lid on its top', '230 °C', 'M3 × 8 button, from under the floor', 3, 3)}
 <tr><td class="ksym"></td><td><b style="font-size:13pt">Mount</b></td><td>no insert</td><td>2 GoPro fingers, lid back</td><td>Ø{f1(G['mount_hole_d'])} through</td><td>–</td><td>–</td><td><b>1 × M5 thumb screw</b> + nut, finger-tight + ¼ turn</td></tr>
 </table>
 <div class="three cs-figs">
@@ -543,8 +542,8 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
 <p class="small" style="text-align:center">Body from behind (A) · lid from the open front (B) · lid from below, front edge up (C)</p>
 <table class="cs2">
 <tr><td><b>Order</b></td><td>inserts → window → heatsink → cable into Pi → Pi into lid → RTC → camera into body → <b>test</b> → Z-fold → close → <b>test</b> → lid screws → microSD / power / stick → mount</td></tr>
-<tr><td><b>Cable</b></td><td>22-pin (narrow) at the Pi, CAM/DISP <b>nearer Ethernet</b>, contacts <b>away from the flap</b> · 15-pin (wide) at the camera, contacts <b>toward the PCB</b> · camera connector edge <b>UP</b></td></tr>
-<tr><td><b>Z-fold</b></td><td>from the camera: up · top fold · down · bottom fold (near floor) · up to the Pi · every fold round a Ø6 former, never creased</td></tr>
+<tr><td><b>Cable</b></td><td>22-pin (narrow) at the Pi, CAM/DISP <b>nearer Ethernet</b>, contacts <b>away from the flap</b> · 15-pin (wide) at the camera, contacts <b>toward the PCB</b> · camera connector edge <b>DOWN</b> (cable from below)</td></tr>
+<tr><td><b>Z-fold</b></td><td>from the camera: down · bottom fold (near floor) · up · top fold · down to the Pi · every fold round a Ø6 former, never creased</td></tr>
 <tr><td><b>Tools</b></td><td>insert iron + tips · PH0/PH1 · 2.0 mm hex key · Ø6 former · torch · paper clip</td></tr>
 </table>
 <p class="small">git {E(c['version'])} · {E(c['date'])} · docs/assembly_guide/make_assembly_pdf.py</p>"""

@@ -85,7 +85,7 @@ The design files are in [`hardware/case/`](../hardware/case/). The prototype pri
 
 Always print both parts from the same variant. `trellis_case.scad` (with `bio/`) is the editable OpenSCAD source; the other STL pairs (classic style, 38 mm stub cable, standard camera) are listed in [`hardware/case/README.md`](../hardware/case/README.md).
 
-This pair has: a **Z-fold cage** for the 200 mm cable (case 12 mm deeper than the stub case), a **21 × 11 mm USB-A opening** in the lid top for a low-profile stick, the Trellis badge on the GPIO **side** wall, leaf-pattern vents, a **passive** heatsink envelope, the **back** 2-prong GoPro mount (`mount_hole_h = 13`, on a doubler pad with root ribs), a window pocket, a pin-hole power button and heat-set inserts everywhere. Outer size ≈ 50 × 68 × 94 mm (depth × width × height) plus ~24 mm for the back mount. For the Active Cooler, another mount or self-tapping screws, re-export from the `.scad` (the commands are in the case README).
+This pair has: the camera mounted **connector edge down** high on the front wall, a **Z-fold cage** for the 200 mm cable (case 11 mm deeper than the stub case), a **21 × 11 mm USB-A opening** in the lid top for a low-profile stick, the Trellis badge on the GPIO **side** wall, leaf-pattern vents, a **passive** heatsink envelope, the **back** 2-prong GoPro mount (`mount_hole_h = 13`, on a doubler pad with root ribs), a window pocket, a pin-hole power button and heat-set inserts everywhere. Outer size ≈ 53 × 68 × 94 mm (depth × width × height) plus ~24 mm for the back mount. For the Active Cooler, another mount or self-tapping screws, re-export from the `.scad` (the commands are in the case README).
 
 | Setting | Value |
 |---|---|
@@ -96,9 +96,9 @@ This pair has: a **Z-fold cage** for the 200 mm cable (case 12 mm deeper than th
 | Supports | **None** |
 | Brim | ~4 mm on the **lid** only (it stands 93.7 mm tall); the body lies flat and needs none. |
 | Orientation | As exported: body **front face down**, lid **top down**. Don't rotate them. |
-| Print time / filament | **~10.5 h and ~95 g** for the bio pair (PrusaSlicer, [`PRINTING.md`](../hardware/case/PRINTING.md) §7 and §9.1). Print `test_coupon.stl` (~1 h) first to check insert holes and the GoPro fit. |
+| Print time / filament | **~10.6 h and ~96 g** for the bio pair (PrusaSlicer, [`PRINTING.md`](../hardware/case/PRINTING.md) §7 and §9.1). Print `test_coupon.stl` (~1 h) first to check insert holes and the GoPro fit. |
 
-1. Print `body_wide_fold200_usb_bio.stl` and `lid_wide_fold200_usb_bio.stl`.
+1. Print `body_wide_fold200_usb_bio.stl` and `lid_wide_fold200_usb_bio.stl`. **Cases printed before 2026-12-17** mount the camera connector edge up, which doesn't match the official cable (3.2): reprint both parts (the lid changed too: the case is deeper and one lid screw block moved).
 2. PETG strings: clear the vents, the lens bore, the microSD slot and the pin hole in the floor, the **USB-A opening** in the lid top, and the **USB-C cutout** in the side wall with a hobby knife. The USB-C cutout leaves only 0.25 mm of play around the 15 W plug. **Deburr the cable-cage fences** on the body: the folded cable rests against them.
 3. **Fit check:** the lid should drop over the body with light friction, and the front wall's top edge should slip in front of the rib under the lid top. If it's tight, raise `tol` to 0.3–0.35 in the `.scad` and re-print.
 4. Test-fit the GoPro fingers on your clamp before assembling. If they're too tight, reduce `prong_t` to 2.9.
@@ -117,7 +117,7 @@ The default case takes **11** ruthex brass inserts:
 |---|---|---|---|---|
 | Camera bosses (body, front wall) | 4 | M2 × 4 (RX-M2x4) | Ø3.2 × 5.0 mm deep | M2 × 5 pan/cheese head |
 | Pi standoffs (lid back wall, horizontal) | 4 | M2.5 × 5.7 (RX-M2.5x5.7) | Ø4.0 × 6.7 mm deep | M2.5 × 6 pan head |
-| Lid screw blocks (2 front, 1 back) | **3** | M3 × 5.7 (RX-M3x5.7) | Ø4.0 × 6.7 mm deep | M3 × 8 button head, from under the floor |
+| Lid screw blocks (front GPIO side; mid and back on the USB-C side) | **3** | M3 × 5.7 (RX-M3x5.7) | Ø4.0 × 6.7 mm deep | M3 × 8 button head, from under the floor |
 
 There are only three lid screws on purpose: the fourth corner is next to the Pi 5's Wi-Fi antenna, and the case keeps all metal out of that zone.
 
@@ -133,9 +133,11 @@ The Pi 5 has two narrow **22-pin** "CAM/DISP" connectors on the USB-C edge, betw
 
 - **Check the cable first:** lay it flat with both ends' gold contacts facing up. The Standard–Mini cable is a **same-side-contact** cable (contacts on the same face at both ends). Note which face is the contact face, and handle the cable by its edges.
 - **Use the CAM/DISP connector nearer the Ethernet jack** (the case is modelled for it; `mipi_port = "eth"`). Either connector works for a camera, and the software auto-detects it.
-- **Pi 5 end (22-pin):** lift the latch, insert the cable with the **metal contacts facing away from the latch flap** (Raspberry Pi docs). On this board that is **toward the Ethernet jack (up)**. Push it in straight and fully, then close the latch.
+- **Pi 5 end (22-pin):** lift the latch, insert the cable with the **metal contacts facing away from the latch flap** (Raspberry Pi docs). Push it in straight and fully, then close the latch.
 - **Camera end (15-pin):** open the latch, insert with the **contacts toward the camera PCB**, close the latch.
-- Because all the folds in the case lie in one plane (3.5), the contacts end up the same way as on a short cable: no twist is needed. **If your cable turns out to be opposite-side** (the camera end arrives with its contacts facing away from the camera board), add **one gentle half twist spread along the middle run** of the fold. Don't add a fold; the case doesn't change.
+- **Then the camera's connector edge points DOWN** (toward the microSD end) when the camera hangs from the cable with its lens facing forward. That's how the case mounts it, and the image needs no flip. This was found on the prototype build (2026-12-17); the first case design mounted the camera the other way up, which this cable can't do without a twist.
+- **Why there is no way round it:** all the bends in the case lie in one plane, and bends in one plane never change which way the camera ends up facing. Only an opposite-side cable or a half twist would, and neither is used.
+- **Check:** with both ends seated, hold the camera at the end of the cable in front of the Pi, lens forward. **Connector edge down = right.** If it comes out connector edge **up**, your cable is the opposite-side type: get a same-side Standard–Mini cable (this case needs one).
 
 **⚠ Fold, never crease.** Every 180° fold goes round a ~6 mm former (bend radius ≥ 3 mm). A sharp crease can crack the traces and fail weeks later, not on the bench. Don't re-fold the same spots more than a handful of times.
 
@@ -148,18 +150,18 @@ The Camera Module 3 ships with a thin protective film over the lens. **Peel it o
 ### 3.4 Cooling: heatsink or Active Cooler
 
 - **Default: the passive heatsink** (≤ 10 mm tall). Stick it on the **SoC**, the large metal-lidded chip in the middle of the board (not the RP1 or the RAM). It's silent, with no fan to clog or pull damp air through. It's fine for time-lapse with occasional live view up to about 30 °C ambient.
-- **Active Cooler** (optional): for hot greenhouses, direct sun or long live-view sessions. Re-export the case with `cooling = "active"` (1 mm deeper, extra side vents). **Connect the ribbon to the Pi before fitting the cooler** (the connectors are hard to reach afterwards), and plug the fan lead into the FAN connector.
+- **Active Cooler** (optional): for hot greenhouses, direct sun or long live-view sessions. Re-export the case with `cooling = "active"` (extra side vents; same depth). **Connect the ribbon to the Pi before fitting the cooler** (the connectors are hard to reach afterwards), and plug the fan lead into the FAN connector.
 - In the pilot, check `vcgencmd measure_temp` and `vcgencmd get_throttled` during a long live view on a warm day. `throttled=0x0` is the target. Thermals in this case are **estimated, not measured**.
 
 ### 3.5 Assemble the Pi 5, fold the cable and test before closing
 
-The layout: the **Pi stands upright** on four standoffs on the **lid's back wall**, **microSD end down**, **component side facing the camera**. The camera sits on the inside of the **front wall** (body), **rotated 180°** (connector edge up). The 200 mm cable is stored as a **Z of three vertical runs** in the printed cage on the body's USB-C side (see the diagram in [`hardware/case/README.md`, *Ribbon path*](../hardware/case/README.md#ribbon-path)). The software rotates the image 180° by default (`camera.hflip: true` and `camera.vflip: true`), so you don't need to change anything. For a camera used **outside** the case, upright, turn both flips off.
+The layout: the **Pi stands upright** on four standoffs on the **lid's back wall**, **microSD end down**, **component side facing the camera**. The camera sits high on the inside of the **front wall** (body), in front of the USB/Ethernet stack, **connector edge down** (its natural, upright orientation). The 200 mm cable leaves the Pi forward, bends **up**, and is stored as a **Z of three vertical runs** (up in front of the Ethernet jack, down behind the camera, up into the camera's connector **from below**); a printed cage on the body's USB-C side holds the lower part (see the diagram in [`hardware/case/README.md`, *Ribbon path*](../hardware/case/README.md#ribbon-path)). The image needs **no flip**: the software default is `camera.hflip: false` and `camera.vflip: false`. **If you are reusing an older install** whose `config.yaml` sets both flips to `true` (for example after tapping **Turn picture 180°**, or copied from the old example), turn both flips off in the setup wizard (**Turn picture 180°**) or in Settings. A `config.yaml` without flip keys (as the installer writes it) follows the new default by itself.
 
 1. **Window (optional):** glue the Ø15 × 1 mm disc into the pocket on the outer front face with a thin bead of clear neutral-cure silicone or UV glue. Let it cure before fitting the camera, so vapour doesn't fog the lens.
 2. **Cooling:** fit the heatsink to the SoC (or the Active Cooler, after step 3).
 3. **Ribbon on the Pi:** connect the 22-pin end to the CAM/DISP connector **nearer the Ethernet jack**, contacts away from the flap (3.2). Tug gently to check the latch holds.
 4. **Pi:** turn the lid upside down. Lay the Pi on the standoffs with its component side facing you, the **microSD end toward the open bottom**, and the **USB-C edge toward the side wall with the USB-C cutout**. Fasten it with 4 × M2.5 × 6 (heads on the component side). Fit the RTC battery now if you have one (3.6).
-5. **Camera:** fit the 15-pin end to the camera, contacts toward the camera PCB. With the lid lying next to the body (the cable is long enough), **slide the camera in from behind**, **connector edge up**, between the lower and upper cage fences onto the bosses, lens through the bore. Fasten with 4 × M2 × 5. Don't overtighten: the PCB is thin.
+5. **Camera:** fit the 15-pin end to the camera, contacts toward the camera PCB. Do the check in 3.2: lens forward, **connector edge down**. With the lid lying next to the body (the cable is long enough), **slide the camera in from behind**, **connector edge down**, just above the cage fences, onto the bosses, lens through the bore. Fasten with 4 × M2 × 5. Don't overtighten: the PCB is thin.
 6. **⚠ Test before folding.** Flash a card first (section 4, steps 1–3), push it into the Pi's microSD socket, plug in USB-C power with the case still open, and wait 2–3 minutes. Log in (section 4, step 6) and run:
    ```bash
    rpicam-hello --list-cameras      # expect: imx708_wide (CM3 Wide) or imx708 (CM3 standard)
@@ -167,11 +169,11 @@ The layout: the **Pi stands upright** on four standoffs on the **lid's back wall
    ```
    If no camera is listed: shut down (`sudo shutdown -h now`), unplug, and check the contact side at both ends (3.2). Only fold and close once the camera is found.
 7. **Form the Z by hand**, working from the camera toward the back, every fold round the 6 mm former:
-   1. **Run 3:** lead the cable straight **up** from the camera, along the camera's back, to ~3 mm below the front wall's top edge.
-   2. **Top fold:** bend it **backward and down** over the former (180°). Slide the former out.
-   3. **Run 2:** down behind the camera, in front of the upper lips, its edges between the side fences.
-   4. **Bottom fold:** 180° over the former, near the floor (with a 150 mm cable it sits behind the camera instead).
-   5. **Run 1:** back **up**, in front of the lower lips (the lips are on the heatsink side of run 1), toward the Pi.
+   1. **Run 3:** lead the cable straight **down** from the camera's connector, along the camera's back, between the cage fences.
+   2. **Bottom fold:** bend it **backward and up** over the former (180°), near the floor (with a 150 mm cable, about a third of the way up). Slide the former out.
+   3. **Run 2:** **up**, behind run 3 and **in front of the lips** (the lips are on the heatsink side of run 2), its edges between the side fences, to ~3 mm below the front wall's top edge.
+   4. **Top fold:** 180° over the former, backward and down.
+   5. **Run 1:** **down** in front of the Ethernet jack, curving into the Pi connector at its lower end.
 
    The three runs lie parallel, about 6 mm apart, inside the cage's 16 mm band, with no kinks. Don't press the folds flat, and don't crease the cable against a fence edge.
 
@@ -196,16 +198,16 @@ An RTC-backed clock still counts as "not NTP-synced", so the web UI keeps compar
 
 ### 3.7 Close the case: what's where
 
-1. **Close:** hold the lid over the body, Pi facing the camera, and **lower it slowly and straight**. The bottom fold rolls down as the lid comes down, and the bend out of the Pi connector ends up just above the camera, curving gently down into run 1. **If anything resists, stop**, lift the lid and re-dress the folds; never force it. Check that the front wall's top edge sits in front of the rib under the lid top.
+1. **Close:** hold the lid over the body, Pi facing the camera, and **lower it slowly and straight**. The bottom fold rolls down as the lid comes down, and the bend out of the Pi connector ends up just below the camera's height, curving gently up into run 1. **If anything resists, stop**, lift the lid and re-dress the folds; never force it. Check that the front wall's top edge sits in front of the rib under the lid top.
 2. **Test again before screwing:** with the lid resting on (USB-C reachable), repeat `rpicam-hello --list-cameras` and `rpicam-still -o test.jpg`. **Torch check:** shine a torch up through the floor vents: you should see the bottom fold, round and not flattened.
-3. Fasten from underneath with **3 × M3 × 8** button-head screws.
+3. Fasten from underneath with **3 × M3 × 8** button-head screws (front GPIO side, and the mid and back blocks on the USB-C side).
 4. **microSD card (floor slot):** push the card in through the slot in the floor until it seats. To remove it, grip the card's tail in the scoop around the slot with a fingernail and pull. **(Unverified:** the grip depends on the real socket position; see case README open issues.)
 5. **USB-C power (side cutout):** plug in through the cutout low on the right-hand side wall (seen from the front). Lead the cable downward to make a drip loop.
 6. **USB stick (lid top):** push a low-profile stick (SanDisk Ultra Fit) through the **USB-A opening** in the lid top into the Pi's **outer USB 3.0 port** (the upper port of the blue stack) until it seats. It stands ~13 mm proud, enough to pinch. Any stick works, with any name or none: it is used automatically (section 6). **Always tap Eject USB stick in the web UI before pulling it out.**
 7. **Power button (pin hole in the floor, next to the microSD slot):** press once with a paper clip for a **clean shutdown**. On Raspberry Pi OS Lite a single press shuts down. Pressing again while halted restarts the Pi. **Holding** the button is a hard power cut: don't. *Check once on your unit that one press gives a clean shutdown on Pi OS Bookworm Lite (unverified on this exact image; it's documented by Raspberry Pi for Lite).*
 8. **Status LED (hole in the floor, next to the button):** the Pi 5's LED shines down through it: **green** (flickering) while running, **steady red** once shut down (power still connected). Before unplugging, wait until it is **red** (or the green has stopped for at least 10 seconds).
 9. **Mounting:** attach a GoPro-style clamp or arm to the fingers on the case's **back** with the M5 thumb screw, **finger-tight plus ¼ turn, no more** (never pliers; a joint that still slips means a worn or wrong-size arm: shim or replace it). With the lens down the case then hangs plumb. See section 11. In wet sites keep the side vents and the USB-C plug facing sideways or down, never up. The case isn't sealed; see the case README for humid sites.
-10. **Thermal re-check after closing:** the folded cable sits between the heatsink and the camera. On the first unit, run a 30-minute live view in the closed case and check `vcgencmd measure_temp` and `vcgencmd get_throttled` (target `throttled=0x0`; test plan THM-05).
+10. **Thermal re-check after closing:** the folded cable sits in front of the heatsink. On the first unit, run a 30-minute live view in the closed case and check `vcgencmd measure_temp` and `vcgencmd get_throttled` (target `throttled=0x0`; test plan THM-05).
 
 ---
 
@@ -243,7 +245,7 @@ An RTC-backed clock still counts as "not NTP-synced", so the web UI keeps compar
    ```bash
    rpicam-still -o test.jpg
    ```
-   In the case this photo is **upside down**, because the camera is mounted rotated 180° (add `--rotation 180` to see it the right way up). The capture service corrects this automatically. To look at it on the PC, run this in PowerShell on the PC:
+   In the case this photo is the right way up (the camera is mounted connector edge down, its natural orientation; no `--rotation` needed). In a case printed before 2026-12-17 (camera connector edge up) it is upside down: add `--rotation 180`, and leave both flips on in the settings. To look at it on the PC, run this in PowerShell on the PC:
    ```powershell
    scp USER@trellis-01.local:test.jpg .
    ```
@@ -308,7 +310,7 @@ The output should say `active (running)`. While the Pi is still on your normal W
 nano ~/trellis/config.yaml
 sudo systemctl restart trellis-cam
 ```
-Most of this is easier in the **setup wizard** (section 6). The important keys are `camera_id`, `data_dir` (default `~/trellis-data`, the SD-card location; with a stick, photos go to `<stick>/trellis-data/<camera_id>/`), `storage.usb`, `camera.raw`, `camera.averaging`, `camera.auto_adjust`, `schedule.interval_seconds` (default 600 = 10 min, minimum 10), `schedule.active_hours` and `schedule.skip_dark` (on by default: scheduled photos darker than brightness 10 or 5 lux aren't saved). [`device/config.example.yaml`](../device/config.example.yaml) lists every key with comments. Copy only the keys you need: any key you leave out uses the built-in default. Its `web.port: 8080` doesn't matter on an installed camera, because the service always runs with `--port 80`. The camera image is rotated 180° by default (`camera.hflip` and `camera.vflip` both `true`) to suit the case.
+Most of this is easier in the **setup wizard** (section 6). The important keys are `camera_id`, `data_dir` (default `~/trellis-data`, the SD-card location; with a stick, photos go to `<stick>/trellis-data/<camera_id>/`), `storage.usb`, `camera.raw`, `camera.averaging`, `camera.auto_adjust`, `schedule.interval_seconds` (default 600 = 10 min, minimum 10), `schedule.active_hours` and `schedule.skip_dark` (on by default: scheduled photos darker than brightness 10 or 5 lux aren't saved). [`device/config.example.yaml`](../device/config.example.yaml) lists every key with comments. Copy only the keys you need: any key you leave out uses the built-in default. Its `web.port: 8080` doesn't matter on an installed camera, because the service always runs with `--port 80`. The camera image is not flipped by default (`camera.hflip` and `camera.vflip` both `false`): the Pi 5 case mounts the camera upright, connector edge down. A config copied from the example before 2026-12-17 has both `true` (for the old connector-up case): set both to `false` if you rebuilt in the new case. A config without the keys follows the default.
 
 ### 5.2 Turn on the hotspot
 
@@ -586,11 +588,11 @@ Start with the health check, `sudo bash /opt/trellis-cam/diagnose.sh` (section 5
 
 | Problem | Likely cause | What to do |
 |---|---|---|
-| `rpicam-hello --list-cameras` shows **no cameras** | Ribbon reversed or not fully seated; cable creased in the fold; wrong (15→15) cable | Power off. Reseat both ends (3.2): at the Pi 5, contacts away from the flap; at the camera, contacts toward the PCB; both latches closed and level, no gold visible at the latch edge. If the camera end arrives with its contacts facing away from the PCB, add one half twist along the middle run (3.2). Check the folds are round, not creased (torch through the floor vents). Run `sudo apt full-upgrade` and reboot. |
+| `rpicam-hello --list-cameras` shows **no cameras** | Ribbon reversed or not fully seated; cable creased in the fold; wrong (15→15) cable | Power off. Reseat both ends (3.2): at the Pi 5, contacts away from the flap; at the camera, contacts toward the PCB; both latches closed and level, no gold visible at the latch edge. If the camera, hanging from the seated cable lens forward, comes out connector edge **up**, the cable is the opposite-side type: use a same-side Standard–Mini cable (3.2). Check the folds are round, not creased (torch through the floor vents). Run `sudo apt full-upgrade` and reboot. |
 | Web UI says the camera isn't available, or the service won't start | Service crashed or the camera is in use | `systemctl status trellis-cam` and `journalctl -u trellis-cam -n 50`. Don't run `rpicam-*` commands while the service is running: only one program can use the camera at a time. Stop it first with `sudo systemctl stop trellis-cam`. |
 | **Hotspot not visible** on the phone | Pi not booted yet; hotspot never set up or switched off (`hotspot.sh down`, or over Bluetooth); Wi-Fi country not set | Wait 1–2 minutes after power-on. Switch it on over Bluetooth (5.3), or restart the camera: a Bluetooth "off" only lasts until the next boot. The hotspot is **2.4 GHz** only. Check the power supply: brown-outs cause reboot loops. |
 | Bluetooth `on` gives `err:hotspot not set up` | The hotspot was never created | Run `sudo /opt/trellis-cam/hotspot.sh up <ssid> <password>` once (5.2). |
-| Photos are **upside down** or mirrored | Flip settings don't match the mounting | In the Pi 5 case, both **Flip horizontally** and **Flip vertically** must be on (the default); for an upright camera without the case, both off (section 6, step 5). |
+| Photos are **upside down** or mirrored | Flip settings don't match the mounting | In the Pi 5 case (camera connector edge down), both **Flip horizontally** and **Flip vertically** must be **off** (the default since 2026-12-17). An older install, or a case printed before 2026-12-17 (connector edge up), needs both **on**. Toggle both together with **Turn picture 180°** (section 6, step 5); never only one. |
 | Joined the hotspot but no page opens | The phone switched to mobile data or blocked the "no internet" network | Go to `http://10.42.0.1` manually (http, not https). Choose "stay connected" when the phone warns about no internet, or turn mobile data off. |
 | **Wrong timestamps** or dates in 1970/last month | No RTC battery and no internet after a power cut; phone clock wrong | Open the web UI from a phone with the correct time. It sets the Pi's clock and shows a notice. For unattended runs, fit the RTC battery and run `install.sh --rtc` (3.6). Check that the time zone was set in Imager (`timedatectl` on the Pi). Frames taken while the clock was wrong keep their wrong timestamps, so write down the affected period. |
 | **Flicker** in the video | Auto exposure or white balance still on; changing daylight; lights switching | Run **Calibrate & lock** and keep the lighting constant. Render with `--deflicker smooth` (the default) or `flat`. Use `--hours` to skip dawn and dusk or lights-off periods. |
@@ -638,7 +640,7 @@ If the camera can sit at 30–60 cm, the CM3 already matches the HQ at 1 m, at n
 1. **Start a new experiment** (new Camera ID or a fresh card) or note the date: frames before and after the swap aren't comparable.
 2. **Shut down** (one press of the power button through the floor pin hole), wait for the LED to turn steady red, and unplug.
 3. **Print the HQ case variant** from [`hardware/case/hq/`](../hardware/case/hq/) and follow [`hardware/case/hq/README.md`](../hardware/case/hq/README.md). In short:
-   - the HQ board goes on the inside of the front wall, **connector edge up** (rotated 180°, like the CM3), so `hflip`/`vflip` stay `true`;
+   - the HQ board goes on the inside of the front wall, **connector edge up** (rotated 180°), so set `hflip`/`vflip` to `true` (the default is now `false`, for the CM3 case). **Unverified:** the HQ case still has the first CM3 design's cable path, which the prototype build showed delivers the camera connector edge **down** with the official same-side cable; check the orientation with the cable seated before you print it (see the HQ README);
    - it's fixed with 4 × M2.5 × 16 pan-head screws through the front face + 4 × M2.5 nuts with a drop of threadlocker (or M2.5 inserts + M2.5 × 6);
    - the case is 8.5 mm wider on the USB-C side, so the socket sits 14.1 mm inside the wall: the USB-C plug's moulded boot must be **at least 14 mm long** (the official 27 W PSU fits; check the 15 W PSU's plug before relying on it);
    - the lid keeps 3 × M3 screws (one now horizontal through the USB-C side wall);

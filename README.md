@@ -163,7 +163,7 @@ the [prototype test plan](docs/prototype/TEST_PLAN.md), which cover:
 - Picamera2 / libcamera behaviour on the Pi 5 (and Pi Zero 2 W), including colour channel order,
   the live-view encoder, auto-adjust apply latency, DNG `AsShotNeutral` and Pi 5 thermals in the
   closed bio case with the folded cable.
-- The folded 200 mm cable: contact side and fit in the cage.
+- The folded 200 mm cable: contact side, camera orientation (connector edge down since 2026-12-17) and fit in the cage.
 - USB-stick storage with real sticks: failover, migration, alerts.
 - The NetworkManager hotspot and captive portal (landing on `/setup`) on iOS and Android.
 - The BlueZ Bluetooth service.

@@ -115,7 +115,8 @@ function bio_vzones() = concat(
 function bio_vko(right) = !right ? [] : concat(
     [[usbc_c[0] - usbc_cut[0]/2 - 2, usbc_c[1] - usbc_cut[1]/2 - 2, usbc_c[0] + usbc_cut[0]/2 + 2, usbc_c[1] + usbc_cut[1]/2 + 2]],
     rtc_battery ? [[-50, bat_c[1] - bat_d/2 - 2, bat_c[0] + bat_d/2 + 2, bat_c[1] + bat_d/2 + 2]] : [],
-    [[-50, -50, wall + bblk_l + 1, floor_t + blk_h + bblk_l + 1]]);
+    [[-50, -50, wall + bblk_l + 1, floor_t + blk_h + bblk_l + 1]],
+    [[mblk_x - 1, -50, mblk_x + mblk_l + 1, floor_t + blk_h + blk_w + 1]]);   // mid lid-screw block
 function bio_inbox(p, r, b) = p[0] - r >= b[0] && p[0] + r <= b[2] && p[1] - r >= b[1] && p[1] + r <= b[3];
 // the channel of a vent at p (radius r) spans z - r .. z + bio_s + r
 function bio_hitko(p, r, b) = p[0] + r > b[0] && p[0] - r < b[2] && p[1] + bio_s + r > b[1] && p[1] - r < b[3];
@@ -176,8 +177,9 @@ function bio_slot_count(right) = let(
                              && zr[1] > usbc_c[1] - usbc_cut[1]/2 - 2 && zr[0] < usbc_c[1] + usbc_cut[1]/2 + 2,
              in_bat = right && rtc_battery && xr[0] < bat_c[0] + bat_d/2 + 2
                             && zr[1] > bat_c[1] - bat_d/2 - 2 && zr[0] < bat_c[1] + bat_d/2 + 2,
-             in_blk = right && zr[0] < floor_t + blk_h + bblk_l + 1 && xr[0] < wall + bblk_l + 1)
-         if (!in_usbc && !in_bat && !in_blk) 1]);
+             in_blk = right && zr[0] < floor_t + blk_h + bblk_l + 1 && xr[0] < wall + bblk_l + 1,
+             in_mblk = right && zr[0] < floor_t + blk_h + blk_w + 1 && xr[1] > mblk_x - 1 && xr[0] < mblk_x + mblk_l + 1)
+         if (!in_usbc && !in_bat && !in_blk && !in_mblk) 1]);
 function bio_slot_area(right) = bio_slot_count(right) * 6 * 1.8;
 function bio_side_area(right) = vpat == "leaf" ? bio_leaf_area(right) : vpat == "voronoi" ? bio_vor_area(right) : bio_slot_area(right);
 

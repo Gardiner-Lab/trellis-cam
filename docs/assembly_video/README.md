@@ -1,5 +1,7 @@
 # Trellis Cam: animated case assembly video
 
+> **Out of date (2026-12-17).** The video shows the first case design: camera connector edge **up**, cable folded up / down / up from the camera, contacts "toward the Ethernet jack". The case has since been redesigned (camera connector edge **down**, cable entering it from below; see `hardware/case/README.md` *Contacts and cable orientation*), and the video has not been re-rendered. Follow the [assembly guide PDF](../assembly_guide/Trellis_Cam_Assembly_Guide.pdf) and `docs/BUILD.md` §3 instead.
+
 This folder holds a narrated-by-caption animation that shows how to assemble the **Trellis Cam case as printed for the prototype**:
 * Raspberry Pi 5 + Camera Module 3 Wide
 * official 200 mm Standard–Mini cable stored as a Z-fold

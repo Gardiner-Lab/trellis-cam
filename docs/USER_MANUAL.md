@@ -71,7 +71,7 @@ What you get depends on how your unit was built (see [hardware/BOM.md](../hardwa
 
 | Item | Notes |
 |---|---|
-| The camera | Raspberry Pi 5 (1 GB) and a Camera Module 3 (standard or Wide) in a printed case, microSD card inside. Some units use the long-cable "fold" case, which is 12 mm deeper. |
+| The camera | Raspberry Pi 5 (1 GB) and a Camera Module 3 (standard or Wide) in a printed case, microSD card inside. Some units use the long-cable "fold" case, which is 11 mm deeper. |
 | Power supply | Official USB-C supply, 5.1 V 3 A (15 W) or 5 A (27 W). Indoor use only. |
 | Mount | GoPro-style clamp or arm and an M5 thumb screw. |
 | USB stick | Any USB stick; exFAT recommended, formatting optional; a low-profile 256 GB stick is recommended. See [6.3](#63-storage-how-long-will-it-last). |
@@ -550,7 +550,7 @@ Settings are stored in `~/trellis/config.yaml` on the camera. Most can be change
 | Lens position (dioptres = 1 / distance in m) | 2.0 (50 cm) | 0–15 (0 = infinity) | Fine-tune in steps of 0.05–0.1 with **Focus check**. |
 | **Image** — Camera ID (used in file names) | the hostname, e.g. `trellis-01` | letters, digits, `.`, `_`, `-` | One ID per camera. Doesn't rename the hotspot or old files. |
 | JPEG quality (1–100) | 93 | 1–100 | Keep 90–95. |
-| Flip horizontally / Flip vertically | on / on | on / off | Both on = the camera is upside down in the case (normal). Both off for an upright camera. Don't change mid-run. |
+| Flip horizontally / Flip vertically | off / off | on / off | Both off = the camera is upright, connector edge down, as the Pi 5 case mounts it (normal since 2026-12-17). Both on for a camera mounted connector edge up (cases printed before 2026-12-17, Zero 2 W and HQ cases). Don't change mid-run. |
 | **Noise reduction & RAW** — Noise reduction: average N frames | 1 (off) | 1, 2, 4, 8, 16 | 4 (or 8) for still plants, with exposure locked. A warning appears if exposure is on auto. |
 | Save RAW (DNG) as well | off | on / off | On for colour work and long runs, if storage allows ([6.3](#63-storage-how-long-will-it-last)). |
 | Save a DNG on every Nth photo (1 = every photo) | 1 | ≥ 1 | 6 to save space. |
