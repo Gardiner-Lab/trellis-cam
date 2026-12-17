@@ -20,7 +20,7 @@ family ([`case/`](case/README.md)), and the desktop tools read both cameras' dat
 | Storage | USB stick(s), exFAT recommended, plug-and-play; microSD fallback | microSD card only, **FAT32** (32 GB recommended; exFAT is not supported) |
 | Clock | Built-in RTC (with the RTC battery it keeps the time through power cuts) | **No RTC**: set from the phone (or the internet on a client Wi-Fi). After a power cut, photos carry an *estimated* time until the phone sets it again |
 | Cost | ≈ €158–224 per unit ([hardware/BOM.md](../hardware/BOM.md)) | Board + MB typically well under €20, plus a microSD card and a USB supply (check current prices) |
-| Power | Official 15 W USB-C supply; a few watts in use | 5 V micro-USB, about 1 W; a solid **5 V 2 A** supply avoids brown-outs |
+| Power | Official 15 W USB-C supply; a few watts in use | 5 V micro-USB, about 1 W; supply at least 1 A, and a solid **5 V 2 A** supply avoids brown-outs |
 | Phone page | Setup wizard (10 steps), calibration wizard, live view, settings, gallery, day ZIPs | Setup wizard (8 steps), live view, status, settings, gallery, single-photo downloads |
 | Pi-only features | Bluetooth hotspot toggle, quality checks (focus drift, zone sharpness), automatic exposure/WB adjustment, RAW, averaging, USB stick hand-over, on-camera calibration wizard | – |
 | Data and desktop tools | `trellis-data/<camera id>/YYYY-MM-DD/…` + sidecars + `captures.csv` / `events.csv` / `skipped.csv` | **The same layout and CSV headers**: `trellis_render`, `trellis_dashboard` and `trellis_calib` read a Light card folder directly. Columns the Light cannot measure are left blank (see *Data*) |
@@ -43,7 +43,7 @@ does the job.
 
 * **ESP32-CAM** (AI-Thinker pinout, ESP32-D0WD, 4 MB flash, 4 MB PSRAM, OV2640) plus **ESP32-CAM-MB** USB board.
 * **microSD card**, 4–32 GB, formatted **FAT32** (most cards up to 32 GB come that way). Larger cards must be reformatted to FAT32 (e.g. with a FAT32 formatter); exFAT is not supported.
-* **5 V USB supply**, 2 A recommended, and a good micro-USB cable. Weak supplies and thin cables cause brown-out restarts when the Wi-Fi and the camera draw current at the same moment (the Status page shows a *brown-out* alert when that happened).
+* **5 V USB supply**, at least 1 A, 2 A recommended, and a good micro-USB cable. Weak supplies and thin cables cause brown-out restarts when the Wi-Fi and the camera draw current at the same moment (the Status page shows a *brown-out* alert when that happened).
 * The white **flash LED** (GPIO4) stays off unless you turn on *Fill light* in Settings. The small red LED on the back (GPIO33) blinks once per photo and twice when something is wrong (can be turned off).
 
 ## Build and flash

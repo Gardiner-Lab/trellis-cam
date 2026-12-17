@@ -147,7 +147,7 @@ The GoPro fingers are identical to the Pi case's (coupon F there), or print the 
 | 1 | **M5 GoPro thumb screw** (or M5 × 25 + nyloc nut) | Stem fingers ↔ any GoPro 3-prong mount (the same mounts as the Pi case) | Ø5.2 |
 | 1 | Window disc **Ø15 × 1 mm**: acrylic/PMMA, PET or a cover glass (optional, the same disc as the Pi case) | Cap pocket, clamped by the hood | Ø15.4 × 2.0 pocket |
 | 1 | microSD card (FAT32; the ESP32-CAM is happiest with ≤ 32 GB, class 10) | ESP32-CAM slot | |
-| 1 | Micro-USB cable with **data** lines (for flashing), Ø3–4.5 mm, 5 V ≥ 1 A supply | MB | |
+| 1 | Micro-USB cable with **data** lines (for flashing), Ø3–4.5 mm, 5 V ≥ 1 A supply (2 A recommended: weak supplies and thin cables cause brown-outs) | MB | |
 | optional | Second-colour PETG for the logo inlay; clear PETG for a light-pipe plug | | |
 
 **Screw lengths (checked by `assert()`):**
