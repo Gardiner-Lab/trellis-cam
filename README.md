@@ -9,11 +9,11 @@ height is the production camera. Any height from **0.35 to 2 m** works with eith
 and the lens per height. A more compact Pi Zero 2 W variant is documented as an alternative.
 
 **Two cameras, pick what you have.** The **Pi 5 Trellis Cam** above is the full research camera.
-The **[Trellis-CAM Light](light/README.md)** is a low-cost alternative on an **ESP32-CAM**
+The **[Trellis-CAM Lite](lite/README.md)** is a low-cost alternative on an **ESP32-CAM**
 (OV2640, 2 MP, manual focus, photos on a microSD card) in a matching bio-style case
-([light/case](light/case/README.md)), with its own hotspot, phone page and setup wizard. Both use
+([lite/case](lite/case/README.md)), with its own hotspot, phone page and setup wizard. Both use
 the same mounts and write the same folder and CSV layout, so the desktop tools read either. See
-the comparison table at the top of [light/README.md](light/README.md).
+the comparison table at the top of [lite/README.md](lite/README.md).
 
 - **Guided setup:** a 10-step **setup wizard** on the phone (`/setup`) takes a new camera from
   "just powered on" to "experiment running": clock, camera ID, storage check, tray framing, focus,
@@ -155,7 +155,7 @@ python tests/make_synthetic.py OUT_DIR --count 30 --size 960x540      # fake cap
 
 ## Status
 
-Version 0.1.0. Both the Raspberry Pi 5 Trellis Cam and the ESP32-CAM [Light](light/) have been
+Version 0.1.0. Both the Raspberry Pi 5 Trellis Cam and the ESP32-CAM [Lite](lite/) have been
 built and are running on real hardware in the Gardiner Lab. The automated tests still use the mock
 camera, synthetic frames and fake system commands. When you build a new camera, run the checks in
 the [prototype test plan](docs/prototype/TEST_PLAN.md), which cover:

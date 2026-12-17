@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1a16" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<title>Trellis-CAM Lite setup</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/trellis.css">
+<link rel="stylesheet" href="/static/cam.css">
+<link rel="stylesheet" href="/static/lite.css">
+</head>
+<body class="page-setup">
+<header class="cam-head">
+  <div class="tt-bar">
+    <a class="tt-home" href="/?nosetup=1" title="Trellis-CAM Lite"><svg class="mark" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-mark"/></svg><span>Trellis</span></a>
+    <h1 id="title">Lite setup</h1><a class="hdr-link" href="/?nosetup=1#settings">Expert mode</a>
+  </div>
+  <div class="prog" role="progressbar" aria-valuemin="1" aria-valuemax="8" aria-valuenow="1" id="prog"><div id="prog-bar"></div></div>
+  <div id="prog-text">Loading…</div>
+</header>
+<main>
+  <div id="notices" aria-live="polite"></div>
+  <section id="step" class="card" aria-live="polite"><p class="muted">Loading the setup wizard…</p></section>
+  <div id="check" class="check" role="status" aria-live="polite"></div>
+  <noscript><div class="notice err">The setup wizard needs JavaScript. Use the <a href="/?nosetup=1">camera page</a> instead.</div></noscript>
+</main>
+<div class="navbar"><div class="in">
+  <button class="btn" id="back" type="button">Back</button>
+  <button class="btn" id="skip" type="button">Skip</button>
+  <button class="btn primary grow" id="next" type="button">Next</button>
+</div></div>
+<script src="/static/common.js"></script>
+<script src="/static/setup.js"></script>
+</body>
+</html>
