@@ -15,6 +15,7 @@ camera_id: trellis-01
 #   <data_dir>/skipped.csv                                    scheduled slots skipped as dark
 #   <data_dir>/events.csv                                     calibrations, settings changes, pause/resume,
 #                                                             clock sets, restarts (possible data discontinuities)
+#   <data_dir>/timelapse/<experiment>/                        timelapse video made on the Pi (timelapse: below)
 # Each sidecar's "metadata" also holds an exposure check of the photo: Histogram (64 luma bins,
 # % of pixels each), ClippedHighPct (any channel >= 250) and ClippedLowPct (all channels <= 5).
 data_dir: ~/trellis-data
@@ -139,6 +140,22 @@ storage:
 #   usb:
 #     enabled: true
 #     fallback: sd            # a missing stick fills the SD card at ~4.5 GB/day; RAW stops first
+
+# Timelapse video made on the Pi (trellis_cam/timelapse.py; needs ffmpeg: install.sh --timelapse).
+# A quick-look MP4 to play or download from the Gallery; the desktop renderer (trellis_render) is
+# still the tool for stabilised, deflickered research videos. One full-frame video for the WHOLE
+# experiment (from experiment.start_utc, else setup_utc; every photo if neither is set), collected
+# from every USB stick and the SD card (dark frames left out), in <data_dir>/timelapse/<start date>_<name>/:
+#   full.mp4, segments/YYYY-MM-DD.mp4 (one per local day, also put in that day's ZIP), manifest.json
+# Each local day is encoded ONCE (libx264 veryfast, 2 threads, nice 19 + idle I/O; the Pi 5 has no
+# H.264 hardware encoder; the JPEGs are decoded at 1/2 size); the experiment video is the segments
+# joined without re-encoding, so only new or changed days cost CPU. Ejecting a USB stick stops a
+# running build. Disk (SD card): roughly 5-15 MB per day at 1080p, twice that with the joined video.
+timelapse:
+  enabled: false
+  fps: 24
+  full_height: 1080         # 240-2160, even; width follows the camera's aspect ratio. 2160 is ~4x slower
+  schedule: "02:30"         # local time of the nightly build; null = only on demand ("Build video now")
 
 live:
   # Size of the low-resolution live-view stream (same 16:9 aspect as the main image).

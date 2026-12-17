@@ -206,6 +206,15 @@
         <div class="chk"><input type="checkbox" id="u-mig" data-path="storage.usb.auto_migrate" data-type="bool"><label for="u-mig">Move photos from the SD card to a stick automatically</label></div>
         <span class="hint">Plug in any USB stick (exFAT recommended, formatting optional). With several sticks, the one with the most free space is used; when it is full the next one takes over.</span>
       </fieldset>
+      <fieldset><legend>Timelapse video on the camera</legend>
+        <div class="chk"><input type="checkbox" id="t-on" data-path="timelapse.enabled" data-type="bool"><label for="t-on">Build the experiment's timelapse video every night</label></div>
+        <div class="two">
+          <div class="f"><label for="t-at">Nightly build at (local time)</label><input type="time" id="t-at" data-path="timelapse.schedule"></div>
+          <div class="f"><label for="t-fps">Frames per second</label><select id="t-fps" data-path="timelapse.fps" data-type="int"><option value="12">12</option><option value="24">24 (default)</option><option value="30">30</option></select></div>
+        </div>
+        <div class="f"><label for="t-h">Video size</label><select id="t-h" data-path="timelapse.full_height" data-type="int"><option value="720">720p</option><option value="1080">1080p (recommended)</option><option value="1440">1440p</option><option value="2160">4K (about 4&times; slower)</option></select></div>
+        <span class="hint">A quick-look MP4 you can play or download in the Gallery, made from every photo since the experiment started (dark photos left out). Each day is encoded once, at night, at low priority, so photos are never delayed. Needs ffmpeg on the camera. For research videos (stabilised, deflickered 4K) use the desktop renderer.</span>
+      </fieldset>
       <div class="row"><button class="btn primary grow" type="submit">{{ ic("shield") }}Save settings</button><button class="btn" type="button" id="settings-reload">Reset</button></div>
       <p class="small" id="settings-msg"></p>
       <p class="hint" id="auto-values"></p>
@@ -283,6 +292,10 @@
       <div class="row" style="margin-bottom:.6rem"><button class="btn" id="day-back">&larr; Days</button><b class="grow" id="day-title"></b><a class="btn" id="day-zip" href="#">{{ ic("save") }}ZIP</a><a class="btn" id="day-zip-raw" href="#" style="display:none" title="ZIP including the RAW .dng files (large)">{{ ic("save") }}ZIP + RAW</a></div>
       <div class="thumbs" id="thumbs"></div>
     </div>
+    <div class="card" id="tl-card" style="display:none">
+      <h2>{{ ic("play") }}Timelapse video</h2>
+      <div id="tl-body"></div>
+    </div>
   </section>
 </main>
 
@@ -301,6 +314,7 @@
 
 <script src="/static/alerts.js"></script>
 <script src="/static/clock.js?v={{ asset_v }}"></script>
+<script src="/static/timelapse.js?v={{ asset_v }}"></script>
 {% raw %}
 <script>
 (function () {
@@ -447,6 +461,7 @@
     if (name !== "live") { stopLive(); }
     if (name === "settings") { loadConfig(); loadNet(); }
     if (name === "gallery" && !state.day) { loadDays(); }
+    if (name === "gallery" && window.TrellisTimelapse) { window.TrellisTimelapse.load(); }
     if (name === "status") { refreshStatus(); loadEvents(); loadNet(); }
   }
   Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
@@ -1343,6 +1358,7 @@
     $("f-lens-h").textContent = lp > 0 ? "≈ " + (100 / lp).toFixed(0) + " cm" : "infinity";
     var hrs = $("s-hours-on").checked; $("s-h0").disabled = !hrs; $("s-h1").disabled = !hrs;
     var dk = $("s-dark").checked; $("s-dark-b").disabled = !dk; $("s-dark-l").disabled = !dk;
+    $("t-at").disabled = !$("t-on").checked;
     var n = Number($("a-frames").value) || 1, st = state.status || {};
     var avgH = n > 1 ? "Noise ÷" + Math.sqrt(n).toFixed(1) + " (√" + n + "), like a sensor with " + n + "× the area. Each photo takes ~" + n +
       " frame times (~" + (n * 0.1).toFixed(1) + " s at full resolution; longer with long exposures). Plants must be still; lock the exposure first."
@@ -1382,7 +1398,7 @@
       (ll ? " Last frame: brightness " + ll.brightness + (ll.lux != null ? ", " + ll.lux + " lux" : "") +
         " — check this with the lights on and off to pick thresholds." : "");
   }
-  ["s-interval", "f-lens", "s-hours-on", "s-dark", "a-frames", "r-on", "r-n", "e-mode", "s-h0", "s-h1"].forEach(function (id) { $(id).addEventListener("input", updateHints); $(id).addEventListener("change", updateHints); });
+  ["s-interval", "f-lens", "s-hours-on", "s-dark", "a-frames", "r-on", "r-n", "e-mode", "s-h0", "s-h1", "t-on"].forEach(function (id) { $(id).addEventListener("input", updateHints); $(id).addEventListener("change", updateHints); });
   function loadConfig() {
     return api("/api/config").then(function (cfg) { state.cfg = cfg; fillForm(cfg); })
       .catch(function (e) { $("settings-msg").textContent = "Could not load settings: " + e.message; });

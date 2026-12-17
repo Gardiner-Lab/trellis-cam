@@ -40,6 +40,7 @@ from . import __version__
 from . import config as config_mod
 from . import usb_storage
 from . import autoadjust
+from . import timelapse as timelapse_mod
 from . import camera as camera_mod
 from .camera import MAX_AVERAGE_FRAMES, CaptureAborted, averaging_peak_mb, normalize_parts
 
@@ -410,6 +411,7 @@ def validate_config(cfg: dict, mem_mb=None) -> dict:
     if c.get("tray_roi") not in (None, [], {}):
         from .setup_wizard import validate_tray_roi  # lazy: setup_wizard imports flask
         c["tray_roi"] = validate_tray_roi(c["tray_roi"])
+    c["timelapse"] = timelapse_mod.validate_config(c.get("timelapse"))
     exp = c.get("experiment")
     if isinstance(exp, dict) and (exp.get("camera_height_mm") is not None or exp.get("lens_focal_mm") is not None):
         from .setup_wizard import validate_camera_height  # lazy, as above
@@ -971,6 +973,11 @@ class CaptureService:
                      "started_utc": None, "finished_utc": None, "cancelled": False}
 
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        # Timelapse MP4 (timelapse.py): nightly + on demand, in its own thread; video in
+        # <data_dir>/timelapse/<experiment>/ (SD card), frames from every medium.
+        self.timelapse = timelapse_mod.TimelapseService(
+            lambda: self.cfg, self.storage_roots, lambda: self.data_dir / timelapse_mod.TL_DIR,
+            self.config_path.parent, log_event=self.log_event)
         # "Pictures are getting blurry" alert (SharpnessDrift); its state survives restarts.
         self._drift_lock = threading.Lock()
         self._drift = SharpnessDrift(state=self._load_drift_state())
@@ -1045,6 +1052,7 @@ class CaptureService:
         if self._usb_thread is None or not self._usb_thread.is_alive():
             self._usb_thread = threading.Thread(target=self._usb_monitor, name="usb-monitor", daemon=True)
             self._usb_thread.start()
+        self.timelapse.start()  # nightly trigger (no-op until timelapse.enabled)
         cam = self.cfg["camera"]
         self.log_event("service_start", {
             "version": __version__, "hostname": self._hostname, "mock": self.mock,
@@ -1066,6 +1074,7 @@ class CaptureService:
             if t is not None and t is not threading.current_thread():
                 t.join(timeout=join_timeout)
         self._usb_thread = None
+        self.timelapse.stop()
         self._next = None
         if was_running:
             self.log_event("service_stop", {})
@@ -2229,6 +2238,7 @@ class CaptureService:
         if key is not None and (not isinstance(key, str) or not usb_storage.KEY_RE.match(key)):
             raise ValueError("bad stick key")
         self._cancel_migration()
+        self.timelapse.cancel()  # ffmpeg may be reading photos from the stick: stop it first
         with self._capture_lock:  # the scheduler pauses here until the current capture is stored
             st = self._refresh_usb(cfg, force=True)
             sticks = st.get("sticks") or []
@@ -3394,12 +3404,25 @@ class CaptureService:
             "storage_warning": storage["warning"] or storage["raw_warning"],
             # automatic camera-setting adjustment (additive)
             "auto_adjust": self._auto_adjust_brief(),
+            # timelapse MP4 built on the Pi (additive)
+            "timelapse": self._timelapse_brief(),
             # picture sharpness vs the first photos after setup (drift alert, additive)
             "sharpness": self.sharpness_status(),
             # camera health: ok | not_responding | recovering | restarting (additive)
             "camera_state": camera_block["state"],
             "camera": camera_block,
         }
+
+    def _timelapse_brief(self) -> dict:
+        try:
+            return self.timelapse.status()
+        except Exception:
+            log.exception("timelapse status failed")
+            return {}
+
+    def day_zip_extras(self, day: str) -> list:
+        """[(Path, arcname)] added to the day ZIP (web.download_day): the day's timelapse segment."""
+        return timelapse_mod.day_segments(self.data_dir / timelapse_mod.TL_DIR, day)
 
     def _auto_adjust_brief(self) -> dict:
         try:

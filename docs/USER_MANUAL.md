@@ -44,7 +44,7 @@ Trellis Cam is a small research camera for plant timelapses. A **Raspberry Pi 5*
 
 - **No network needed.** The camera makes its own Wi-Fi hotspot. You aim, focus and configure it from a phone browser.
 - **Removable storage.** Photos go to a USB stick (the recommended setup for 3-week runs) or to the microSD card inside the camera.
-- **The Pi only captures.** All analysis (timelapse videos, plant measurements, calibration) runs on a desktop PC with the tools in the `desktop` folder.
+- **The Pi captures; the PC analyses.** Research timelapses, plant measurements and calibration run on a desktop PC with the tools in the `desktop` folder. Optionally the camera also builds a quick-look timelapse video every night that you can play from the phone ([9.2a](#92a-timelapse-video-on-the-camera)).
 
 ```
  ┌──────────────┐  Wi-Fi hotspot "Trellis-…"  ┌────────────┐
@@ -403,7 +403,7 @@ The camera page has a green header, four tabs (**Live**, **Status**, **Settings*
 | **Live** | **Start live view** / **Stop live view**, **Grid**, **Full screen**; **Quick actions**: **Capture now**, **Pause schedule** / **Resume schedule**; **Exposure check**; **Focus check** with **−0.1** / **+0.1**. Live view stops when you leave the tab or lock the phone, and after 10 minutes. Scheduled photos still run. |
 | **Status** | **Last capture** (thumbnail, values, histogram), **Status**, **Automatic adjustment**, **USB stick** (if installed), **Actions** (**Capture now**, **Calibrate & lock**, **Pause schedule**, **Setup wizard**, **Measurement calibration**, **Lock only**), links to **Download captures.csv** and **events.csv**, and the **Event log**. |
 | **Settings** | Every setting ([8](#8-settings-reference)), **Save settings**, **Reset**, and **Copy settings to another camera**. |
-| **Gallery** | **Days** (newest first) with **ZIP** / **+RAW** buttons, links to the three log files; tap a day for thumbnails, tap a thumbnail for the viewer (**←**, **→**, **Download**, **DNG**, **Close**). |
+| **Gallery** | **Days** (newest first) with **ZIP** / **+RAW** buttons, links to the three log files; tap a day for thumbnails, tap a thumbnail for the viewer (**←**, **→**, **Download**, **DNG**, **Close**). Below the days: the **Timelapse video** card ([9.2a](#92a-timelapse-video-on-the-camera)). |
 
 **Status fields:**
 
@@ -558,6 +558,10 @@ Settings are stored in `~/trellis/config.yaml` on the camera. Most can be change
 | When the stick is missing / ejected / full | save to the SD card (default) | save to the SD card / skip the photo (logged as no_storage) | "skip" protects the SD card in very long runs with RAW. |
 | Stick required: show a missing stick as an error | off | on / off | On if a missing stick must never go unnoticed. |
 | Move photos from the SD card to a stick automatically | on | on / off | Keep on. |
+| **Timelapse video on the camera** — Build the experiment's timelapse video every night | off | on / off | On for a quick look from the phone. Needs ffmpeg ([9.2a](#92a-timelapse-video-on-the-camera)). |
+| Nightly build at (local time) | 02:30 | `HH:MM`, or empty = only with **Build video now** | A time when nobody needs the camera page. |
+| Frames per second | 24 | 12, 24, 30 (1–60 in the config file) | 12 for short experiments (a slower video). |
+| Video size | 1080p | 720p, 1080p, 1440p, 4K (any even 240–2160 in the config file) | Keep 1080p on a 1 GB Pi; 4K takes about 4× as long. Changing it re-encodes every day once. |
 
 **Copy settings to another camera.** **Export settings** (or **JSON**) downloads the camera and schedule settings; on another camera, choose the file under "Import a settings file". The camera ID, storage and network settings are not copied. The import is logged.
 
@@ -631,10 +635,29 @@ sudo systemctl restart trellis-cam
 
 1. Join the hotspot and open `http://10.42.0.1` **in a full browser** (not the pop-up sheet). A laptop works too.
 2. **Gallery** → **ZIP** next to a day: `<camera_id>_<YYYY-MM-DD>.zip` with the day's JPEGs and sidecars. **+RAW** (or **ZIP + RAW** inside a day) gives `<camera_id>_<YYYY-MM-DD>_with_raw.zip` including the DNGs (large: up to ~3.5 GB per day).
-3. Every day ZIP also contains the log files under `_meta/` (`captures.csv`, `skipped.csv`, `events.csv`), so it describes itself.
+3. Every day ZIP also contains the log files under `_meta/` (`captures.csv`, `skipped.csv`, `events.csv`), so it describes itself, and that day's piece of the camera's timelapse video under `timelapse/` if one was built ([9.2a](#92a-timelapse-video-on-the-camera)).
 4. Extract all ZIPs into one dataset folder per experiment.
 
 ZIPs aren't compressed (JPEGs don't compress further); a day of JPEGs is several hundred MB. A ZIP of today contains the photos up to the moment you download it. The three log files can also be downloaded on their own from the Gallery's **Logs:** line.
+
+### 9.2a Timelapse video on the camera
+
+The camera can make a simple timelapse MP4 of the whole experiment by itself, so you can watch the plants grow from a phone without copying anything to a PC. It's a quick look: for publication videos (stabilised, deflickered, 4K, calibrated) use the desktop renderer ([11.2](#112-rendering-a-4k-timelapse)).
+
+**Turning it on.** The camera needs `ffmpeg`: install it once with `sudo bash device/install.sh --timelapse` (or `sudo apt install ffmpeg`), see [13.3](#133-updating-the-software). Then tick **Settings → Timelapse video on the camera → Build the experiment's timelapse video every night** and **Save settings**.
+
+**Watching it.** **Gallery → Timelapse video** lists the video of each experiment with its size and number of frames: **Play** opens it in the browser, **Download** saves it (`<experiment>_full.mp4`). **Build video now** brings it up to date straight away; the card shows "Building…" until it's done.
+
+How it works:
+
+- It uses every photo from the day the experiment started (the setup wizard's start time; every photo if there's no experiment), from the USB stick(s) and the SD card, in time order. Photos that dark-skip would class as dark ([7.6](#76-what-dark-skip-does)) are left out.
+- Each day is encoded **once**, into a short piece; the experiment video is these pieces joined without re-encoding. A nightly build therefore only encodes the new day. Changing the frame rate or video size re-encodes every day once.
+- It runs at the lowest priority, at night, and **never delays a photo**. Ejecting the USB stick stops a running build (it continues next time).
+- The videos are on the SD card in `~/trellis-data/timelapse/<start date>_<experiment name>/`: `full.mp4`, the daily pieces in `segments/`, and `manifest.json`. Expect roughly 5 to 15 MB per day at 1080p (twice that with the joined video). Delete an old experiment's folder over SSH when you no longer need it.
+- Each day's piece is also included in that day's ZIP (`timelapse/<experiment>/full_<day>.mp4`).
+- The events log shows `timelapse_built` (what was encoded and how long it took) or `timelapse_error` (for example "ffmpeg is not installed").
+
+> **On a 1 GB Pi 5.** ffmpeg decodes the 12 MP photos at half size and uses two of the four cores, so a day of photos takes roughly a minute at 1080p. This is an estimate: check the `seconds` in the `timelapse_built` event on your camera. Keep the video size at 1080p or lower; 4K is about 4× slower.
 
 ### 9.3 Copying everything over the hotspot (scp)
 
@@ -672,6 +695,7 @@ On the stick the data is in `<stick>/trellis-data/<camera_id>/`; on the SD card 
     <camera_id>_YYYYMMDDTHHMMSSZ.json       sidecar: time, settings, metadata
     <camera_id>_YYYYMMDDTHHMMSSZ.dng        RAW, if saved for this photo
   .thumbs/YYYY-MM-DD/…                      small previews for the web page (not needed for analysis)
+  timelapse/<experiment>/…                  (SD card only) the camera's own timelapse video, if switched on (9.2a)
   _calibration/<session>/…                  measurement-calibration shots (section 10), if any
   captures.csv                              one row per saved photo
   skipped.csv                               one row per scheduled photo that was not saved
@@ -765,6 +789,7 @@ A `captures.csv` started by an older software version keeps its original columns
 | `usb_nearly_full`, `usb_full`, `all_full`, `usb_full_resolved` | Storage alerts (once per episode) and their end |
 | `capture_delayed` | A photo waited more than 1 s (e.g. for a move in progress) |
 | `calibration_session_start`, `calibration_session` | Measurement-calibration session started / finished |
+| `timelapse_built`, `timelapse_error` | The camera's timelapse video was updated (days encoded, seconds, `cancelled` if a stick eject stopped it) / could not be built (9.2a) |
 
 Gaps that are **not** in these files: outside the active hours, no power, the reserve reached (shown as an error), and slots more than 60 s late after a clock jump.
 

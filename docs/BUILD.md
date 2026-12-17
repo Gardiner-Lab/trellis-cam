@@ -282,6 +282,7 @@ Options (combine as needed):
 | `--no-usb-storage` | SD card only: skips the USB-stick storage (sets `storage.usb.enabled: false`). Without it, plug-and-play USB storage is installed and **on by default** (`--usb-storage` is still accepted, as a no-op). |
 | `--rtc` | **Pi 5:** enables trickle charging for the official rechargeable RTC battery (`dtparam=rtc_bbat_vchg=3000000`). **Other Pis (Zero 2 W):** enables a DS3231 add-on (`i2c_arm` + `i2c-rtc,ds3231`). Installs `hwclock`. **Reboot afterwards.** |
 | `--no-ble` | Skips the Bluetooth hotspot toggle (5.3). |
+| `--timelapse` | Installs `ffmpeg`, so the camera can build its own quick-look timelapse video (USER_MANUAL 9.2a). Optional: without it the camera works as before, and the desktop renderer (section 8) needs no ffmpeg on the Pi. |
 | `--hotspot [--ssid NAME] [--password PASS]` | Also switches the Pi to its own hotspot at the end. Leave this out for now and do it in 5.2, after checking that everything works. |
 | `--user NAME` | Runs the service as another user (default: the user who ran `sudo`). |
 
@@ -294,6 +295,7 @@ The installer does the following. Your internet connection must still be working
 - installs the clock helper `/usr/local/sbin/trellis-set-clock` with a narrow sudoers rule, so the web UI can set the system clock from your phone (and write it to the RTC, if one is present)
 - with `--rtc`: the RTC step in the table above
 - unless `--no-ble`: installs the Bluetooth hotspot toggle and **prints its PIN** at the end (5.3)
+- with `--timelapse`: installs `ffmpeg` with apt (software H.264; the Pi 5 has no hardware video encoder). The nightly video stays off until you switch it on in **Settings → Timelapse video on the camera**
 
 Check that it's running:
 ```bash

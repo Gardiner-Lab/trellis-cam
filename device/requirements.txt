@@ -15,3 +15,4 @@ PyYAML>=6.0
 Pillow>=9.4
 numpy>=1.24
 # picamera2   (apt: python3-picamera2 - Raspberry Pi only)
+# ffmpeg (apt, optional: install.sh --timelapse) - only for the timelapse video built on the Pi

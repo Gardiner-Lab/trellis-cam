@@ -11,6 +11,7 @@
 #   sudo bash device/install.sh --no-ble              # skip the Bluetooth hotspot toggle (device/ble)
 #   sudo bash device/install.sh --no-usb-storage       # SD card only: no USB-stick storage
 #   sudo bash device/install.sh --usb-label LABEL      # (lab option) only use sticks with this volume label
+#   sudo bash device/install.sh --timelapse            # ffmpeg, for the timelapse video built on the Pi
 #                                                  # USB-stick storage is ON by default: plug in any
 #                                                  # stick (exFAT recommended, formatting optional).
 #                                                  # --usb-storage is still accepted (no-op).
@@ -53,6 +54,9 @@
 #      "trellis-net wifi list|scan|add|forget|join" (web UI Settings > Connectivity
 #      switches). With --no-ble the Bluetooth switch reports "not installed". The helper refuses
 #      any change that would leave neither the hotspot-at-boot nor Bluetooth on.
+#   9. Optionally (--timelapse) apt installs ffmpeg for the timelapse video made on the Pi
+#      (trellis_cam/timelapse.py; software libx264: the Pi 5 has no H.264 hardware encoder). Switch
+#      the nightly build on in Settings > Timelapse video on the camera (timelapse.enabled).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -74,6 +78,7 @@ HOTSPOT=0
 RTC=0
 BLE=1
 USB_STORAGE=1
+TIMELAPSE=0
 USB_LABEL=""   # empty: keep storage.usb.label from config.yaml (default "any")
 SSID=""
 PASSWORD=""
@@ -85,11 +90,12 @@ while [ $# -gt 0 ]; do
         --no-ble) BLE=0 ;;
         --usb-storage) USB_STORAGE=1 ;;   # default since plug-and-play USB storage; kept for old docs
         --no-usb-storage) USB_STORAGE=0 ;;
+        --timelapse) TIMELAPSE=1 ;;
         --usb-label) USB_LABEL="${2:?--usb-label needs a value}"; shift ;;
         --ssid) SSID="${2:?--ssid needs a value}"; shift ;;
         --password) PASSWORD="${2:?--password needs a value}"; shift ;;
         --user) TARGET_USER="${2:?--user needs a value}"; shift ;;
-        -h|--help) sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,59p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
     shift
@@ -135,6 +141,12 @@ install -m 0755 "$SCRIPT_DIR/diagnose.sh" "$APP_DIR/diagnose.sh"
 install -m 0755 "$SCRIPT_DIR/usb_storage.sh" "$APP_DIR/usb_storage.sh"
 chown -R root:root "$APP_DIR"
 chmod -R a+rX "$APP_DIR"
+
+if [ "$TIMELAPSE" = 1 ]; then
+    echo "==> ffmpeg for the timelapse video (switch it on in Settings > Timelapse video on the camera)"
+    apt-get install -y -q --no-install-recommends ffmpeg \
+        || echo "warning: could not install ffmpeg: the timelapse video will not be built" >&2
+fi
 
 echo "==> Camera access for $TARGET_USER"
 usermod -aG video "$TARGET_USER"

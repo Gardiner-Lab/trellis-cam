@@ -40,6 +40,9 @@ the comparison table at the top of [light/README.md](light/README.md).
   used and the next takes over when it is full or removed. Photos taken while no stick was in
   move from the SD card to a stick by themselves. **Nearly full / full** alerts appear in the web
   UI and in the Bluetooth status.
+- **Quick-look timelapse on the camera (optional):** with ffmpeg installed (`install.sh
+  --timelapse`) the camera builds an MP4 of the whole experiment every night, encoding only the
+  new day at low priority, to play or download from the Gallery.
 - **Desktop tools:** a stabilised, deflickered 4K timelapse renderer (optionally undistorted and
   colour-corrected with the calibration profile), a review dashboard (charts, compare, notes,
   renders, calibration page). Analysis tools (segmentation, detection) are developed separately.

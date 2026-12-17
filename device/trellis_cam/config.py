@@ -11,6 +11,7 @@ import yaml
 
 from . import autoadjust as _autoadjust  # no package imports there: no import cycle
 from . import usb_storage as _usb_storage  # stdlib only: no import cycle
+from . import timelapse as _timelapse  # stdlib only at import time: no import cycle
 
 DEFAULTS = {
     "camera_id": "trellis-01",
@@ -132,6 +133,11 @@ DEFAULTS = {
     # Tray outline from the wizard's framing step, for desktop analysis: 4 corners [[x, y], ...]
     # as fractions (0-1) of the frame as shown (after hflip/vflip), TL, TR, BR, BL. null = none.
     "tray_roi": None,
+    # Timelapse MP4 made on the Pi (timelapse.py), off by default: one full-frame video for the
+    # whole experiment in <data_dir>/timelapse/<experiment>/. Each local day is encoded once as a
+    # segment; the segments are joined without re-encoding. Built nightly at schedule (local HH:MM,
+    # null = on demand only) when enabled, and with "Build video now" in the gallery; needs ffmpeg.
+    "timelapse": copy.deepcopy(_timelapse.CONFIG_DEFAULTS),
 }
 
 

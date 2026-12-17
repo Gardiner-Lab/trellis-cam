@@ -343,6 +343,10 @@ def create_app(service) -> Flask:
     from .network import make_blueprint as _network_blueprint
 
     app.register_blueprint(_network_blueprint(service))
+    # Timelapse MP4 built on the Pi: /api/timelapse, /api/timelapse/build, /timelapse/<...>.mp4.
+    from .timelapse import make_blueprint as _timelapse_blueprint
+
+    app.register_blueprint(_timelapse_blueprint(service))
     # Picture-quality checks for the wizard and the Live tab: /api/quality/* (focus_tools.py:
     # zone sharpness, tilt, haze, focus sweep, focus peaking; image_checks.py: glare, light
     # evenness, flicker, camera shake, noise). Optional: the app starts without either module.
@@ -685,7 +689,8 @@ def create_app(service) -> Flask:
     @app.get("/download/<day>.zip")
     def download_day(day):
         """All JPEGs + sidecars of a day (plus the root logs under _meta/). RAW .dng files
-        (~24 MB each) only with ?raw=1."""
+        (~24 MB each) only with ?raw=1. The day's timelapse segment (timelapse/...), if one was
+        built, comes from the service's day_zip_extras."""
         dirs = day_dirs(day)
         with_raw = request.args.get("raw", "").lower() in ("1", "true", "yes")
         exts = (".jpg", ".json", ".dng") if with_raw else (".jpg", ".json")
@@ -694,7 +699,15 @@ def create_app(service) -> Flask:
             for e in os.scandir(dd):
                 if e.is_file() and NAME_RE.match(e.name) and e.name.endswith(exts):
                     where.setdefault(e.name, dd)
-        files = sorted(where)
+        entries = [(where[name] / name, f"{day}/{name}") for name in sorted(where)]
+        # More files of this day (the timelapse segment): service.day_zip_extras(day) ->
+        # [(Path, arcname)]; errors there never break the download.
+        extras_fn = getattr(service, "day_zip_extras", None)
+        if callable(extras_fn):
+            try:
+                entries += [(Path(p), str(a)) for p, a in (extras_fn(day) or [])]
+            except Exception:
+                app.logger.exception("day_zip_extras failed")
         meta_roots = [(m, r) for m, r in roots() if any(dd.parent == r for _m, dd in dirs)]
         camera_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(service.cfg.get("camera_id", "trellis")))
         zip_name = f"{camera_id}_{day}_with_raw.zip" if with_raw else f"{camera_id}_{day}.zip"
@@ -702,10 +715,9 @@ def create_app(service) -> Flask:
         def generate():
             sink = _ChunkSink()
             with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
-                for name in files:
-                    path = where[name] / name
+                for path, arcname in entries:
                     try:
-                        info = zipfile.ZipInfo.from_file(path, f"{day}/{name}", strict_timestamps=False)
+                        info = zipfile.ZipInfo.from_file(path, arcname, strict_timestamps=False)
                     except OSError:
                         continue  # file vanished (e.g. deleted) mid-download
                     info.compress_type = zipfile.ZIP_STORED
