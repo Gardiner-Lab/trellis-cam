@@ -434,6 +434,8 @@ Use stainless (A2) screws in a greenhouse.
 
 ## Assembly
 
+Printable illustrated guide for the bio print (which insert goes in which hole, step drawings, cheat sheet): [`docs/assembly_guide/Trellis_Cam_Assembly_Guide.pdf`](../../docs/assembly_guide/Trellis_Cam_Assembly_Guide.pdf).
+
 1. **Inserts:** press in the heat-set inserts with an iron at ~230 °C (PETG). Go straight and stop flush: 4 in the camera bosses, 4 in the Pi standoffs (horizontal, from inside the lid), 3 in the lid blocks.
 2. **Window (optional):** glue the disc into the front pocket with a thin bead of clear silicone. Let it cure before fitting the camera so vapour doesn't fog the lens.
 3. **Cooling:** fit the heatsink or Active Cooler to the Pi. If you use the Active Cooler, connect the ribbon to the Pi **before** fitting the cooler (Raspberry Pi's advice: the connectors are awkward to reach with the cooler in place), and plug its fan lead into the FAN connector.

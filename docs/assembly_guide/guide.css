@@ -1,0 +1,99 @@
+/* Trellis Cam assembly guide: A4 print layout.  Tokens from device/trellis_cam/static/trellis.css */
+:root {
+  --green: #2b8040; --green-dark: #226633; --green-soft: #e7f3ea; --green-line: #b9dcc2;
+  --brown: #8b5a2b; --brown-soft: #f4ece2; --brown-line: #dccbb6;
+  --text: #2b2620; --muted: #6f665c; --border: #e6dfd4; --line: #efe9df;
+  --warn: #a15c07; --warn-soft: #fdf3e1;
+}
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: "Segoe UI", system-ui, Arial, sans-serif; color: var(--text); font-size: 8.6pt; line-height: 1.32;
+       -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #888; }
+.page { width: 210mm; height: 297mm; padding: 9mm 11mm 9mm 11mm; position: relative; overflow: hidden;
+        background: white; page-break-after: always; break-after: page; display: flex; flex-direction: column; }
+@media screen { .page { margin: 6mm auto; box-shadow: 0 2px 10px rgba(0,0,0,.3); } }
+header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--green);
+         padding-bottom: 1.5mm; margin-bottom: 3mm; font-size: 8pt; color: var(--muted); }
+header .hl { display: flex; align-items: center; gap: 2mm; }
+header .hl b { color: var(--green-dark); }
+header .ht { font-weight: 600; color: var(--brown); }
+footer { position: absolute; bottom: 5mm; left: 11mm; right: 11mm; display: flex; justify-content: space-between;
+         font-size: 7pt; color: var(--muted); border-top: 1px solid var(--border); padding-top: 1mm; }
+.content { flex: 1; min-height: 0; }
+h1 { font-size: 30pt; line-height: 1.05; margin: 0; color: var(--green-dark); }
+h1 span { font-size: 18pt; color: var(--brown); font-weight: 600; }
+h2 { font-size: 13pt; color: var(--green-dark); margin: 0 0 2mm; }
+h3 { font-size: 10pt; margin: 1mm 0 1mm; color: var(--text); display: flex; align-items: center; gap: 1.2mm; }
+p { margin: 0 0 1.6mm; }
+ol, ul { margin: 0 0 1.6mm; padding-left: 4.5mm; }
+li { margin-bottom: 0.8mm; }
+code { font-family: Consolas, monospace; font-size: 0.92em; background: var(--brown-soft); padding: 0 0.6mm; border-radius: 0.6mm; }
+pre { font-family: Consolas, monospace; font-size: 8.2pt; background: #2b2620; color: #f3efe8; padding: 2mm 3mm; border-radius: 1.2mm; margin: 1mm 0 2mm; }
+.small { font-size: 7.4pt; color: var(--muted); }
+.lead { font-size: 11pt; }
+svg.ic { vertical-align: -2px; }
+.kc { display: inline-flex; }
+figure { margin: 0 0 1.5mm; }
+figure svg.fig { display: block; margin: 0 auto; height: auto; }
+figcaption { font-size: 7.2pt; color: var(--muted); text-align: center; margin-top: 0.5mm; }
+svg.dia { display: block; height: auto; margin: 1mm auto; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4mm; }
+.three p { font-size: 8pt; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 0.9mm 1.3mm; border-bottom: 1px solid var(--line); }
+th { background: var(--green-soft); color: var(--green-dark); font-weight: 600; font-size: 8pt; }
+/* cover */
+.page.cover { padding: 14mm 14mm; background: linear-gradient(180deg, #faf8f4 0%, #ffffff 40%); }
+.cv-top { display: flex; align-items: center; gap: 5mm; border-bottom: 3px solid var(--green); padding-bottom: 5mm; margin-bottom: 6mm; }
+.cv-brand { color: var(--brown); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; font-size: 9pt; }
+.cv-grid { display: grid; grid-template-columns: 95mm 1fr; gap: 6mm; align-items: start; }
+.cv-info table.kv th { width: 22mm; background: none; color: var(--brown); }
+.cv-info table.kv td { font-size: 8.4pt; }
+.cv-toc { background: var(--green-soft); border-left: 3px solid var(--green); padding: 2.5mm 3mm; margin: 4mm 0; font-size: 9pt; }
+.cv-toc ol { margin: 1mm 0 0; }
+/* bom & key */
+table.bom td { font-size: 7.9pt; padding: 0.6mm 1.2mm; }
+table.bom td:first-child { text-align: center; font-weight: 700; width: 8mm; }
+table.bom tr.grp td { background: var(--brown-soft); color: var(--brown); font-weight: 700; text-align: left; padding-top: 1mm; }
+table.key td { vertical-align: middle; padding: 1.5mm 1.3mm; }
+td.ksym { width: 11mm; text-align: center; }
+ul.tools li { margin-bottom: 1.1mm; }
+/* insert table */
+table.ins td { font-size: 7.9pt; vertical-align: middle; }
+table.ins td:first-child { width: 7mm; text-align: center; }
+/* warnings */
+.warn { display: flex; gap: 1.6mm; background: var(--warn-soft); border: 1px solid #f1d9a8; border-radius: 1.2mm;
+        padding: 1.2mm 1.8mm; margin: 1.2mm 0; font-size: 7.8pt; break-inside: avoid; }
+.warn .wi { flex: none; padding-top: 0.3mm; }
+/* step panels */
+.panel { border: 1px solid var(--border); border-radius: 2mm; margin-bottom: 3.5mm; break-inside: avoid; overflow: hidden; }
+.ph { display: flex; align-items: center; gap: 2.5mm; background: var(--green-soft); padding: 1.4mm 2.5mm; border-bottom: 1px solid var(--green-line); }
+.ph h3 { margin: 0; font-size: 10.5pt; }
+.sn { flex: none; width: 7mm; height: 7mm; border-radius: 50%; background: var(--green); color: white; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; font-size: 11pt; }
+.pb { display: grid; grid-template-columns: auto 1fr; gap: 3mm; padding: 2mm 2.5mm; align-items: start; }
+.pb1 { padding: 2mm 3mm; }
+.pf { display: flex; flex-direction: column; align-items: center; }
+.pp { background: var(--brown-soft); border-radius: 1mm; padding: 1mm 1.6mm; margin-bottom: 1.6mm; font-size: 7.8pt; }
+.panel.tall .pf { flex-direction: row; align-items: flex-start; gap: 1mm; }
+.panel.tall .pb { grid-template-columns: 1fr; }
+.panel.test { border-color: #f1d9a8; }
+.panel.test .ph { background: var(--warn-soft); border-bottom-color: #f1d9a8; }
+.panel.test .sn { background: var(--warn); }
+/* checks */
+table.checks td { font-size: 8.8pt; padding: 1.8mm 1.5mm; }
+table.checks td.cb { font-size: 13pt; width: 7mm; color: var(--green-dark); line-height: 1; }
+table.checks td:nth-child(2) { width: 34mm; }
+/* cheat sheet */
+.cs-h { font-size: 14pt; }
+table.cs td { font-size: 8.6pt; padding: 1.6mm 1.4mm; }
+table.cs2 td { font-size: 8.4pt; padding: 1.3mm 1.4mm; }
+table.cs2 td:first-child { width: 16mm; color: var(--green-dark); }
+.cs-figs { margin: 2mm 0; }
+.hold { display: grid; grid-template-columns: 100mm 1fr; gap: 4mm; align-items: center; border-bottom: 1px solid var(--line); padding: 1mm 0; }
+.hold p { font-size: 8.4pt; }
+.mapnote { background: var(--brown-soft); border-radius: 1.5mm; padding: 3mm; font-size: 8.4pt; align-self: center; }
+.cv-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin-top: 4mm; border-top: 1px solid var(--border); padding-top: 3mm; }
+.cv-strip p { text-align: center; font-size: 8pt; color: var(--muted); margin: 0; }

@@ -13,6 +13,7 @@ Related documents:
 | Fixing problems (in depth) | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) |
 | Parts list, prices, stock; ordering | [`hardware/BOM.md`](../hardware/BOM.md), [`hardware/ORDERING.md`](../hardware/ORDERING.md) |
 | Pi 5 case: design, print and assembly details | [`hardware/case/README.md`](../hardware/case/README.md), [`hardware/case/PRINTING.md`](../hardware/case/PRINTING.md) |
+| Printable illustrated assembly guide (insert map, step drawings, cheat sheet) | [`docs/assembly_guide/Trellis_Cam_Assembly_Guide.pdf`](assembly_guide/Trellis_Cam_Assembly_Guide.pdf) |
 | Camera label (bio strip + hang tag) | [`hardware/label/README.md`](../hardware/label/README.md) |
 | HQ Camera case variant (in progress) | [`hardware/case/hq/README.md`](../hardware/case/hq/README.md) |
 | Pi Zero 2 W case (alternative build) | [`hardware/case/zero2w/README.md`](../hardware/case/zero2w/README.md) |

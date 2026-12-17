@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""Build the printable Trellis Cam assembly guide (A4 PDF).
+
+    .venv\\Scripts\\python.exe docs\\assembly_guide\\make_assembly_pdf.py [--pages] [--force]
+
+1. Reads hardware/case/trellis_case.scad (+ bio/) for the chosen print, strips its OUTPUT
+   block (helpers from docs/assembly_video/make_video.py) and echoes every number the guide
+   uses (insert holes, screw positions, ribbon path ...).  Nothing is typed in by hand.
+2. Turns the committed print STLs (body/lid_wide_fold200_usb_bio.stl) back into the
+   assembled orientation and renders the views with OpenSCAD (guide_lib.scad has the parts).
+   Each label point is found by rendering it alone with the same camera, so the callouts
+   sit exactly on the holes.
+3. Writes Trellis_Cam_Assembly_Guide.html (+ guide.css, img/) and prints it to PDF with
+   headless Microsoft Edge, like docs/user_guide/md2html.py.
+4. --pages also rasterises the PDF (pdftoppm, if installed) to cache/pages/ for checking.
+
+Renders are cached in cache/ by content hash; --force re-renders everything.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+CASE_DIR = REPO / "hardware" / "case"
+CASE_SCAD = CASE_DIR / "trellis_case.scad"
+CACHE = HERE / "cache"
+IMG = HERE / "img"
+OUT_HTML = HERE / "Trellis_Cam_Assembly_Guide.html"
+OUT_PDF = HERE / "Trellis_Cam_Assembly_Guide.pdf"
+LOGO_SVG = REPO / "docs" / "assembly_video" / "assets" / "trellis.svg"
+GUIDE_LIB = HERE / "guide_lib.scad"
+
+sys.path.insert(0, str(REPO / "docs" / "assembly_video"))
+import make_video as mv  # noqa: E402  (strip_output, absolutise_includes, write_assembled_stl)
+
+OPENSCAD = next((p for p in [r"C:\Program Files\OpenSCAD\openscad.exe", shutil.which("openscad")]
+                 if p and Path(p).exists()), None)
+EDGE = next((p for p in mv.EDGE_CANDIDATES if Path(p).exists()), None)
+
+# The chosen print (hardware/case/README.md file table: "Prototype build, bio style (the chosen print)")
+SUFFIX = "wide_fold200_usb_bio"
+DEFINES = {"style": '"bio"', "cam_variant": '"wide"', "cable": '"fold"', "cable_len": "200",
+           "usb_a_cutout": "true", "branding_face": '"side"'}
+BODY_STL = CASE_DIR / f"body_{SUFFIX}.stl"
+LID_STL = CASE_DIR / f"lid_{SUFFIX}.stl"
+
+# Insert & screw key (colours also in guide_lib.scad).  Symbols keep them apart in greyscale.
+KEY = {
+    "M2":  dict(col="#2f6fd0", sym="circle",   letter="A", name="M2 × 4",   long="ruthex M2 × 4 (RX-M2x4)"),
+    "M25": dict(col="#e08a00", sym="square",   letter="B", name="M2.5 × 5.7", long="ruthex M2.5 × 5.7 (RX-M2.5x5.7)"),
+    "M3":  dict(col="#2b8040", sym="triangle", letter="C", name="M3 × 5.7", long="ruthex M3 × 5.7 (RX-M3x5.7)"),
+}
+NOTE_COL = "#3b3631"
+GREEN, BROWN = "#2b8040", "#8b5a2b"
+BG = (248, 248, 248)            # OpenSCAD "Tomorrow" background, made transparent
+
+
+# ---------------------------------------------------------------------------
+#  1. geometry from the .scad
+# ---------------------------------------------------------------------------
+ECHO_VARS = ["OL", "OW", "H", "cam_holes", "cam_xf", "cam_xb", "boss_len", "front_in", "pi_holes",
+             "pcb_back", "pcb_front", "pi_standoff_h", "wall", "wall_t", "lid_screws", "floor_t", "blk_h",
+             "blk_w", "blk_l", "lens_z", "cam_yc", "cam_zt", "cam_zb", "bat_c", "bat_d", "usbc_c", "usbc_cut",
+             "mount_p", "ceil_z", "y_usb", "pi_z0", "sd_xy", "btn_xy", "led_xy", "x_run1", "x_run2", "x_run3",
+             "fold_zb", "fold_zt", "fold_r", "z_conn", "cable_r", "mipi_top", "cable_len", "fpc_w",
+             "m2_insert_d", "m2_insert_depth", "m25_insert_d", "m25_insert_depth", "m3_insert_d",
+             "m3_insert_depth", "m3_clear_d", "window_d", "window_t", "pocket_dp", "cam_fix", "pi_fix",
+             "lid_fix", "mount_pos", "mount_prongs", "mount_hole_d", "mount_hole_h", "is_bio", "usb_a_cutout",
+             "rtc_battery", "cooling", "hs_h", "hs_b", "mipi_bx", "mipi_cy", "usb3_by", "usb_up_cz", "stack_bx",
+             "bat_b", "eth_by", "back_off", "x_lip0", "cam_h", "cam_w", "lens_len", "boss_d_ins"]
+
+
+def sha(data: bytes, n=12) -> str:
+    return hashlib.sha256(data).hexdigest()[:n]
+
+
+def dflags():
+    out = []
+    for k, v in DEFINES.items():
+        out += ["-D", f"{k}={v}"]
+    return out
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"failed ({r.returncode}): {' '.join(map(str, cmd))}\n{r.stderr[-3000:]}")
+    return r
+
+
+def prepare():
+    CACHE.mkdir(exist_ok=True)
+    IMG.mkdir(exist_ok=True)
+    src = CASE_SCAD.read_text(encoding="utf-8")
+    lib = ("// GENERATED by make_assembly_pdf.py from hardware/case/trellis_case.scad -- do not edit\n"
+           + mv.absolutise_includes(mv.strip_output(src), CASE_DIR))
+    (CACHE / "case_lib.scad").write_text(lib, encoding="utf-8")
+    # boss_d is local to body(); mirror it for the record (5.5 with inserts)
+    probe = ["include <case_lib.scad>", "boss_d_ins = cam_fix == \"insert\" ? 5.5 : 4.5;"]
+    probe += [f'echo(str("@{v}=", {v}));' for v in ECHO_VARS]
+    (CACHE / "probe.scad").write_text("\n".join(probe) + "\n", encoding="utf-8")
+    key = sha(lib.encode() + json.dumps(DEFINES).encode() + b"".join(
+        p.read_bytes() for p in sorted(CASE_DIR.rglob("*.scad")) if "zero2w" not in p.parts and "hq" not in p.parts))
+    echo = CACHE / f"probe_{key}.echo"
+    if not echo.exists():
+        run([OPENSCAD, "-o", str(echo)] + dflags() + [str(CACHE / "probe.scad")])
+    G = {}
+    for m in re.finditer(r'ECHO: "@(\w+)=(.*)"', echo.read_text()):
+        k, v = m.group(1), m.group(2)
+        try:
+            G[k] = json.loads(v)
+        except json.JSONDecodeError:
+            G[k] = v
+    missing = [v for v in ECHO_VARS if v not in G]
+    if missing:
+        raise RuntimeError(f"probe did not echo {missing}")
+    # assembled-orientation copies of the committed print STLs
+    for part, stl in (("body", BODY_STL), ("lid", LID_STL)):
+        out = CACHE / f"{part}_asm_{sha(stl.read_bytes())}.stl"
+        if not out.exists():
+            mv.write_assembled_stl(stl, out, part, [G["OL"], G["OW"], G["H"]])
+        G[f"{part}_asm"] = out
+    G["key"] = key
+    return G
+
+
+# ---------------------------------------------------------------------------
+#  2. views
+# ---------------------------------------------------------------------------
+class View:
+    def __init__(self, name, scene, cam, size=(1400, 1100), proj="p", T="", marks=None):
+        self.name, self.scene, self.cam, self.size, self.proj, self.T = name, scene, cam, size, proj, T
+        self.marks = marks or {}
+
+
+def points(G):
+    """Named points (assembled frame) used for callouts."""
+    P = {}
+    ch, ph, ls = G["cam_holes"], G["pi_holes"], G["lid_screws"]
+    # A: reading order seen from inside (looking toward the lens): +Y is on the left
+    a_order = sorted(range(4), key=lambda i: (-ch[i][1], -ch[i][0]))
+    for n, i in enumerate(a_order):
+        P[f"A{n + 1}"] = [G["cam_xf"], ch[i][0], ch[i][1]]
+    # B: reading order seen from the front (looking at the back wall): +Y is on the right
+    b_order = sorted(range(4), key=lambda i: (-ph[i][1], ph[i][0]))
+    for n, i in enumerate(b_order):
+        P[f"B{n + 1}"] = [G["pcb_back"], ph[i][0], ph[i][1]]
+    # C1 front GPIO side, C2 front USB-C side, C3 back USB-C side (lid_screws order in the .scad)
+    for i in range(3):
+        P[f"C{i + 1}"] = [ls[i][0], ls[i][1], G["floor_t"]]
+        P[f"F{i + 1}"] = [ls[i][0], ls[i][1], 0.0]          # floor clearance hole (underside)
+    OL, OW, H = G["OL"], G["OW"], G["H"]
+    P["lens"] = [OL, G["cam_yc"], G["lens_z"]]
+    P["pocket"] = [OL, G["cam_yc"], G["lens_z"] + G["window_d"] / 2 - 1]
+    P["usbc"] = [G["usbc_c"][0], OW + G["back_off"], G["usbc_c"][1]]
+    P["sd"] = [G["sd_xy"][0], G["sd_xy"][1], 0.0]
+    P["btn"] = [G["btn_xy"][0], G["btn_xy"][1], 0.0]
+    P["led"] = [G["led_xy"][0], G["led_xy"][1], 0.0]
+    P["bat"] = [G["bat_c"][0], OW - G["wall"] - 1, G["bat_c"][1]]
+    P["mount"] = list(G["mount_p"])
+    P["mount_hole"] = [G["mount_p"][0], OW / 2 - 6.5, G["mount_p"][2]]
+    u_y = G["y_usb"] - G["usb3_by"]
+    P["usba"] = [G["pcb_front"] + G["usb_up_cz"], u_y, H]
+    P["stick"] = [G["pcb_front"] + G["usb_up_cz"], u_y, H + 15]
+    P["cage"] = [G["x_run2"], G["cam_yc"] - G["fpc_w"] / 2 - 1.3, 12.0]
+    P["cage_up"] = [G["x_run2"], G["cam_yc"] - G["fpc_w"] / 2 - 1.3, G["cam_zt"] + 14]
+    P["front_top"] = [G["front_in"] + 1.5, OW / 2, G["ceil_z"] - 0.5]
+    P["rib"] = [G["front_in"] - 1.5, 15.0, G["ceil_z"] - 3]
+    P["backwall"] = [G["wall"], OW / 2, H / 2 + 20]
+    # Pi board points (assembled frame; pmap: [y, z] from Pi bx/by)
+    def pm(bx, by):
+        return [G["y_usb"] - by, G["pi_z0"] + bx]
+    hb = G["hs_b"]
+    y, z = pm((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2)
+    P["soc"] = [G["pcb_front"] + 9, y, z]
+    y, z = pm(G["mipi_bx"][1], G["mipi_cy"])
+    P["cam_eth"] = [G["pcb_front"] + 4.1, y, z]
+    y, z = pm(G["mipi_bx"][0], G["mipi_cy"])
+    P["cam_hdmi"] = [G["pcb_front"] + 4.1, y, z]
+    y, z = pm(G["bat_b"][0], G["bat_b"][1])
+    P["j5"] = [G["pcb_front"] + 4.3, y, z]
+    y, z = pm(11.2, -1)
+    P["pi_usbc"] = [G["pcb_front"] + 1.6, y, z]
+    y, z = pm(77, G["eth_by"])
+    P["eth"] = [G["pcb_front"] + 13.5, y, z]
+    y, z = pm(77, G["usb3_by"])
+    P["usb3"] = [G["pcb_front"] + 16, y, z]
+    y, z = pm(-1, 30)
+    P["pi_sd_end"] = [G["pcb_back"], y, z]
+    y, z = pm(84, 28)
+    P["pi_top_end"] = [G["pcb_front"], y, z]
+    P["cam_conn"] = [G["cam_xb"] - 3.2, G["cam_yc"], G["cam_zt"] - 2]
+    P["cam_lens"] = [G["cam_xf"] + 6, G["cam_yc"], G["lens_z"]]
+    # ribbon path (Z-fold)
+    P["run1"] = [G["x_run1"], G["cam_yc"], (G["fold_zb"] + G["z_conn"] - G["cable_r"]) / 2]
+    P["run2"] = [G["x_run2"], G["cam_yc"], (G["fold_zb"] + G["fold_zt"]) / 2 + 12]
+    P["run3"] = [G["x_run3"], G["cam_yc"], (G["fold_zt"] + G["cam_zt"]) / 2]
+    P["fold_top"] = [G["x_run2"] + G["fold_r"], G["cam_yc"], G["fold_zt"] + G["fold_r"]]
+    P["fold_bot"] = [G["x_run1"] + G["fold_r"], G["cam_yc"], G["fold_zb"] - G["fold_r"]]
+    return P
+
+
+def views(G):
+    OL, OW, H = G["OL"], G["OW"], G["H"]
+    T_BODY_PRINT = f"translate([0,0,{OL}]) rotate([0,90,0])"   # front face down, as printed
+    T_LID_BACK = "rotate([0,-90,0])"                             # lid on its back wall, standoffs up
+    T_LID_TOP = f"translate([0,{OW},{H}]) rotate([180,0,0])"     # lid on its top, open side up
+    T_PI_FLAT = "rotate([0,-90,0])"                              # Pi flat, components up
+    P = points(G)
+    pick = lambda *names: {n: P[n] for n in names}
+    A = [f"A{i}" for i in range(1, 5)]
+    B = [f"B{i}" for i in range(1, 5)]
+    C = [f"C{i}" for i in range(1, 4)]
+    F = [f"F{i}" for i in range(1, 4)]
+    hi = "#cfc9c0"      # greyed case
+    shift = lambda P, dx, *names: {n: [P[n][0] + dx, P[n][1], P[n][2]] for n in names}
+    ph0 = G["pi_holes"][0]
+    scr_b = [G["pcb_front"] + 44 + 1, ph0[0], ph0[1]]      # head of an exploded M2.5 screw (s_pi_lid)
+    ribbon_stub = (f'color("Orange") translate([{G["pcb_front"] + 6}, {G["cam_yc"] - 5.75}, {G["z_conn"] - 0.3}]) '
+                   f'cube([34, 11.5, 0.6]);'
+                   f'color("Gold") translate([{G["pcb_front"] + 6}, {G["cam_yc"] - 5.2}, {G["z_conn"] + 0.3}]) '
+                   f'cube([4, 10.4, 0.15]);')
+    V = [
+        # ---------------- insert map ----------------
+        View("map_body", f'body_part("{hi}"); inserts_A();', [30, 40, 33, 58, 0, 236, 300], marks=pick(*A)),
+        View("map_lid", f'lid_part("{hi}"); inserts_B(); inserts_C();', [22, 33, 40, 124, 0, 90, 300],
+             marks=pick(*B)),
+        View("map_lid_C", f'lid_part("{hi}"); inserts_B(); inserts_C();', [24, 33, 47, 180, 0, 90, 250],
+             marks=pick(*C)),
+        View("ins_A", f'body_part("{hi}"); inserts_A(9); '
+                      + "".join(f'arrow_to([{P[a][0] - 15},{P[a][1]},{P[a][2]}], "+x", 9, C_M2);' for a in A),
+             [25, 50, 30, 40, 0, 20, 250], T=T_BODY_PRINT, marks=pick(*A)),
+        View("ins_B", f'lid_part("{hi}"); inserts_B(10); '
+                      + "".join(f'arrow_to([{P[b][0] + 16.5},{P[b][1]},{P[b][2]}], "-x", 9, C_M25);' for b in B),
+             [-47, 33, 22, 38, 0, 90, 300], T=T_LID_BACK, marks=pick(*B)),
+        View("ins_C", f'lid_part("{hi}"); inserts_C(10); '
+                      + "".join(f'arrow_to([{P[c][0]},{P[c][1]},{P[c][2] - 16.5}], "+z", 9, C_M3);' for c in C),
+             [24, 33, 60, 40, 0, 90, 300], T=T_LID_TOP, marks=pick(*C)),
+        # ---------------- steps ----------------
+        View("cover", 'lid_part("#7fae86"); body_part("#d9c6a8"); usb_stick();', [20, 33, 47, 64, 0, 52, 330],
+             size=(1400, 1400)),
+        View("s_window", f'body_part("{hi}"); window_disc(16);', [30, 33, 35, 62, 0, 35, 300],
+             marks=pick("pocket", "lens")),
+        View("s_pi_flat", 'pi_board(hs=false); heatsink(14, "#9fb8d8");' + ribbon_stub,
+             [-35, 30, 47, 38, 0, 0, 260], T=T_PI_FLAT,
+             marks=pick("soc", "cam_eth", "cam_hdmi", "j5", "pi_usbc", "eth", "usb3", "pi_sd_end")),
+        View("s_pi_lid", f'lid_part("{hi}"); pi_board(dx=26); screws_B(44, "#7a7f86");',
+             [24, 33, 44, 104, 0, 58, 400], marks={**pick("usbc"), **shift(P, 26, "pi_sd_end", "pi_top_end"), "scrB": scr_b}),
+        View("s_rtc", f'difference(){{ lid_part("{hi}"); color("{hi}") translate([-10,-10,-10]) cube([80, 12.6, 120]); }} '
+                      f'rtc_cell(9);', [16, 40, 36, 80, 0, 8, 250], marks=pick("bat", "usbc")),
+        View("s_camera", f'body_part("{hi}"); camera_board(22); screws_A(40, "#7a7f86");',
+             [24, 40, 36, 58, 0, 228, 330], marks=pick(*A, "cage", "cage_up", "cam_conn")),
+        View("s_fold", f'difference(){{ union(){{ body_part("{hi}"); lid_part("#b9cfe0"); }} '
+                       f'color("{hi}") translate([-30, {G["cam_yc"] + G["fpc_w"] / 2 + 1.5}, -30]) cube([120, 60, 160]); }} '
+                       f'pi_board(); camera_board(); ribbon_z();',
+             [18, 40, 47, 84, 0, 180, 330], size=(1200, 1500),
+             marks=pick("run1", "run2", "run3", "fold_top", "fold_bot", "cam_eth", "cage")),
+        View("s_close", f'body_part("{hi}"); camera_board(); translate([0,0,58]) {{ lid_part("#b9cfe0"); pi_board(); }}',
+             [24, 33, 70, 66, 0, 40, 430], size=(1200, 1500), marks={"front_top": P["front_top"]}),
+        View("s_screws", f'body_part("{hi}"); lid_part("{hi}"); screws_C(14, "#3f8f52");',
+             [24, 33, 20, 140, 0, 50, 330], marks=pick(*F)),
+        View("s_bottom", f'body_part("{hi}"); lid_part("{hi}");', [24, 33, 20, 160, 0, 90, 260],
+             marks=pick("sd", "btn", "led", *F)),
+        View("s_usb", f'body_part("{hi}"); lid_part("{hi}"); usb_stick(14, "#8b5a2b");',
+             [22, 33, 60, 52, 0, 120, 320], marks=pick("usba", "stick", "usbc")),
+        View("s_mount", f'body_part("{hi}"); lid_part("{hi}");', [6, 33, 50, 72, 0, 220, 330],
+             marks=pick("mount", "mount_hole")),
+    ]
+    return V
+
+
+def scad_text(G, body):
+    return (f'include <case_lib.scad>\ninclude <{GUIDE_LIB.as_posix()}>\n'
+            f'BODY_STL = "{G["body_asm"].as_posix()}";\nLID_STL = "{G["lid_asm"].as_posix()}";\n{body}\n')
+
+
+def render(G, v: View, force=False):
+    """Render one view + one image per label point; return dict for the HTML."""
+    body = f"{v.T} {{ {v.scene} }}"
+    cam = ",".join(f"{c:g}" for c in v.cam)
+    common = [f"--imgsize={v.size[0]},{v.size[1]}", f"--camera={cam}", f"--projection={v.proj}",
+              "--colorscheme=Tomorrow"]
+    text = scad_text(G, body)
+    h = sha((text + " ".join(common) + GUIDE_LIB.read_text() + G["key"]).encode())
+    raw = CACHE / f"{v.name}_{h}.png"
+    jobs = []
+    if force or not raw.exists():
+        f = CACHE / f"{v.name}.scad"
+        f.write_text(text, encoding="utf-8")
+        jobs.append([OPENSCAD, "-o", str(raw)] + common + dflags() + [str(f)])
+    mraw = {}
+    for mname, p in v.marks.items():
+        mtext = f"{v.T} {{ translate([{p[0]},{p[1]},{p[2]}]) sphere(d=1.4, $fn=12); }}\n"
+        mh = sha((mtext + " ".join(common)).encode())
+        out = CACHE / f"mk_{mh}.png"
+        mraw[mname] = out
+        if force or not out.exists():
+            mf = CACHE / f"mk_{mh}.scad"
+            mf.write_text(mtext)
+            jobs.append([OPENSCAD, "-o", str(out)] + common + [str(mf)])
+    return raw, mraw, jobs
+
+
+def finish(v: View, raw: Path, mraw: dict):
+    im = np.asarray(Image.open(raw).convert("RGB")).astype(np.int16)
+    diff = np.abs(im - np.array(BG)).sum(axis=2) > 6
+    ys, xs = np.nonzero(diff)
+    pad = 12
+    x0, y0 = max(xs.min() - pad, 0), max(ys.min() - pad, 0)
+    x1, y1 = min(xs.max() + pad, im.shape[1]), min(ys.max() + pad, im.shape[0])
+    # OpenSCAD 2021 lights come from behind the camera's view axis, so faces seen head-on get only
+    # ambient light and print near-black.  Lift the shadows (keeps hue and the order of the faces).
+    rgb = im.astype(np.float32) / 255.0
+    val = rgb.max(axis=2, keepdims=True)
+    v2 = 1.0 - (1.0 - val) * 0.5
+    rgb = np.clip(rgb * (v2 / np.maximum(val, 1e-3)), 0, 1)
+    rgb = (rgb * 255).astype(np.uint8)
+    rgba = np.dstack([rgb, np.where(diff, 255, 0).astype(np.uint8)])[y0:y1, x0:x1]
+    out = IMG / f"{v.name}.png"
+    Image.fromarray(rgba).save(out, optimize=True)
+    marks = {}
+    for n, p in mraw.items():
+        m = np.asarray(Image.open(p).convert("RGB")).astype(np.int16)
+        d = np.abs(m - np.array(BG)).sum(axis=2) > 30
+        yy, xx = np.nonzero(d)
+        if len(xx) == 0:
+            print(f"WARNING: {v.name}: label point {n} is off-image")
+            continue
+        marks[n] = [float(xx.mean() - x0), float(yy.mean() - y0)]
+    return dict(png=f"img/{v.name}.png", w=int(x1 - x0), h=int(y1 - y0), marks=marks)
+
+
+def render_all(G, force=False):
+    V = views(G)
+    plan = {v.name: render(G, v, force) for v in V}
+    jobs = [j for _, _, js in plan.values() for j in js]
+    if jobs:
+        print(f"rendering {len(jobs)} OpenSCAD images ...", flush=True)
+        with cf.ThreadPoolExecutor(max(2, (os.cpu_count() or 4) - 1)) as ex:
+            list(ex.map(run, jobs))
+    meta = {v.name: finish(v, *plan[v.name][:2]) for v in V}
+    (IMG / "views.json").write_text(json.dumps(meta, indent=1))
+    return meta
+
+
+# ---------------------------------------------------------------------------
+#  3. HTML
+# ---------------------------------------------------------------------------
+E = html.escape
+
+
+def sym(kind, x, y, r, fill="white", sw=None):
+    k = KEY.get(kind)
+    col = k["col"] if k else NOTE_COL
+    sw = sw or max(2.0, r * 0.28)
+    s = k["sym"] if k else "dot"
+    if s == "circle":
+        return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{fill}" fill-opacity="0.0" stroke="{col}" stroke-width="{sw:.1f}"/>'
+    if s == "square":
+        return (f'<rect x="{x - r:.1f}" y="{y - r:.1f}" width="{2 * r:.1f}" height="{2 * r:.1f}" fill="none" '
+                f'stroke="{col}" stroke-width="{sw:.1f}"/>')
+    if s == "triangle":
+        rr = r * 1.25
+        pts = f"{x:.1f},{y - rr:.1f} {x + rr * 0.92:.1f},{y + rr * 0.6:.1f} {x - rr * 0.92:.1f},{y + rr * 0.6:.1f}"
+        return f'<polygon points="{pts}" fill="none" stroke="{col}" stroke-width="{sw:.1f}" stroke-linejoin="round"/>'
+    return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r * 0.45:.1f}" fill="{col}" stroke="white" stroke-width="{sw * 0.5:.1f}"/>'
+
+
+def sym_icon(kind, size=14):
+    """Small inline SVG of a key symbol (for tables and text)."""
+    k = KEY[kind]
+    r = size * 0.36
+    c = size / 2
+    return (f'<svg class="ic" width="{size}" height="{size}" viewBox="0 0 {size} {size}">'
+            f'{sym(kind, c, c + (0.08 * size if k["sym"] == "triangle" else 0), r, sw=size * 0.13)}</svg>')
+
+
+def figure(meta, name, callouts, width_mm, pad=(0, 0, 0, 0), caption=None, cls=""):
+    """Render `name` with callouts: list of (mark, text, dx_mm, dy_mm, kind).
+    pad = extra canvas (mm) left, top, right, bottom for labels outside the render."""
+    m = meta[name]
+    W, Hh = m["w"], m["h"]
+    s = W / width_mm                      # px per mm on paper
+    pl, pt, pr, pb = (p * s for p in pad)
+    vb_w, vb_h = W + pl + pr, Hh + pt + pb
+    out_w = width_mm + pad[0] + pad[2]
+    fs = 2.75 * s                         # ~7.8 pt
+    parts = [f'<svg class="fig {cls}" viewBox="{-pl:.1f} {-pt:.1f} {vb_w:.1f} {vb_h:.1f}" '
+             f'style="width:{out_w:.1f}mm" xmlns="http://www.w3.org/2000/svg">',
+             f'<image href="{m["png"]}" x="0" y="0" width="{W}" height="{Hh}"/>']
+    labels = []
+    for c in callouts:
+        mark, text, dx, dy, kind = c[:5]
+        if mark not in m["marks"]:
+            print(f"WARNING: {name}: no point {mark}")
+            continue
+        x, y = m["marks"][mark]
+        col = KEY[kind]["col"] if kind in KEY else NOTE_COL
+        r = (2.6 if kind in KEY else 1.6) * s
+        lx, ly = x + dx * s, y + dy * s
+        lines = text.split("\n")
+        tw = max(len(t) for t in lines) * fs * 0.53 + fs * 0.9
+        th = len(lines) * fs * 1.18 + fs * 0.45
+        bx = lx - tw if dx < 0 else lx
+        if abs(dx) < 1:
+            bx = lx - tw / 2
+        by = ly - th / 2
+        # leader from symbol edge to box edge
+        ex = bx + tw if dx < 0 else (bx if dx > 0 else lx)
+        ey = ly if abs(dx) >= 1 else (by + th if dy < 0 else by)
+        vx, vy = ex - x, ey - y
+        dist = max((vx * vx + vy * vy) ** 0.5, 1e-6)
+        sx, sy = x + vx / dist * r * 1.05, y + vy / dist * r * 1.05
+        parts.append(f'<line x1="{sx:.1f}" y1="{sy:.1f}" x2="{ex:.1f}" y2="{ey:.1f}" stroke="{col}" '
+                     f'stroke-width="{0.32 * s:.1f}"/>')
+        parts.append(sym(kind, x, y, r))
+        tl = "".join(f'<tspan x="{bx + fs * 0.45:.1f}" dy="{(fs * 1.18 if i else fs * 1.0):.1f}">{E(t)}</tspan>'
+                     for i, t in enumerate(lines))
+        labels.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{tw:.1f}" height="{th:.1f}" rx="{fs * 0.3:.1f}" '
+                      f'fill="white" stroke="{col}" stroke-width="{0.3 * s:.1f}"/>'
+                      f'<text x="{bx + fs * 0.45:.1f}" y="{by + fs * 0.12:.1f}" font-size="{fs:.1f}" '
+                      f'fill="#2b2620">{tl}</text>')
+    parts += labels
+    parts.append("</svg>")
+    cap = f'<figcaption>{caption}</figcaption>' if caption else ""
+    return f'<figure>{"".join(parts)}{cap}</figure>'
+
+
+def warn(text):
+    return f'<div class="warn"><span class="wi">{WARN_ICON}</span><div>{text}</div></div>'
+
+
+WARN_ICON = ('<svg viewBox="0 0 24 22" width="16" height="15"><path d="M12 1 L23 21 H1 Z" fill="#f2b705" '
+             'stroke="#3b3631" stroke-width="1.6" stroke-linejoin="round"/><rect x="11" y="7" width="2" height="8" '
+             'fill="#3b3631"/><rect x="11" y="16.5" width="2" height="2" fill="#3b3631"/></svg>')
+
+
+def logo_inline(size_mm=14):
+    svg = LOGO_SVG.read_text(encoding="utf-8")
+    svg = re.sub(r"<\?xml[^>]*>", "", svg)
+    return svg.replace("<svg ", f'<svg style="width:{size_mm}mm;height:{size_mm}mm" ', 1)
+
+
+def git_version():
+    try:
+        h = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True,
+                           text=True).stdout.strip()
+        dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "--", "hardware/case/*.scad", "hardware/case/bio", "hardware/case/branding", "hardware/case/*.stl"],
+                               capture_output=True, text=True).stdout.strip()
+        return h + ("+local changes" if dirty else "")
+    except OSError:
+        return "?"
+
+
+def f1(x):
+    return f"{x:.1f}".rstrip("0").rstrip(".")
+
+
+from guide_content import build_pages  # noqa: E402  (page text and layout live in guide_content.py)
+
+
+def build_html(G, meta):
+    ctx = dict(G=G, meta=meta, KEY=KEY, figure=figure, warn=warn, sym_icon=sym_icon, logo=logo_inline,
+               f1=f1, E=E, version=git_version(), date=dt.date.today().isoformat(), suffix=SUFFIX,
+               body_stl=BODY_STL.name, lid_stl=LID_STL.name, P=points(G))
+    pages = build_pages(ctx)
+    n = len(pages)
+    out = []
+    for i, (title, body, kind) in enumerate(pages, 1):
+        head = "" if kind == "cover" else (
+            f'<header><span class="hl">{logo_inline(7)}<b>Trellis Cam</b> assembly guide</span>'
+            f'<span class="ht">{E(title)}</span></header>')
+        foot = "" if kind == "cover" else (
+            f'<footer><span>Case: {E(BODY_STL.name)} + {E(LID_STL.name)} · {ctx["version"]}</span>'
+            f'<span>{i} / {n}</span></footer>')
+        out.append(f'<section class="page {kind}" id="p{i}">{head}<div class="content">{body}</div>{foot}</section>')
+    return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Trellis Cam assembly guide</title>'
+            '<link rel="stylesheet" href="guide.css"></head><body>' + "\n".join(out) + "</body></html>")
+
+
+def to_pdf():
+    if not EDGE:
+        print("Edge not found: open the HTML in a browser and print to PDF (A4, no margins, background graphics on)")
+        return False
+    url = OUT_HTML.resolve().as_uri()
+    tmp = CACHE / "edge_profile"
+    run([EDGE, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--user-data-dir={tmp}",
+         "--print-to-pdf=" + str(OUT_PDF), url])
+    return OUT_PDF.exists()
+
+
+def rasterise():
+    exe = shutil.which("pdftoppm")
+    if not exe:
+        print("pdftoppm not found: skipping page PNGs")
+        return
+    d = CACHE / "pages"
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir()
+    run([exe, "-r", "100", "-png", str(OUT_PDF), str(d / "page")])
+    print(f"page PNGs in {d}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--force", action="store_true", help="re-render every image")
+    ap.add_argument("--pages", action="store_true", help="also write cache/pages/page-N.png (needs pdftoppm)")
+    ap.add_argument("--html-only", action="store_true", help="stop after the HTML")
+    a = ap.parse_args()
+    if not OPENSCAD:
+        sys.exit("OpenSCAD not found")
+    G = prepare()
+    meta = render_all(G, a.force)
+    OUT_HTML.write_text(build_html(G, meta), encoding="utf-8")
+    print(f"wrote {OUT_HTML.relative_to(REPO)}")
+    if a.html_only:
+        return
+    if to_pdf():
+        print(f"wrote {OUT_PDF.relative_to(REPO)}")
+        if a.pages:
+            rasterise()
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(HERE))
+    main()
