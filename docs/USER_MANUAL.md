@@ -28,7 +28,7 @@ Printable version: [user_guide/Trellis_Cam_User_Guide.pdf](user_guide/Trellis_Ca
 8. [Settings reference](#8-settings-reference)
 9. [Getting the data out](#9-getting-the-data-out)
 10. [Measurement calibration](#10-measurement-calibration)
-11. [On the desktop: videos, dashboard, plant analysis](#11-on-the-desktop-videos-dashboard-plant-analysis)
+11. [On the desktop: videos, dashboard, calibration](#11-on-the-desktop-videos-dashboard-calibration)
 12. [Ending an experiment and good research practice](#12-ending-an-experiment-and-good-research-practice)
 13. [Maintenance](#13-maintenance)
 14. [Troubleshooting summary](#14-troubleshooting-summary)
@@ -61,7 +61,6 @@ Trellis Cam is a small research camera for plant timelapses. A **Raspberry Pi 5*
                                                │ Desktop PC             │
                                                │  trellis_render  → MP4 │
                                                │  trellis_dashboard     │
-                                               │  trellis_segment → CSV │
                                                │  trellis_calib → mm    │
                                                └────────────────────────┘
 ```
@@ -75,7 +74,7 @@ What you get depends on how your unit was built (see [hardware/BOM.md](../hardwa
 | The camera | Raspberry Pi 5 (1 GB) and a Camera Module 3 (standard or Wide) in a printed case, microSD card inside. Some units use the long-cable "fold" case, which is 12 mm deeper. |
 | Power supply | Official USB-C supply, 5.1 V 3 A (15 W) or 5 A (27 W). Indoor use only. |
 | Mount | GoPro-style clamp or arm and an M5 thumb screw. |
-| USB stick | Any USB stick; exFAT recommended, formatting optional; a low-profile 256 GB stick is recommended. See [6.4](#64-storage-how-long-will-it-last). |
+| USB stick | Any USB stick; exFAT recommended, formatting optional; a low-profile 256 GB stick is recommended. See [6.3](#63-storage-how-long-will-it-last). |
 | Label on the case | Camera ID, Wi-Fi name and a QR code to the camera page ([4.3](#43-the-qr-label)). |
 | Access details | The **hotspot password**, the **Bluetooth PIN** and the **SSH username/password** are in the **lab password store**. They are never written on the camera, the label or the quick start card. Ask whoever maintains the cameras if you don't have access. |
 | Optional | RTC battery inside the case (keeps the time through power cuts), quick start card, printed scale bar and checkerboard, a grey card or PTFE reference holder. |
@@ -276,7 +275,7 @@ Each screen has **Back**, **Skip** and **Next**, and shows a check result: ✓ (
 | **4. Framing** | Point the camera straight down. Drag the 4 yellow corners onto the tray corners. Tap **Turn picture 180°** if the picture is upside down. The **Picture check** runs by itself (about 5 s); tap **Check again** after moving the camera or the lights. **Show on the picture**: **Sharpness**, **Light** or **Off**. | Saves the tray outline (`tray_roi`) for analysis. If the outline is a trapezoid, the camera is tilted: the longer edge is closer to the lens. Shows the suggested height for your camera model. The picture check lays a 3 × 3 grid over the preview: **sharpness** of each square compared with the sharpest (green good, amber soft, red very soft, grey = too little detail to judge) with a tilt message ("Left edge is 45% softer than the right…"), or **light** in each square compared with the brightest ("Top gets 30% less light"); bright **reflections** are drawn as dashed boxes, each with what to do. |
 | **5. Focus** | Camera Module 3: enter **How tall will the plants get? (cm)** (taken from your notes if they say e.g. "up to 8 cm tall", else 5 cm) and tap **Focus for the whole tray** ("Testing focus positions from far to near… about 15 s"). **Autofocus & lock** (middle of the picture only) and **Closer +0.1** / **Further −0.1** stay as the quick alternative. Switch on **Focus peaking** to see sharp edges turn green on the preview. HQ camera: follow **Focus by hand**: tap **Start live sharpness**, turn the focus ring until most squares are green, then tighten the lock screw. | The sweep tries about 10-20 focus positions (with no camera height entered it first looks over the whole range from about 25 cm to infinity, then finely around the sharpest), scores all 9 squares at each, and picks the position where the *softest* square is sharpest, shifted up so the leaves at the planted height stay sharp. It shows where the focus was set, one sentence such as **"Sharp from the soil up to 15.5 cm above it."**, a small curve (sharpness of the softest part at each focus position; **The numbers** opens a table) and the square grid again. Locks the focus for the experiment. A red **"The picture looks hazy everywhere"** box means lens film still on, condensation or a fingerprint. |
 | **6. Lights & dark-skip** | **1. Measure with lights ON**, then switch the lights off and **2. Switch the lights OFF, then measure**. Optionally tick **The lights are on a timer** and enter **Lights on at** / **Lights off at**. Tap **Check grow lights for flicker** (about 2 s); if it offers **Use flicker-safe exposure (10 ms)**, tap it. | Sets the dark-skip thresholds halfway between the two readings, so photos with the lights off are not saved ([7.6](#76-what-dark-skip-does)). The timer sets the active hours. Can't switch the lights off? Tap **I can't switch them off now**. The flicker check looks for dark bands and brightness jumps from LED drivers; the flicker-safe exposure is a whole number of mains flicker periods (10 ms on 50 Hz), with the gain raised so the picture stays as bright. |
-| **7. Colour & exposure** | Tap **Set colour & lock** with the lights at their normal level. Optional: hold a grey or white card flat under the camera at plant height while you tap (tick **I am holding a grey/white card under the camera**). Choose what happens **When the light changes during the experiment**: **Locked (recommended)**, **Daily**, or **Reference card (advanced)**. | Measures and locks white balance and exposure, and checks for clipping. If you chose the flicker-safe exposure in step 6, it keeps that exposure time ("Keeps the flicker-safe exposure of 10 ms from step 6") and only adjusts the gain. See [6.6](#66-grey-card-or-not) for which mode to pick. |
+| **7. Colour & exposure** | Tap **Set colour & lock** with the lights at their normal level. Optional: hold a grey or white card flat under the camera at plant height while you tap (tick **I am holding a grey/white card under the camera**). Choose what happens **When the light changes during the experiment**: **Locked (recommended)**, **Daily**, or **Reference card (advanced)**. | Measures and locks white balance and exposure, and checks for clipping. If you chose the flicker-safe exposure in step 6, it keeps that exposure time ("Keeps the flicker-safe exposure of 10 ms from step 6") and only adjusts the gain. See [6.5](#65-grey-card-or-not) for which mode to pick. |
 | **8. Image quality** | **Noise reduction (average frames per photo)**: Off, 2, 4 (recommended on the Pi 5) or 8 frames. **Save RAW (DNG) with every photo (recommended)**. **JPEG quality** (93 is the default). Optional: **Check for camera shake** ("Hold still — checking for camera shake, 2 s"). | Measures the grain and pre-selects the recommended number of frames (never more than the board's memory allows; your own choice is kept). The shake check measures how far the picture moves between frames: averaging smears if the camera shakes (fans, pumps, doors). Shows the storage impact for your planned days. |
 | **9. Schedule** | **Take a photo every** (10 min is typical), optionally **Only between these times**, and **Start now (after the test photo)** or **Start at a set time**. | Shows the planned end date and the total number of photos and gigabytes. |
 | **10. Test & start** | Read the **Picture quality report**. Tap **Fix** next to anything amber or red (it opens the step; **Back to the report card** returns), or **Run** for a check that was skipped. Tap **Take test photo** and check it: sharp, not too bright, plants in frame. Then tap **Start experiment** (or **Start experiment at …**). Nothing on the card blocks the start. | The report card shows one traffic light per check: **Focus**, **Tilt**, **Haze**, **Exposure** (clipping), **Reflections**, **Light evenness**, **Flicker**, **Camera shake**, **Grain & averaging**, each with its one-line action, plus a summary ("All good" / "2 things to look at"). The test photo lists every check with ✓ or ⚠. Writes a setup report (`setup_report.json`, including the report card under `quality_report` and a sharpness baseline) next to the data, and logs each step and the report card to events.csv. |
@@ -331,23 +330,7 @@ The setup wizard's framing step shows the suggested height for the camera it det
 - **Check the end of the experiment, not just the start:** seedlings grow toward the camera, and at 30 cm a 5–10 cm plant is a big change in distance.
 - **Wide camera at 30–40 cm:** straight edges bow outward (barrel distortion) and plants at the edges are seen slightly from the side. For measurements, calibrate the lens ([10](#10-measurement-calibration)).
 
-### 6.2 Tray layout file
-
-For per-plant analysis on the desktop ([11.4](#114-plant-analysis-with-sam-31)) you tell the software which tray cell holds which plant. Put a file called `tray.yaml` in the dataset folder on the PC (next to the day folders):
-
-```yaml
-corners: auto        # or the 4 tray corners in full-resolution pixels: [[x,y],[x,y],[x,y],[x,y]] (TL, TR, BR, BL)
-rows: 4
-cols: 5
-row_labels: ABCD     # optional; columns are numbered 1..cols
-cells:               # optional; cells you leave out get plant_id = cell name (A1, A2, ...)
-  A1: {plant_id: WT-1, genotype: Col-0, treatment: control}
-  A2: {plant_id: WT-2, genotype: Col-0, treatment: drought}
-```
-
-You can keep the cell list in a spreadsheet instead: add `cells_csv: tray_cells.csv` with the columns `cell,plant_id,genotype,treatment`. The tray outline from the setup wizard's framing step is saved on the camera as `tray_roi`; `corners: auto` detects the tray on the first frame.
-
-### 6.3 Interval
+### 6.2 Interval
 
 | Interval | Photos per day (24 h) | Good for |
 |---|---|---|
@@ -357,7 +340,7 @@ You can keep the cell list in a spreadsheet instead: add `cells_csv: tray_cells.
 
 Photos are taken on the clock: with 10 minutes at hh:00, hh:10, hh:20, … Use intervals that divide an hour evenly (60, 300, 600, 900, 1800, 3600 s). The minimum is 10 s.
 
-### 6.4 Storage: how long will it last?
+### 6.3 Storage: how long will it last?
 
 Approximate sizes: **JPEG ≈ 3.5–7 MB** (say 4.5 MB), **RAW (DNG) ≈ 24 MB**. Averaging doesn't change the file size. At a **10-minute interval, 24 hours a day** (144 photos/day):
 
@@ -375,15 +358,15 @@ Approximate sizes: **JPEG ≈ 3.5–7 MB** (say 4.5 MB), **RAW (DNG) ≈ 24 MB**
 
 > **USB stick storage is plug-and-play.** `install.sh` sets it up by default (`--no-usb-storage` opts out); the bio case `body_wide_fold200_usb_bio.stl` / `lid_wide_fold200_usb_bio.stl` has the USB-A opening in the lid top (and the logo on the side wall). Plug in any stick and photos go to it from the next shot. If **Settings** has no **USB stick storage** section, or the Status tab has no **USB stick** card, the camera saves to its microSD card only. The case with the USB opening is described in [hardware/case/README.md](../hardware/case/README.md).
 
-### 6.5 Image quality: averaging and RAW
+### 6.4 Image quality: averaging and RAW
 
 | Option | What it does | Recommendation |
 |---|---|---|
 | **Noise reduction: average N frames** | Takes N full-resolution frames in a row and averages them into one photo. Noise falls by √N (4 frames = half the noise). Each photo takes ~N frame times (~0.1 s each). | **4** on the Pi 5 for still seedlings. Lock the exposure first (wizard step 7 or **Calibrate & lock**). Plants must not move during the burst. |
-| **Save RAW (DNG)** | Also saves the sensor's raw data as a `.dng` next to the JPEG. The DNG is the **first frame** of the burst, **not averaged**. | **Every photo** if the storage allows (keeps colour correctable later, [6.6](#66-grey-card-or-not)); otherwise **every 6th photo**. Needs a board with at least 1 GB RAM (not a Pi Zero 2 W). |
+| **Save RAW (DNG)** | Also saves the sensor's raw data as a `.dng` next to the JPEG. The DNG is the **first frame** of the burst, **not averaged**. | **Every photo** if the storage allows (keeps colour correctable later, [6.5](#65-grey-card-or-not)); otherwise **every 6th photo**. Needs a board with at least 1 GB RAM (not a Pi Zero 2 W). |
 | **JPEG quality** | Compression. | Keep **93** (90–95). Below ~85, artefacts can affect image analysis. |
 
-### 6.6 Grey card or not?
+### 6.5 Grey card or not?
 
 How to keep colours comparable. Pick one in wizard step 7 or **Settings → Automatic adjustment**:
 
@@ -552,7 +535,7 @@ Settings are stored in `~/trellis/config.yaml` on the camera. Most can be change
 |---|---|---|---|
 | **Schedule** | | | |
 | Scheduled capture enabled | on | on / off | Same as **Pause/Resume schedule**. |
-| Interval (seconds) | 600 (10 min) | ≥ 10 | See [6.3](#63-interval). |
+| Interval (seconds) | 600 (10 min) | ≥ 10 | See [6.2](#62-interval). |
 | Only capture between these local times — From / Until | off (form shows 06:00 / 22:00) | two `HH:MM` local times; may wrap midnight; "Until" excluded | If you don't need night frames. |
 | Skip scheduled photos when it's dark (lights off) | on | on / off | Off for IR/night imaging ([7.6](#76-what-dark-skip-does)). |
 | Min. brightness (0–255) | 10 | 0–255 | Set by the wizard's lights step. A photo is dark if below **either** threshold. |
@@ -569,7 +552,7 @@ Settings are stored in `~/trellis/config.yaml` on the camera. Most can be change
 | JPEG quality (1–100) | 93 | 1–100 | Keep 90–95. |
 | Flip horizontally / Flip vertically | on / on | on / off | Both on = the camera is upside down in the case (normal). Both off for an upright camera. Don't change mid-run. |
 | **Noise reduction & RAW** — Noise reduction: average N frames | 1 (off) | 1, 2, 4, 8, 16 | 4 (or 8) for still plants, with exposure locked. A warning appears if exposure is on auto. |
-| Save RAW (DNG) as well | off | on / off | On for colour work and long runs, if storage allows ([6.4](#64-storage-how-long-will-it-last)). |
+| Save RAW (DNG) as well | off | on / off | On for colour work and long runs, if storage allows ([6.3](#63-storage-how-long-will-it-last)). |
 | Save a DNG on every Nth photo (1 = every photo) | 1 | ≥ 1 | 6 to save space. |
 | **USB stick storage** — Save photos to a USB stick when one is plugged in | on | on / off | Keep on. |
 | When the stick is missing / ejected / full | save to the SD card (default) | save to the SD card / skip the photo (logged as no_storage) | "skip" protects the SD card in very long runs with RAW. |
@@ -587,7 +570,7 @@ Settings are stored in `~/trellis/config.yaml` on the camera. Most can be change
 | Control | Choices (default first) | Meaning |
 |---|---|---|
 | **Set colour & lock** + "A grey or white card is under the camera" | — | One tap: measure colour and brightness, then lock them. For a neutral result, hold a grey or white card flat under the camera during this step, tick the box, then remove the card. |
-| **White balance (colour)** | **locked (recommended)**, daily: for changing light, reference: advanced, grey card in view, auto: not for research | See [6.6](#66-grey-card-or-not). **reference** shows **Set reference patch** (draw a box round the card), **Read patch now** and **Clear patch**. |
+| **White balance (colour)** | **locked (recommended)**, daily: for changing light, reference: advanced, grey card in view, auto: not for research | See [6.5](#65-grey-card-or-not). **reference** shows **Set reference patch** (draw a box round the card), **Read patch now** and **Clear patch**. |
 | **Exposure (brightness)** | **locked (recommended)**, daily, bounded: small steps toward a target | **bounded** is for daylight; normalise brightness afterwards with exposure time × gain from the CSV. |
 | **Focus** | **daily (recommended)**, locked | Daily = one autofocus after lights-on. Hidden on cameras without autofocus (HQ). |
 | **Recalibrate now** | — | Re-runs the daily measurement now. |
@@ -787,11 +770,9 @@ Gaps that are **not** in these files: outside the active hours, no power, the re
 
 **Render report CSV** (`trellis_render --report FILE`): one row per photo found: `index` (position in the video), `file`, `timestamp_utc`, `timestamp_local`, `ts_source` (`sidecar`, `filename` or `mtime`), `status` (`kept` or `dropped:date|hours|every|dark|unreadable`), `luma`, `mean_b/g/r`, `gain_b/g/r` (deflicker gains), `luma_corrected`, `dx`, `dy`, `angle_deg` (stabilisation shift), `ecc` (alignment score, 1 = perfect), `align` (`reference`, `key`, `rekey`, `failed`, `off`). Large `dx`/`dy` or `failed` point to a bumped camera.
 
-**Plant analysis CSVs** ([11.4](#114-plant-analysis-with-sam-31)): `plants.csv` has one row per plant per frame (`plant_id`, `cell`, `genotype`, `treatment`, `area_px`, `area_mm2`, bounding box, centroid, mean colour, `exg_mean`, perimeter, solidity, `score`, `flags`); `summary.csv` has one row per plant per day (`area_px_median`, `area_mm2_median`, `area_mm2_max`, `rgr_per_day`, `emergence_utc`, …).
-
 ### 9.7 Folder layout on the PC
 
-Keep one folder per camera per experiment, all under one **library** folder. The dashboard and the analysis tools expect this:
+Keep one folder per camera per experiment, all under one **library** folder. The dashboard and the renderer expect this:
 
 ```
 D:\plantcam\                         ← library
@@ -799,10 +780,8 @@ D:\plantcam\                         ← library
     2026-05-01\ …                    day folders (photos, sidecars, DNGs)
     captures.csv  skipped.csv  events.csv
     config.yaml                      copied from the camera (9.3)
-    tray.yaml                        your tray layout (6.2)
     NOTES.txt                        your notes: plants, treatment, incidents
     _calibration\<session>\          calibration session + profile (section 10)
-    _analysis\segment\               plant analysis results (created by trellis_segment)
     renders\                         videos made by the dashboard
   exp-07_trellis-02\ …
 ```
@@ -858,11 +837,11 @@ The profile is `calibration_profile.json` (+ `.npz`) in the session folder. Usef
 ### 10.3 Using the profile
 
 - **Timelapse:** `trellis_render` takes `--calibration auto` (the newest profile in the dataset's `_calibration` folder) or a path, plus `--undistort`, `--colour-correct` and `--flat-field` ([11.2](#112-rendering-a-4k-timelapse)).
-- **Plant areas in mm²:** see [11.4](#114-plant-analysis-with-sam-31). Without a profile or scale, areas are in pixels.
+- **Your own analysis:** `trellis_calib` has a small Python API (`load_profile`, `apply`, `px_per_mm`) for using the profile from other tools; see [desktop/trellis_calib/INTEGRATION.md](../desktop/trellis_calib/INTEGRATION.md).
 
 ### 10.4 Permanent grey card or PTFE reference (advanced)
 
-**Most experiments don't need this.** Use it only if you **measure colour** under **mixed or changing light** (daylight plus LEDs, dimming), or want per-frame colour correction later from RAW. It goes with the **reference** white-balance mode ([6.6](#66-grey-card-or-not)).
+**Most experiments don't need this.** Use it only if you **measure colour** under **mixed or changing light** (daylight plus LEDs, dimming), or want per-frame colour correction later from RAW. It goes with the **reference** white-balance mode ([6.5](#65-grey-card-or-not)).
 
 - **What:** a spectrally flat reference in **every** photo: a commercial 18 % grey card, or a printed tab wrapped in 8+ layers of **white PTFE thread-seal tape** (a few euros). **Printed or painted grey is not neutral** under grow lights; don't use it.
 - **Holder:** a printed matte-black holder with ArUco markers, so the camera finds the patch automatically: **clip** (tray rim), **stake** (spare cell) or **stand** (height-adjustable, keeps it at canopy height). Files and print notes: [hardware/grey_card_holder/README.md](../hardware/grey_card_holder/README.md); marker stickers: `docs/calibration/grey_reference/markers.pdf` (print at 100 %).
@@ -876,7 +855,7 @@ The profile is `calibration_profile.json` (+ `.npz`) in the session folder. Usef
 
 ---
 
-## 11. On the desktop: videos, dashboard, plant analysis
+## 11. On the desktop: videos, dashboard, calibration
 
 <a id="8-making-timelapses-on-the-desktop"></a>
 
@@ -919,7 +898,7 @@ Notes:
 - `--interpolate N` invents in-between frames for smooth slow motion. **Not for measurements.**
 - Video length = frames ÷ fps. 30 days at 10 min = 4320 frames = 144 s at 30 fps. `--dry-run` prints the frame count and length.
 - `& $py -m trellis_render --help` lists every option (also `--min-brightness`, `--deflicker-window`, `--no-stabilize`, `--crf`, `--save-frames`, `--workers`).
-- The renderer skips the `_analysis/` (plant-analysis masks and overlays) and `_calibration/` (calibration-wizard shots) folders, hidden folders and `.dng` files, so they never end up in a timelapse.
+- The renderer skips the `_calibration/` (calibration-wizard shots) folder, the `_analysis/` and `_sideview/` folders (output of separate analysis tools), hidden folders and `.dng` files, so they never end up in a timelapse.
 - **Calibration options:** `--calibration auto|PROFILE` (a `calibration_profile.json`, its session folder, or `auto` = the newest profile in `<dataset>\_calibration\`), `--undistort`, `--colour-correct` (alias `--color-correct`) and `--flat-field`; the last three need `--calibration`. There is no `--wb-from-sidecar` option (not implemented); to re-balance RAW files, use a RAW processor with the DNG's `AsShotNeutral` ([CALIBRATION.md §4.6](CALIBRATION.md#46-automatic-adjustment-modes)).
 
 **Measure from the original photos, never from the video:** the video is rescaled, colour-adjusted and compressed. Use `--report` to document the processing for your methods section.
@@ -945,82 +924,16 @@ A folder counts as a dataset if it has `captures.csv` or day folders with photos
 | **Videos** | Videos in the dataset's `renders\` folder |
 | **Render** | A form for the `trellis_render` options; output goes to `renders\<name>.mp4` with a report CSV |
 | **Notes** | Notes and tags on frames, saved in `annotations.json`; **Export CSV** |
-| **Plants** | Results of the plant analysis (11.4): plants per tray cell, area over time, masks over the photos |
 
 **Calibration page:** `http://127.0.0.1:8090/calib/` lists every dataset's calibration sessions with their validity, shots, report and profile, and lets you click scale points or chart corners, exclude shots and recompute ([10.2](#102-computing-the-profile-on-the-desktop)). The **Render** tab does not offer the calibration options yet; run `trellis_render` from the command line for `--undistort`, `--colour-correct` or `--flat-field`.
 
-**Routes** (for scripts; all local): pages `/` and `/calib/`; library and frames `/api/library`, `/api/ds/<id>`, `/api/ds/<id>/frames`, `.../frame/<i>`, `.../thumb/<i>`, `.../image/<i>`, `.../file`; `.../videos`, `.../video/<name>`, `.../events`; `.../scale` (GET/PUT/DELETE); `.../annotations` (+ `.../annotations.csv`); plants `.../plants`, `.../plants/mask/<i>`, POST `.../segment`; jobs POST `.../render`, `/api/job`, POST `/api/job/cancel`; calibration `/api/calib/library`, `.../calibration[/<sid>[/shot/<name>|/report|/profile|/manual|/compute]]`.
+**Routes** (for scripts; all local): pages `/` and `/calib/`; library and frames `/api/library`, `/api/ds/<id>`, `/api/ds/<id>/frames`, `.../frame/<i>`, `.../thumb/<i>`, `.../image/<i>`, `.../file`; `.../videos`, `.../video/<name>`, `.../events`; `.../scale` (GET/PUT/DELETE); `.../annotations` (+ `.../annotations.csv`); jobs POST `.../render`, `/api/job`, POST `/api/job/cancel`; calibration `/api/calib/library`, `.../calibration[/<sid>[/shot/<name>|/report|/profile|/manual|/compute]]`.
 
 The dashboard adds a `.dashboard_cache\` folder (thumbnails) to each dataset; you can delete it at any time. It never changes your photos.
 
-### 11.4 Plant analysis with SAM 3.1
-
-`trellis_segment` finds each plant in every photo, follows it over time, matches it to a tray cell (and so to a genotype and treatment from `tray.yaml`, [6.2](#62-tray-layout-file)) and measures it. It has two backends:
-
-| Backend | How | Needs |
-|---|---|---|
-| `color` (default, fallback) | Fast green-pixel threshold (ExG or HSV) | The normal `.venv` |
-| `sam3` | Meta's **SAM 3 / SAM 3.1** text-prompted segmentation ("seedling", "plant") — better with touching plants and soil algae | A separate `.venv-sam`, an NVIDIA GPU (CPU works, slowly), and the licence-gated model weights |
-
-**One-time setup for SAM** (Windows, from the project folder; needs Python 3.12 via pyenv):
-
-```powershell
-pyenv install 3.12.9
-& "$env:USERPROFILE\.pyenv\pyenv-win\versions\3.12.9\python.exe" -m venv .venv-sam
-.venv-sam\Scripts\python -m pip install torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
-.venv-sam\Scripts\python -m pip install -r desktop\requirements-sam.txt
-```
-
-**The weights are licence-gated.** You must do this yourself, with your own account:
-
-1. Create a free Hugging Face account, open <https://huggingface.co/facebook/sam3.1> (and <https://huggingface.co/facebook/sam3>), read the licence and accept it.
-2. Log in on the PC (paste a read token from your Hugging Face settings when asked):
-
-   ```powershell
-   .venv-sam\Scripts\hf auth login
-   ```
-
-Never share your token or put it in project files. If the weights aren't accessible, the tool tells you why (not accepted, not logged in). The first run downloads the checkpoint (~3.4 GB); try it on 3 frames first by adding `--limit 3`. Full details, speed and accuracy notes: [desktop/trellis_segment/README.md](../desktop/trellis_segment/README.md).
-
-**Running it** (from the `desktop` folder; results go to `<dataset>\_analysis\segment\`; it can be stopped and resumed):
-
-```powershell
-$sam = "..\.venv-sam\Scripts\python.exe"
-& $sam -m trellis_segment D:\plantcam\exp-07_trellis-01 --backend sam3 --triggers schedule --overlays 50
-& $py  -m trellis_segment D:\plantcam\exp-07_trellis-01 --triggers schedule          # colour backend
-```
-
-| Output | What |
-|---|---|
-| `plants.csv` | One row per plant per frame: cell, plant ID, genotype, treatment, area (px and mm²), colour, shape, flags, and `resolution_flag` (ok / blocky / count_only / too_small: is the plant big enough in pixels to measure?) |
-| `summary.csv` | One row per plant per day: median area, maximum, relative growth rate, emergence time |
-| `tracks.json`, `masks\`, `frames\` | Plant registry, per-frame masks and results |
-| `overlays\`, `overlays.mp4` | QC images every N frames (`--overlays N`, `--video`) |
-
-Useful options: `--dry-run`, `--limit N` (process N frames now, the rest later), `--start`/`--end`/`--hours`/`--every`, `--layout FILE`, `--force` (start over), `--prompts "seedling,plant"`. **Areas are in mm²** only if a scale is known (a calibration profile, or `scale.json` from the dashboard); otherwise they're in pixels. If neither exists but you entered the camera height in the setup wizard (and the lens for the HQ), the scale is worked out from that. Check the overlays before you trust the numbers. Open the **Plants** tab in the dashboard to browse the results.
-
-**Camera height and small seedlings.** The tool adapts to how high the camera hangs (0.35–2 m), using the scale:
-
-- It analyses only the tray (the outline you drew in the setup wizard, or the corners in `tray.yaml`, or the tray it finds), not the whole room. `--crop off` turns this off.
-- With SAM, it splits the tray into tiles when a 1 cm seedling would otherwise be too small for the model (`--tile auto`, now the default; `--tile off` for one pass).
-- Specks smaller than `--min-area-mm2` (default 2.5 mm² for the colour backend, 2 mm² for SAM) are ignored. `--gate-mm` sets how far a plant may move between photos and keep its ID (default 40 % of a cell, or 11 mm). `--min-area PX` and `--gate PX` still work in pixels.
-- With a valid calibration profile, the lens distortion is removed first (`--undistort auto`, the default; `on` / `off`).
-- If a 1 cm seedling has fewer than ~20 px, the run, the log and the **Plants** tab warn that seedlings below a certain size can't be measured reliably at this height, and suggest an HQ lens or a lower mount. See [MOUNTING_DISTANCE.md](research/MOUNTING_DISTANCE.md) for what each camera and lens gives at each height.
-
-### 11.5 The calibration profile on the desktop
+### 11.4 The calibration profile on the desktop
 
 See [10.2](#102-computing-the-profile-on-the-desktop) and [10.3](#103-using-the-profile). `& $py -m trellis_calib D:\plantcam\exp-07_trellis-01 --status` shows which profile belongs to the dataset and whether it is still valid for the whole run.
-
-### 11.6 Measuring plant height
-
-Seen from above, a taller plant is closer to the lens and looks bigger. A 5 cm plant reads about **+36 % too large in area at 35 cm** (Camera Module 3 Wide), **+10.8 % at 1 m** and **+5.1 % at 2 m** (HQ camera). Plant height is also worth recording for its own sake. It costs nothing to measure:
-
-1. **Twice a week**, stand a ruler upright at the soil line beside the plants (in the same row). Hold your phone level at mid-plant height, square to the row, and take a photo. Do one photo per row.
-2. Copy the photos into `<dataset>\_sideview\<YYYY-MM-DD>\`. The photos are never changed.
-3. In the dashboard, click **Heights** (top bar). Choose the dataset and a photo, then click two ruler marks a known distance apart, the soil at the ruler, and the top of each plant, choosing each plant's ID or tray cell. Click **Save heights**. If you measured by hand, type the values in, or import a CSV with the columns `date, plant_id (or cell), height_mm[, note]`.
-4. Set **Lens to soil D (mm)** under *Correction settings*, for example 350, 1000 or 2000. You can skip this if your calibration profile was made with the scale bar at two heights ([10](#10-measurement-calibration)). Then click **Apply to plant areas**.
-
-`plants.csv` then gains `height_mm`, `height_source` (measured / interpolated / extrapolated / group_median), `area_mm2_corrected` and `area_correction_factor`. `area_mm2` itself is kept unchanged. Between photos, heights are interpolated and never go down. Plants that were never measured get the median of their cell, then their genotype, then the tray. The Plants tab has a **height-corrected area** switch and a **height** view. Expect about ±2–5 mm of height error with the ruler beside the plants. That is about ±3 % in area at 35 cm and ±1 % at 1 m. Details, command-line use (`python -m trellis_segment heights ...`) and the full error budget are in [desktop/trellis_segment/README.md](../desktop/trellis_segment/README.md#height-correction-side-view-photos).
 
 ---
 
@@ -1199,7 +1112,6 @@ It also writes a **support bundle**, `trellis-diag-<hostname>-<UTC timestamp>.ta
 | **NTP / RTC** | Internet time sync / a battery-backed clock that keeps time during power cuts. |
 | **PTFE tape** | White thread-seal tape; a cheap, spectrally neutral white reference. |
 | **px/mm** | Pixels per millimetre on the tray: the image's resolution on the plants. |
-| **SAM 3.1** | Meta's "Segment Anything" model, used on the desktop to find plants. |
 | **Sidecar** | The `.json` file next to each photo with its time and settings. |
 | **SSH / scp** | Remote command line / file copying to the camera from a computer. |
 | **UTC** | Time-zone-independent time. File names use UTC (the `Z`). |
@@ -1211,7 +1123,7 @@ It also writes a **support bundle**, `trellis-diag-<hostname>-<UTC timestamp>.ta
 
 **Does the camera need my phone to keep running?** No. Once the experiment is started it captures on its own, with or without the hotspot.
 
-**Why isn't the analysis done on the camera?** The Pi only captures. Segmenting plants (SAM 3.1), calibrating lenses and rendering 4K video need far more computing power (a GPU) than the Pi has, and doing it on the camera could delay or disturb photos. Keeping the camera simple also keeps the raw data untouched: every analysis can be redone later, with better tools.
+**Why isn't the analysis done on the camera?** The Pi only captures. Calibrating lenses and rendering stabilised 4K video need far more computing power than the Pi has, and doing it on the camera could delay or disturb photos. Keeping the camera simple also keeps the raw data untouched: every analysis can be redone later, with better tools.
 
 **Why did a photo go to the SD card when I use a USB stick?** No stick was usable at that moment (missing, ejected, read-only or full). The photo has an **SD** badge in the Gallery; it moves to a stick by itself once one has room (or tap **Move N photos from SD to USB**).
 
@@ -1227,7 +1139,7 @@ It also writes a **support bundle**, `trellis-diag-<hostname>-<UTC timestamp>.ta
 
 **Can I change the interval during an experiment?** Yes; it takes effect immediately and is logged.
 
-**Do I need a grey card?** Usually not: **Set colour & lock** once, keep RAW, and you can correct colour later. See [6.6](#66-grey-card-or-not).
+**Do I need a grey card?** Usually not: **Set colour & lock** once, keep RAW, and you can correct colour later. See [6.5](#65-grey-card-or-not).
 
 **Can I delete photos or shut the camera down from the web page?** No. Shut down with the power button through the pin hole, or over SSH ([9.4](#94-taking-out-the-microsd-card)). Delete data over SSH ([12.2](#122-starting-the-next-experiment)).
 

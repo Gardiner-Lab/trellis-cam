@@ -14,7 +14,7 @@ Numbers are for the full-resolution photo. "D" is the distance from the front of
 - **0.35–0.5 m:** the CM3 Wide as built. A 1 cm seedling is 37–53 px across.
 - **Above ~0.5 m the Wide runs short of pixels.**
   - At 1 m a 1 cm seedling is **19 px** across; at 2 m it is **9 px**.
-  - SAM finds and outlines plants reliably from about **40 px** across. With the Wide that means plants of **≥ 2 cm at 1 m, ≥ 3.2 cm at 1.5 m and ≥ 4.3 cm at 2 m**.
+  - Plants are outlined reliably from about **40 px** across (§4). With the Wide that means plants of **≥ 2 cm at 1 m, ≥ 3.2 cm at 1.5 m and ≥ 4.3 cm at 2 m**.
   - The software and calibration still work with the Wide at 2 m (tested at those pixel sizes; see §5).
 - **For 1–2 m, use the HQ Camera with a 10 MP lens matched to the height:**
   - **8 mm** for 0.75–1.15 m;
@@ -157,22 +157,18 @@ Stock was checked on the live product pages on 15-12-2026. Shipping: Kiwi €4.2
 - **Cropping does not add detail.** Cropping to the tray, or a digital zoom, never adds detail. mm/px is fixed by the lens and the height.
 - **Wide distortion matters less when the camera is high.** At 1–2 m the tray sits in the middle of the Wide's frame, where the barrel distortion is small.
 
-## 4. Can SAM still segment seedlings with the CM3 Wide at 1–2 m?
+## 4. How many pixels does a seedling need?
 
-The segmenter (`desktop/trellis_segment`, SAM 3.1) resizes what it is given to 1008 × 1008 px.
+The photo's own pixel count is the limit: the tables above give the pixels across a 1 cm seedling for each camera, lens and height.
 
-- **By default it gets the whole frame.** At 4608 px wide that is a 0.22× shrink: a 1 cm seedling at 35 cm (53 px) reaches the model as ~12 px.
-- **Tiling the frame, or cropping it to the tray outline, restores the full-resolution pixels.** At 1–2 m the real limit is then the photo's own pixel count in the table above.
-  - The `--tile auto` option used ~2048 px tiles, which halves the shrink. It now plans the tiles from mm/px (see the note below).
-
-**Rule of thumb** (from how outline quality depends on object size; **verify on your photos**, §7):
+**Rule of thumb** for outlining plants in a photo (from how outline quality depends on object size; **verify on your photos**, §7):
 
 | Pixels across the plant | What you get |
 |---|---|
-| ≥ 40 px | Reliable masks. Area error from the edge pixels ~±5 %. Touching neighbours usually separated. |
-| 20–40 px | Plants found, with blocky outlines. Area error ~±5–10 %. Touching seedlings often merge. |
+| ≥ 40 px | Clean outlines. Area error from the edge pixels ~±5 %. Touching neighbours usually separable. |
+| 20–40 px | Plants visible, with blocky outlines. Area error ~±5–10 %. Touching seedlings often merge. |
 | 10–20 px | Hit and miss. Area error ~±10–20 %. Fine for counting emergence, not for growth curves. |
-| < 10 px | Mostly missed, or a few pixels of noise |
+| < 10 px | A few pixels; effectively lost |
 
 **For the Wide** (1 cm / 2 cm seedling, and the plant size where 40 px is reached):
 
@@ -180,31 +176,9 @@ The segmenter (`desktop/trellis_segment`, SAM 3.1) resizes what it is given to 1
 - **1.5 m:** 12 / 25 px. Usable at **~3.2 cm**.
 - **2 m:** 9 / 19 px. Usable at **~4.3 cm**.
 
-At 2 m, 1 cm seedlings are effectively lost. The colour backend's default minimum area (`max(20, 2e-5 × W × H)` = 239 px at 12 MP) also drops them: a 1 cm disc at 2 m is ~68 px.
+At 2 m, 1 cm seedlings are effectively lost with the Wide: use the HQ Camera with a matched lens (§3).
 
-> **Fixed (15-12-2026).** Points 1–3 below are fixed in `desktop/trellis_segment` (see its README, "Distance and resolution"; tests in `tests/test_segment_distance.py`):
->
-> - SAM (and the colour backend) now get the **tray crop** (`tray_roi`, `tray.yaml` or the detected tray, + 5 %), and `--tile auto` (now the default) tiles it until a 1 cm seedling has ≥ 40 px at the model input, or full resolution where the photo has fewer. `run.json` and the log report the effective px per 1 cm seedling.
-> - Tray detection uses the stored `tray_roi` first, else a minimum scaled to the expected tray size (0.5–15 % of the frame), else a 0.5 % floor with a warning. `tray.yaml` cells map inside any 4-corner quad.
-> - Minimum areas are in mm² (2.5 mm² colour, 2 mm² SAM) and the tracking gate in mm (40 % of the cell pitch, else 11 mm), converted with mm/px from the calibration profile, `scale.json`, or the camera height + lens.
-> - Also new: the calibration profile is used for the base scale and for undistortion (`--undistort`), and a low-resolution guard: a warning below 20 px per 1 cm seedling (run.json, CLI, dashboard Plants tab), and a per-plant `resolution_flag` column in `plants.csv`.
->
-> The 40 px rule of thumb itself still needs checking on real photos (§7, item 3).
-
-**Points for the segmentation and height-correction code** (`desktop/trellis_segment`; the original audit, kept for reference):
-
-1. **Use the tray outline.** Crop or tile to `tray_roi` (from the setup wizard) before SAM.
-   - `layout.detect_tray` needs the tray to cover **≥ 15 %** of the frame (`min_frac=0.15`).
-   - With the Wide that fails above ~0.55 m (4.4 % at 1 m, 1.1 % at 2 m). With the HQ + 8 mm it fails at 2 m (7.7 %).
-   - `tray_roi` is stored in the config by the wizard.
-2. **Scale the minimum areas with mm/px.** The colour backend default of 239 px, and `min_new_area`, are fixed pixel counts.
-   - 239 px is a ~1.9 mm disc at 35 cm with the Wide but a ~19 mm disc at 2 m.
-   - Suggestion: a minimum in mm² (e.g. 5–10 mm²), converted with `scale.json` or the calibration px/mm.
-3. **Scale the tracking gate with mm/px.** `gate_px = 60` is 11 mm at 35 cm but **64 mm at 2 m with the Wide**. That is more than a typical cell pitch (~47 px), so tracks may jump to a neighbouring seedling.
-   - Suggestion: express the gate in mm, e.g. 0.5 × the cell pitch.
-4. **Height correction gets small at distance.** The area of a plant h mm above the soil is over-measured by (D / (D − h))². For a 5 cm plant that is +36 % at 35 cm, +11 % at 1 m and +5 % at 2 m.
-5. **The camera height is stored now.** The wizard saves it as **`experiment.camera_height_mm`** (lens front to soil, mm, 200–3000, null = not entered). For the HQ it also saves **`experiment.lens_focal_mm`** (null for the CM3).
-   - The pinhole model can use this as its D, or as a check on the two-height fit.
+**The camera height is stored.** The setup wizard saves it as **`experiment.camera_height_mm`** (lens front to soil, mm, 200–3000, null = not entered). For the HQ it also saves **`experiment.lens_focal_mm`** (null for the CM3). The wizard uses them for the target sizes and the pixels-per-seedling hint.
 
 ## 5. What the software does at distance (changes made, 15-12-2026)
 
@@ -215,7 +189,7 @@ The numbers below are for the Wide at 2 m and the HQ + 16 mm at 2 m. The HQ + 16
 | Part | Before | Problem at distance | Now |
 |---|---|---|---|
 | Setup wizard: suggested height | Wide 30–40 cm, HQ "about 1 m" | Read as fixed values | Described as "typical", with the 0.35–2 m range and the HQ lens bands |
-| Setup wizard: **camera height field** | none | Desktop height correction and target sizes need D | Optional field in the framing step, plus a lens focal length field for the HQ. Stored as `experiment.camera_height_mm` / `experiment.lens_focal_mm`; validated (20–300 cm). Shows the picture size, mm/px, px per 1 cm seedling, tray fill and target sizes live (`GET /api/setup/optics`) |
+| Setup wizard: **camera height field** | none | Target sizes and the pixels-per-seedling hint need D | Optional field in the framing step, plus a lens focal length field for the HQ. Stored as `experiment.camera_height_mm` / `experiment.lens_focal_mm`; validated (20–300 cm). Shows the picture size, mm/px, px per 1 cm seedling, tray fill and target sizes live (`GET /api/setup/optics`) |
 | Tray outline minimum | 2 % of the frame | Tray is 1.1 % of the frame at 2 m with the Wide (0.5 % at 3 m) | 0.5 % |
 | Level hint (keystone) | Warn at > 8 % edge-length difference | A tray covering 1 % of the frame shows ±10 % "keystone" from a one-pixel corner error | Below 5 % of the frame, the keystone check is replaced by a note: use a spirit level. Tilt is still reported. The geometry now uses the real frame aspect (4:3 for the HQ). |
 | HQ focus guidance | "Turn to the peak" | At 1–2 m the peak is broad and near ∞ | Advice to set f/4–5.6 first, then find the middle of the peak |
@@ -267,8 +241,8 @@ The defaults for the 35 cm case are unchanged: A4 targets, a 120 mm bar, 25 mm s
 2. **Lens-limited detail.** The 3 MP zoom vs the 10 MP Edatec 8 mm at 1 m.
    - Photograph the 120 mm bar's 1 mm ticks and compare the smallest resolved detail.
    - The ×2.0 / ×1.1 factors used here are estimates.
-3. **SAM on far seedlings.**
-   - Run SAM 3.1 on Wide photos at 1 m and 2 m of 1, 2 and 4 cm seedlings, whole-frame vs tray-cropped/tiled.
+3. **Far seedlings.**
+   - Photograph 1, 2 and 4 cm seedlings with the Wide at 1 m and 2 m and check how well their outlines are resolved.
    - Confirm the 40 px rule of thumb (§4).
 4. **The bigger targets.**
    - Print the A3/A2 scale bars and checkerboards and measure the printer scale.
@@ -282,4 +256,4 @@ The defaults for the 35 cm case are unchanged: A4 targets, a 120 mm bar, 25 mm s
 
 ---
 
-Related: [DEPTH_SENSING.md](DEPTH_SENSING.md) (§ "Mounting distance and depth sensing"), [hardware/BOM.md](../../hardware/BOM.md) §4 (HQ upgrade), [docs/calibration/TARGETS.md](../calibration/TARGETS.md) (printable targets), [docs/calibration/grey_reference/README.md](../calibration/grey_reference/README.md) (grey card sizes).
+Related: [hardware/BOM.md](../../hardware/BOM.md) §4 (HQ upgrade), [docs/calibration/TARGETS.md](../calibration/TARGETS.md) (printable targets), [docs/calibration/grey_reference/README.md](../calibration/grey_reference/README.md) (grey card sizes).

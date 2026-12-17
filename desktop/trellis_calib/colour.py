@@ -2,7 +2,7 @@
 (3x3 matrix or 2nd-order root-polynomial in linear RGB), with CIEDE2000 before / after.
 
 The fit is done on the JPEG (sRGB) values, linearised with the sRGB curve, because that is what
-the renderer and the segmentation read. (A DNG-based fit would only help a RAW pipeline; no DNG
+the renderer and any downstream analysis read. (A DNG-based fit would only help a RAW pipeline; no DNG
 reader is installed in the main environment.)"""
 from __future__ import annotations
 

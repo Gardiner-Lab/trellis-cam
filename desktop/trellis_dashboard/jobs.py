@@ -21,8 +21,6 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 HOURS_RE = re.compile(r"^\d{1,2}:\d{2}-\d{1,2}:\d{2}$")
 TRIGGERS_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}(,[a-z][a-z0-9_-]{0,31}){0,7}$")
 PROGRESS_RE = re.compile(r"(analyse|render):\s*(\d+)/(\d+)")
-SEGMENT_PROGRESS_RE = re.compile(r"segment:\s*(\d+)/(\d+)")
-PROMPTS_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,39}(,\s*[A-Za-z][A-Za-z0-9 _-]{0,39}){0,7}$")
 RENDER_PKG_PARENT = Path(trellis_render.__file__).resolve().parent.parent
 REPO_ROOT = RENDER_PKG_PARENT.parent
 
@@ -151,66 +149,6 @@ def build_render_args(opts: dict) -> Tuple[List[str], dict]:
     return args, p
 
 
-def sam_python() -> Optional[Path]:
-    """Interpreter of the separate SAM environment (.venv-sam at the repo root, or $TRELLIS_SAM_PYTHON)."""
-    env = os.environ.get("TRELLIS_SAM_PYTHON")
-    cands = [Path(env)] if env else []
-    cands += [REPO_ROOT / ".venv-sam" / "Scripts" / "python.exe", REPO_ROOT / ".venv-sam" / "bin" / "python"]
-    return next((c for c in cands if c.is_file()), None)
-
-
-def build_segment_args(opts: dict) -> Tuple[List[str], dict]:
-    """Validate dashboard options -> (trellis_segment CLI options, normalised params)."""
-    backend = opts.get("backend") or "color"
-    if backend not in ("color", "sam3"):
-        raise JobError("backend must be color or sam3")
-    args = ["--backend", backend]
-    p: dict = {"backend": backend}
-    if backend == "sam3":
-        prompts = (opts.get("prompts") or "").strip()
-        if prompts:
-            if not PROMPTS_RE.match(prompts):
-                raise JobError("prompts must be a comma separated list of words, e.g. 'seedling,plant'")
-            args += ["--prompts", prompts]
-            p["prompts"] = prompts
-        score = _float(opts, "score", 0.05, 0.99)
-        if score is not None:
-            args += ["--score", f"{score:g}"]
-            p["score"] = score
-        dev = opts.get("device") or "auto"
-        if dev not in ("auto", "cuda", "cpu"):
-            raise JobError("device must be auto, cuda or cpu")
-        args += ["--device", dev]
-        p["device"] = dev
-    for key in ("start", "end"):
-        v = opts.get(key)
-        if v:
-            try:
-                date.fromisoformat(str(v))
-            except ValueError:
-                raise JobError(f"{key} must be YYYY-MM-DD")
-            args += [f"--{key}", str(v)]
-            p[key] = str(v)
-    every = _int(opts, "every", 1, 100000)
-    if every and every > 1:
-        args += ["--every", str(every)]
-        p["every"] = every
-    limit = _int(opts, "limit", 1, 1000000)
-    if limit:
-        args += ["--limit", str(limit)]
-        p["limit"] = limit
-    ov = _int(opts, "overlays", 0, 100000)
-    if ov:
-        args += ["--overlays", str(ov)]
-        p["overlays"] = ov
-    force = opts.get("force", False)
-    force = force if isinstance(force, bool) else str(force).lower() in ("1", "true", "on", "yes")
-    if force:
-        args.append("--force")
-    p["force"] = force
-    return args, p
-
-
 class Job:
     def __init__(self, ds: Dataset, name: str, argv: List[str], params: dict, out: Path,
                  kind: str = "render", python: Optional[str] = None):
@@ -275,25 +213,6 @@ class JobManager:
         threading.Thread(target=self._run, args=(job,), name=f"render-{name}", daemon=True).start()
         return job
 
-    def start_segment(self, ds: Dataset, opts: dict) -> Job:
-        """Run ``python -m trellis_segment`` on the dataset (color: this interpreter; sam3: .venv-sam)."""
-        cli_args, params = build_segment_args(opts)
-        if params["backend"] == "sam3":
-            py = sam_python()
-            if py is None:
-                raise JobError("the sam3 backend needs the .venv-sam environment (see trellis_segment/README.md)")
-        else:
-            py = Path(sys.executable)
-        out = ds.root / "_analysis" / "segment" / "run.json"
-        with self.lock:
-            if self.busy():
-                raise RuntimeError("a job is already running")
-            job = Job(ds, "segment_" + params["backend"], ["."] + cli_args, params, out, kind="segment",
-                      python=str(py))
-            self.current = job
-        threading.Thread(target=self._run, args=(job,), name="segment", daemon=True).start()
-        return job
-
     def cancel(self) -> bool:
         job = self.current
         if not job or job.status not in ("queued", "running"):
@@ -320,7 +239,7 @@ class JobManager:
         env = dict(os.environ)
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONPATH"] = str(RENDER_PKG_PARENT) + os.pathsep + env.get("PYTHONPATH", "")
-        cmd = [job.python, "-u", "-m", "trellis_segment" if job.kind == "segment" else "trellis_render"] + job.argv
+        cmd = [job.python, "-u", "-m", "trellis_render"] + job.argv
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             if job.kind == "render":
@@ -346,14 +265,12 @@ class JobManager:
         job.finished = time.time()
         if job.cancelled:
             job.status = "cancelled"
-        elif job.rc == 0 and (job.kind == "segment" or job.out.is_file()):
+        elif job.rc == 0 and job.out.is_file():
             job.status, job.progress, job.phase = "done", 1.0, "done"
         else:
             job.status = "failed"
             job.error = job.error or next((ln for ln in reversed(job.log) if "error" in ln.lower()),
                                           f"renderer exited with code {job.rc}")
-        if job.kind == "segment":
-            return  # trellis_segment keeps partial results (resumable) and writes its own run.json
         if job.status == "done":
             self._write_params(job, "done")
         else:
@@ -366,15 +283,6 @@ class JobManager:
     @staticmethod
     def _line(job: Job, line: str) -> None:
         if not line:
-            return
-        m = SEGMENT_PROGRESS_RE.search(line) if job.kind == "segment" else None
-        if m:
-            job.phase = "segment"
-            job.progress = int(m.group(1)) / max(1, int(m.group(2)))
-            if job.log and SEGMENT_PROGRESS_RE.search(job.log[-1] or ""):
-                job.log[-1] = line
-                return
-            job.log.append(line)
             return
         m = PROGRESS_RE.search(line)
         if m:

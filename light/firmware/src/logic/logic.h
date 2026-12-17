@@ -4,7 +4,7 @@
 // (`pio test -e native`). The device code calls these helpers for the schedule,
 // clock sanity checks, file names, CSV rows, exposure statistics and the focus score.
 // Conventions match the Pi Trellis Cam (device/trellis_cam/capture.py) so the desktop
-// dashboard / renderer / segmenter can ingest Light data unchanged.
+// dashboard / renderer can ingest Light data unchanged.
 #pragma once
 
 #include <stddef.h>

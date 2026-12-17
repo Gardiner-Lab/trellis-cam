@@ -32,7 +32,7 @@ Conventions:
 | Clock | Optional official RTC battery (ML-2020 rechargeable) on J5 |
 | Scene | Tray of ~20 seedlings, top-down. Wide at 30–40 cm (typical); also 1 m and, if possible, 2 m (supported range 0.35–2 m; expected values in [MOUNTING_DISTANCE.md](../research/MOUNTING_DISTANCE.md)) |
 
-**Software:** `device/trellis_cam` (capture service, web UI, calibration, exposure/focus checks, dark-skip, event log, averaging, RAW, auto-adjust, USB stick storage, setup wizard `/setup`, calibration wizard `/calibrate`), `device/ble`, `device/install.sh`, `hotspot.sh`, `diagnose.sh`, `usb_storage.sh`, `desktop/trellis_render`, `desktop/trellis_dashboard`, `desktop/trellis_calib`, `desktop/trellis_segment` (colour backend in `.venv`, SAM 3.1 in `.venv-sam`).
+**Software:** `device/trellis_cam` (capture service, web UI, calibration, exposure/focus checks, dark-skip, event log, averaging, RAW, auto-adjust, USB stick storage, setup wizard `/setup`, calibration wizard `/calibrate`), `device/ble`, `device/install.sh`, `hotspot.sh`, `diagnose.sh`, `usb_storage.sh`, `desktop/trellis_render`, `desktop/trellis_dashboard`, `desktop/trellis_calib`.
 
 **Out of scope (later plans):** HQ Camera + 2.8–12 mm lens and the HQ case (`hardware/case/hq/`), the Pi Zero 2 W build, the Active Cooler variant (unless Phase 6 calls for it), AI HAT and the other items in `docs/ideas/PI5_FEATURES.md`. Tests that only make sense with the HQ are kept as `N/A` placeholders so they aren't forgotten.
 
@@ -96,7 +96,6 @@ One person can hold several roles. The field user should be someone who hasn't r
 | Optional: a heated room, or a box with a lamp, to reach ~30 °C ambient | 6 |
 | USB sticks: the SanDisk Ultra Fit 256 GB, plus a second stick of a different size (e.g. 32–128 GB), both **unlabelled** (no volume name); a small nearly-full stick (or one filled with dummy files) for the full alert | 11 |
 | Phone with **nRF Connect** for reading the BLE Status characteristic | 11 |
-| Desktop: `.venv-sam` with SAM 3.1/SAM 3 weights (Hugging Face access granted and `hf auth login` done by the user), an NVIDIA GPU if available; an annotation tool (CVAT, Labelme or GIMP) | 9 |
 | Printed bio labels (strip + hang tag) on the label printer or A4 sheet | 1 |
 
 ### 1.5 Effort estimate
@@ -955,24 +954,6 @@ Run from the `desktop` folder with `$py = "..\.venv\Scripts\python.exe"`. Use th
 - **Steps:** `--rife <path to rife-ncnn-vulkan>` on a short range (README Status: untested).
 - **PASS:** video produced; record speed. `N/A` if RIFE isn't installed.
 
-#### DSK-10 SAM 3.1 run with real weights on a real tray
-- **Purpose:** the SAM backend has only run with random weights and synthetic frames (`desktop/trellis_segment/README.md`, *Speed and memory*; `tests/test_segment_sam3.py`).
-- **Pre:** `.venv-sam` (Python 3.12) installed; the user accepted the licences for `facebook/sam3.1` and `facebook/sam3` and ran `.venv-sam\Scripts\hf auth login` **themselves** (the tools never do this); a Phase 7/8 dataset with a `tray.yaml` and a `scale.json`.
-- **Steps:** `PS> ..\.venv-sam\Scripts\python -m trellis_segment D:\plantcam\proto-01 --backend sam3 --limit 20 --overlays 1 --layout tray.yaml`. Look at `_analysis/segment/run.json` (`model.model`, `model.load_notes`, timings, peak VRAM) and the overlays. Also run it once from the dashboard (**Plants → Run segmentation**).
-- **PASS:** runs without error; `run.json` → `model.model` is `sam3.1` (or `sam3` with a load note explaining the fallback); every seedling in the tray found in ≥ 18 of 20 frames; IDs stable from frame to frame; no false plants on bare soil in more than 1 frame; model time per frame recorded (README estimate ~25–30 s on a GTX 1650 with real weights).
-- **Record:** model used, s/frame, peak VRAM, missed / extra plants per frame, prompts and `--score`.
-- **If it fails →** TROUBLESHOOTING.md §18.1–18.4.
-
-#### DSK-11 Segmentation accuracy vs hand-annotated masks (5 frames)
-- **Purpose:** check the masks against a human before trusting `plants.csv` (`desktop/trellis_segment/README.md`, *Validating against hand annotation*; the README asks for 10–20 frames before accepting a method for an experiment, this prototype check uses 5).
-- **Steps:**
-  1. Pick 5 frames: early (cotyledons), middle, late, one with touching plants, one under different light.
-  2. Annotate plant outlines by hand (CVAT, Labelme or GIMP) as full-resolution binary PNGs.
-  3. Compare with `_analysis/segment/masks/<day>/<stem>.png` for **both** backends (`color` and `sam3`): per plant IoU and area ratio, and the plant count per frame (README snippet).
-- **PASS:** for the better backend: median IoU ≥ 0.8 and area error within ± 10 % on the frames not flagged `touching` / `merged`; plant count correct on ≥ 4 of 5 frames.
-- **Record:** table frame × backend × (median IoU, area error, count error); annotation time.
-- **If it fails →** tune prompts / `--score` / `--tile` or the colour thresholds (README *Accuracy caveats*); TROUBLESHOOTING.md §18.4; decision "Segmentation backend".
-
 ### Phase 10: Documentation check
 
 Run on the docs at the commit under test. Log every wrong or unclear step as an S4 issue (S2 if following it breaks something).
@@ -1113,7 +1094,6 @@ Also required: no open **S1** issue; every **S2** issue has a fix or a documente
 | OS release | Bookworm only vs newer allowed | BRG-09 |
 | USB stick | Ultra Fit 256 GB (current) vs FIT Plus vs 128 GB; RAW every photo vs every 6th | USB-01–05, CAM-13, SOAK-02 |
 | Auto-adjust defaults | WB/exposure `locked` + focus `daily` (current) vs focus `locked` for measurement runs | CAM-17, CAM-18, CAL-04, IMG-09 |
-| Segmentation backend | colour (`.venv`) vs SAM 3.1 (`.venv-sam`) | DSK-10, DSK-11 |
 
 ---
 
@@ -1243,11 +1223,3 @@ print(f"max deviation of a corner row from a straight line: {max(rows):.2f} px")
 ```
 
 Run it on a photo with the board at the centre and one with the board in a corner; compare px/mm and the row bow.
-
-### Addendum: height-corrected area (side-view heights)
-
-#### HGT-01 Corrected area of a raised leaf against a hand measurement
-- **Steps:** cut a flat leaf (or a green paper shape) and measure its area by hand: lay it on mm graph paper or next to a ruler, or scan it at a known dpi. Put it on the tray **on the soil** and then **raised on a block at 2 heights** (for example 30 mm and 60 mm, measured with a ruler from the soil to the leaf). Take a frame at each height (**Capture now**) and one side-view phone photo with a ruler at each height. Run `python -m trellis_segment <dataset> --camera-height-mm <D>` (or use a two-height calibration profile), mark the side-view photos on the dashboard **Heights** page, then click **Apply to plant areas**.
-- **PASS:** `area_mm2_corrected` is within **± 5 %** of the hand area at both heights. The uncorrected `area_mm2` grows with height by about (D / (D − h))², which is +20 % / +46 % at D = 35 cm for 30 / 60 mm (+6 % / +13 % at 1 m). Side-view `height_mm` is within ± 3 mm of the ruler.
-- **Record:** D, the hand area, the raw and corrected areas and the measured and side-view heights at each height, and which scale model was used (`run.json` → `heights.scale`).
-- **If it fails →** check D (lens to soil, not to the case front), the side-view ruler at the leaf's depth (the base warning) and `scale.json` measured on the soil (`--scale-height-mm` otherwise). See `desktop/trellis_segment/README.md` → *Height correction*.

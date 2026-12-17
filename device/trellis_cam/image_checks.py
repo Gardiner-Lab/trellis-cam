@@ -77,7 +77,7 @@ VIB_BAD_PX = 4.0  # several px: averaged photos smear; measurements of small see
 VIB_MIN_PEAK = 0.3  # aligned-frame correlation below this = frame not comparable (ignored)
 
 # Noise: residual grain target after averaging (sigma on 0-255 luma). 2.0 is about the JPEG's own
-# quantisation noise and far below the ~10+ level colour differences plant segmentation relies on.
+# quantisation noise and far below the ~10+ level colour differences that separate plants from soil.
 NOISE_TARGET = 2.0
 NOISE_BAD = 8.0  # even 8 frames leave > 2.8: add light rather than average
 FRAME_CHOICES = (1, 2, 4, 8)

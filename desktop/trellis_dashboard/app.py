@@ -9,7 +9,7 @@ from typing import Iterable, Optional
 from flask import Flask, Response, abort, jsonify, request, send_file
 
 from . import __version__
-from .jobs import JobError, JobManager, sam_python
+from .jobs import JobError, JobManager
 from .library import (DARK_LUMA, META_SERIES, Dataset, Library, PathError, _read_json, safe_join)
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -26,9 +26,6 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
     # Measurement calibration (trellis_calib): /calib/ page + /api/ds/<id>/calibration*.
     from trellis_calib.dashboard import register as _register_calibration
     _register_calibration(app)
-    # Side-view plant heights (trellis_segment.heights): /heights/ page + /api/ds/<id>/heights*.
-    from .heights import register as _register_heights
-    _register_heights(app)
     app.config["JSON_SORT_KEYS"] = False
     hosts = set(LOCAL_HOSTS) | set(allowed_hosts or ())
 
@@ -285,41 +282,6 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
         fname = re.sub(r"[^A-Za-z0-9_.-]+", "_", ds.name) + "_annotations.csv"
         return Response("﻿" + ds.annotations_csv(), mimetype="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{fname}"'})
-
-    # -- plants (trellis_segment results) ---------------------------------------------------
-
-    @app.get("/api/ds/<ds_id>/plants")
-    def api_plants(ds_id):
-        ds = ds_or_404(ds_id)
-        try:
-            res = ds.segment_results()
-        except (OSError, ValueError) as e:
-            res = {"available": False, "error": str(e)}
-        return jsonify(dict(res, sam3_available=sam_python() is not None))
-
-    @app.get("/api/ds/<ds_id>/plants/mask/<int:i>")
-    def api_plant_mask(ds_id, i):
-        ds = ds_or_404(ds_id)
-        frame_or_404(ds, i)
-        try:
-            w = int(request.args.get("w", 1280))
-        except ValueError:
-            abort(400, "w must be an integer")
-        data = ds.segment_mask_png(i, w)
-        if data is None:
-            abort(404, "no plant masks for this frame")
-        return send_file(io.BytesIO(data), mimetype="image/png", max_age=60)
-
-    @app.post("/api/ds/<ds_id>/segment")
-    def api_segment(ds_id):
-        ds = ds_or_404(ds_id)
-        try:
-            job = jobs.start_segment(ds, body())
-        except JobError as e:
-            abort(400, str(e))
-        except RuntimeError as e:
-            abort(409, str(e))
-        return jsonify(job.to_dict()), 202
 
     # -- render jobs ------------------------------------------------------------------------
 

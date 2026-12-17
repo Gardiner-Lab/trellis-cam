@@ -34,9 +34,9 @@ RENDERS_DIR = "renders"
 ANNOTATIONS_FILE = "annotations.json"
 SCALE_FILE = "scale.json"
 META_DIR = "_meta"  # day ZIPs from the camera carry captures/skipped/events.csv here
-ANALYSIS_DIR = "_analysis"  # trellis_segment results (_analysis/segment/)
-SEGMENT_SUBDIR = "segment"
-SIDEVIEW_DIR = "_sideview"  # side-view height photos (trellis_segment.heights), never frames
+# derived-output folders that separate analysis tools may write into a dataset: never frames
+ANALYSIS_DIR = "_analysis"
+SIDEVIEW_DIR = "_sideview"
 SKIP_DIRS = {RENDERS_DIR, CACHE_DIR, ANALYSIS_DIR, SIDEVIEW_DIR, "__pycache__"}
 THUMB_W = 480
 DARK_LUMA = 10.0  # same default as trellis_render --min-brightness
@@ -207,13 +207,6 @@ def image_luma(img: np.ndarray) -> float:
     return float(np.array(cv2.mean(img)[:3]) @ LUMA_W)
 
 
-def segment_color(label: int) -> Tuple[int, int, int]:
-    """RGB colour of a plant label (same golden-ratio hue as trellis_segment overlays and app.js)."""
-    import colorsys
-    r, g, b = colorsys.hsv_to_rgb((label * 0.6180339887) % 1.0, 0.85, 1.0)
-    return int(r * 255), int(g * 255), int(b * 255)
-
-
 # ---------------------------------------------------------------------------------------------
 # dataset discovery
 
@@ -369,27 +362,6 @@ def probe_video(path: Path) -> dict:
 
 # ---------------------------------------------------------------------------------------------
 # dataset
-
-
-_PROFILES: Dict[str, tuple] = {}
-
-
-def _calib_profile(path: str):
-    """trellis_calib profile by path, cached on mtime (None if it cannot be loaded)."""
-    try:
-        mt = Path(path).stat().st_mtime_ns
-    except OSError:
-        return None
-    hit = _PROFILES.get(path)
-    if hit and hit[0] == mt:
-        return hit[1]
-    try:
-        from trellis_calib import load_profile
-        prof = load_profile(path)
-    except Exception:  # noqa: BLE001 - a broken profile must not break the Plants tab
-        prof = None
-    _PROFILES[path] = (mt, prof)
-    return prof
 
 
 class Dataset:
@@ -691,7 +663,6 @@ class Dataset:
             "n_averaged": sum(1 for x in r if (x.get("averaged_frames") or 1) > 1),
             "n_videos": n_videos,
             "has_captures_csv": (self.root / "captures.csv").is_file(),
-            "has_segment": self.has_segment(),
             "latest_thumb": f"/api/ds/{self.id}/thumb/{latest}" if r else None,
             "latest_index": latest if r else None,
         }
@@ -759,165 +730,6 @@ class Dataset:
             return True
         except FileNotFoundError:
             return False
-
-    # -- plant segmentation results (trellis_segment, read-only) -----------------------------
-
-    @property
-    def segment_dir(self) -> Path:
-        return self.root / ANALYSIS_DIR / SEGMENT_SUBDIR
-
-    def has_segment(self) -> bool:
-        return (self.segment_dir / "plants.csv").is_file()
-
-    def segment_results(self) -> dict:
-        """plants.csv + summary.csv + run.json -> per-plant series for the dashboard (cached on mtime)."""
-        self.load()
-        sd = self.segment_dir
-        pc = sd / "plants.csv"
-        if not pc.is_file():
-            return {"available": False}
-        hp = self.root / ANALYSIS_DIR / "heights" / "heights.csv"
-        sig = tuple((n, (sd / n).stat().st_mtime_ns if (sd / n).is_file() else 0)
-                    for n in ("plants.csv", "summary.csv", "run.json")) + (len(self.frames),) + (
-            hp.stat().st_mtime_ns if hp.is_file() else 0,)
-        cached = getattr(self, "_seg_cache", None)
-        if cached and cached[0] == sig:
-            return cached[1]
-        idx_of = {f.rel: i for i, f in enumerate(self.frames)}
-        plants: Dict[str, dict] = {}
-        frames_with = set()
-        any_mm = any_corr = any_h = False
-        with open(pc, newline="", encoding="utf-8") as fh:
-            for row in csv.DictReader(fh):
-                pid = row.get("plant_id") or "?"
-                p = plants.get(pid)
-                if p is None:
-                    try:
-                        label = int(row.get("label") or 0)
-                    except ValueError:
-                        label = 0
-                    p = plants[pid] = {"plant_id": pid, "label": label, "cell": row.get("cell", ""),
-                                       "genotype": row.get("genotype", ""), "treatment": row.get("treatment", ""),
-                                       "t": [], "i": [], "area_px": [], "area_mm2": [], "n_flagged": 0,
-                                       "area_mm2_corrected": [], "height_mm": [], "height_source": []}
-                i = idx_of.get(row.get("frame", ""))
-                if i is not None:
-                    frames_with.add(i)
-                p["t"].append(_num(row.get("t")))
-                p["i"].append(i)
-                p["area_px"].append(_num(row.get("area_px")))
-                mm = _num(row.get("area_mm2"))
-                any_mm = any_mm or mm is not None
-                p["area_mm2"].append(mm)
-                ca, hh = _num(row.get("area_mm2_corrected")), _num(row.get("height_mm"))
-                any_corr = any_corr or ca is not None
-                any_h = any_h or hh is not None
-                p["area_mm2_corrected"].append(ca)
-                p["height_mm"].append(hh)
-                p["height_source"].append(row.get("height_source") or "")
-                if any(f and not f.startswith("new") for f in (row.get("flags") or "").split(";")):
-                    p["n_flagged"] += 1
-        summary = []
-        sc = sd / "summary.csv"
-        if sc.is_file():
-            with open(sc, newline="", encoding="utf-8") as fh:
-                summary = list(csv.DictReader(fh))
-        last_by: Dict[str, dict] = {}
-        for r in summary:
-            last_by[r.get("plant_id", "")] = r
-        out_plants = []
-        for p in sorted(plants.values(), key=lambda p: (p["cell"] or "~", p["label"])):
-            s = last_by.get(p["plant_id"], {})
-            vals = p["area_mm2"] if any_mm else p["area_px"]
-            last = next((v for v in reversed(vals) if v is not None), None)
-            last_c = next((v for v in reversed(p["area_mm2_corrected"]) if v is not None), None)
-            last_h = next((v for v in reversed(p["height_mm"]) if v is not None), None)
-            if not any_corr:
-                p.pop("area_mm2_corrected")
-            if not any_h:
-                p.pop("height_mm")
-                p.pop("height_source")
-            p.update(n=len(p["t"]), first_t=p["t"][0] if p["t"] else None, last_t=p["t"][-1] if p["t"] else None,
-                     last_area=last, last_area_corrected=last_c, last_height=last_h, emergence_utc=s.get("emergence_utc") or None,
-                     emerged_before_start=s.get("emerged_before_start") == "1",
-                     rgr_last=_num(s.get("rgr_per_day")), notes=s.get("notes") or "")
-            out_plants.append(p)
-        run = _read_json(sd / "run.json") or {}
-        model = run.get("model") or {}
-        res = {"available": True, "unit": "mm2" if any_mm else "px",
-               "run": {k: run.get(k) for k in ("version", "status", "started", "finished", "n_frames_total",
-                                               "timing", "scale", "resolution", "undistort")},
-               "model": {k: model.get(k) for k in ("backend", "model", "prompts", "score_threshold", "device",
-                                                   "method", "tile")},
-               "plants": out_plants, "summary": summary, "frames_with_masks": sorted(frames_with),
-               "has_corrected": any_corr, "has_heights": any_h, "heights": self.height_points(),
-               "heights_info": run.get("heights"),
-               "files": {n: (ANALYSIS_DIR + "/" + SEGMENT_SUBDIR + "/" + n) for n in
-                         ("plants.csv", "summary.csv", "run.json", "tracks.json", "overlays.mp4")
-                         if (sd / n).is_file()}}
-        self._seg_cache = (sig, res)
-        return res
-
-    def height_points(self) -> dict:
-        """Side-view measurements (heights.csv) as chart points: {plant_id or "cell:X": [[t_utc, mm], ...]},
-        plus the measurement days. Local wall-clock times use the dataset's first UTC offset."""
-        hp = self.root / ANALYSIS_DIR / "heights" / "heights.csv"
-        if not hp.is_file():
-            return {"points": {}, "days": [], "n": 0}
-        off = (self.records[0].get("off") or 0) if self.records else 0
-        pts: Dict[str, list] = {}
-        days = set()
-        try:
-            with open(hp, newline="", encoding="utf-8-sig") as fh:
-                for r in csv.DictReader(fh):
-                    try:
-                        dt = datetime.fromisoformat(f"{r['date']}T{r.get('time_local') or '12:00:00'}")
-                        hmm = float(r["height_mm"])
-                    except (KeyError, TypeError, ValueError):
-                        continue
-                    t = dt.replace(tzinfo=timezone.utc).timestamp() - off * 60
-                    key = r.get("plant_id") or ("cell:" + (r.get("cell") or "?"))
-                    pts.setdefault(key, []).append([t, hmm, r.get("cell") or ""])
-                    days.add(r["date"])
-        except (OSError, csv.Error, UnicodeDecodeError):
-            return {"points": {}, "days": [], "n": 0}
-        return {"points": pts, "days": sorted(days), "n": sum(len(v) for v in pts.values())}
-
-    def segment_mask_png(self, i: int, width: int = 1280) -> Optional[bytes]:
-        """Transparent RGBA PNG of frame i's plant masks (colours match the overlays), or None."""
-        f = self.frame(i)
-        rel = PurePosixPath(f.rel)
-        mp = self.segment_dir / "masks" / rel.parent / (rel.stem + ".png")
-        if not mp.is_file():
-            return None
-        lab = cv2.imdecode(np.fromfile(str(mp), np.uint8), cv2.IMREAD_UNCHANGED)
-        if lab is None:
-            return None
-        if lab.ndim == 3:
-            lab = lab[..., 0]
-        H, W = lab.shape[:2]
-        width = max(64, min(int(width), W))
-        if width < W:
-            lab = cv2.resize(lab, (width, max(1, round(H * width / W))), interpolation=cv2.INTER_NEAREST)
-        und = (_read_json(self.segment_dir / "run.json") or {}).get("undistort") or {}
-        if und.get("applied") and und.get("profile"):
-            # masks were made on undistorted frames: map them back onto the original photo
-            prof = _calib_profile(und["profile"])
-            if prof is not None:
-                from trellis_segment.resolution import labels_to_original
-                try:
-                    lab = labels_to_original(lab, prof, (W, H))
-                except (ValueError, cv2.error):
-                    pass
-        lut = np.zeros((int(lab.max()) + 1, 4), np.uint8)
-        for v in range(1, len(lut)):
-            lut[v, :3] = segment_color(v)
-            lut[v, 3] = 110
-        rgba = lut[lab]
-        edge = (lab != cv2.erode(lab, np.ones((3, 3), np.uint8))) & (lab > 0)
-        rgba[edge, 3] = 255
-        ok, buf = cv2.imencode(".png", cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
-        return buf.tobytes() if ok else None
 
     # -- annotations ------------------------------------------------------------------------
 

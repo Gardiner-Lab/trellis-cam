@@ -42,8 +42,7 @@ the comparison table at the top of [light/README.md](light/README.md).
   UI and in the Bluetooth status.
 - **Desktop tools:** a stabilised, deflickered 4K timelapse renderer (optionally undistorted and
   colour-corrected with the calibration profile), a review dashboard (charts, compare, notes,
-  renders, plant results, calibration page) and plant segmentation with **SAM 3.1** or a simple
-  colour backend.
+  renders, calibration page). Analysis tools (segmentation, detection) are developed separately.
 
 ```
  ┌──────── Trellis Cam (Pi 5 1GB + Camera Module 3 Wide, bio case) ────────┐
@@ -55,7 +54,7 @@ the comparison table at the top of [light/README.md](light/README.md).
             │ USB stick / day ZIPs / scp / SD card
             ▼
  Desktop: trellis_render (4K video) · trellis_dashboard (review) ·
-          trellis_calib (measurement profile) · trellis_segment (plants, SAM 3.1)
+          trellis_calib (measurement profile)
 ```
 
 ## Hardware summary
@@ -91,7 +90,6 @@ JPEG-only is ~0.5–1 GB/day. See [BOM §6](hardware/BOM.md).
 | [hardware/grey_card_holder/README.md](hardware/grey_card_holder/README.md) | Printed holder for a permanent grey card / PTFE tab (optional) |
 | [docs/reports/STRESS_TEST_REPORT.md](docs/reports/STRESS_TEST_REPORT.md) | GoPro mount stress test (FEA) report ([PDF](docs/reports/STRESS_TEST_REPORT.pdf)) |
 | [docs/prototype/TEST_PLAN.md](docs/prototype/TEST_PLAN.md) | Prototype hardware test plan ([results template](docs/prototype/results_template.csv)) |
-| [desktop/trellis_segment/README.md](desktop/trellis_segment/README.md) | Plant segmentation and tracking (SAM 3.1 / colour) |
 | [desktop/trellis_calib/INTEGRATION.md](desktop/trellis_calib/INTEGRATION.md) | Using a calibration profile from code |
 | [device/ble/README.md](device/ble/README.md) | Bluetooth hotspot toggle (nRF Connect / `toggle.html`) |
 | [docs/ideas/PI5_FEATURES.md](docs/ideas/PI5_FEATURES.md) | Ideas for later Pi 5 features |
@@ -111,7 +109,6 @@ desktop/                runs on your PC
   trellis_render/       4K timelapse renderer (python -m trellis_render)
   trellis_dashboard/    review dashboard (python -m trellis_dashboard)
   trellis_calib/        measurement calibration: profile + report.html (python -m trellis_calib)
-  trellis_segment/      plant segmentation + tracking (python -m trellis_segment)
 hardware/               BOM, ordering checklist, OpenSCAD case + STLs, labels, grey-card holder
 docs/                   build, user manual, calibration, troubleshooting, quick start, reports
 tests/                  unit/integration tests (mock camera, synthetic frames)
@@ -143,12 +140,6 @@ cd desktop
 ..\.venv\Scripts\python -m trellis_dashboard D:\trellis                             # http://127.0.0.1:8090/ (and /calib/)
 ```
 
-**SAM 3.1 segmentation (optional)** needs its own environment, **`.venv-sam` with Python 3.12**,
-PyTorch with CUDA and `desktop\requirements-sam.txt`. The SAM 3.1 weights are **gated** on
-Hugging Face: accept Meta's licence and log in yourself (`hf auth login` in `.venv-sam`).
-Without it, `trellis_segment` uses the colour backend. Steps:
-[desktop/trellis_segment/README.md](desktop/trellis_segment/README.md).
-
 ## Development
 
 Everything except the Pi-only parts runs on a normal PC: `--mock` gives a synthetic camera.
@@ -175,10 +166,10 @@ camera, synthetic frames and fake system commands. The checks are in the
 - The real-time clock: the Pi 5's built-in clock with its battery, or a DS3231 module on the Zero.
 - Case fit: Wi-Fi antenna clearance, SD-card slot, USB-C plug and USB stick clearance,
   GoPro-style fingers.
-- The calibration wizard and SAM 3.1 on a real tray.
+- The calibration wizard on a real tray.
 - RIFE frame interpolation.
 - The dark-skip lux thresholds with real grow lights.
 
 ## License
 
-[MIT](LICENSE): the software, firmware, case designs (SCAD/STL) and documentation in this repository. Third-party models and tools keep their own licences (for example SAM, see above).
+[MIT](LICENSE): the software, firmware, case designs (SCAD/STL) and documentation in this repository. Third-party tools keep their own licences (for example ffmpeg).

@@ -13,13 +13,12 @@ from typing import List, Optional, Tuple
 # are deliberately NOT frames: they are the un-averaged first exposure, for manual processing.
 IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
 TS_RE = re.compile(r"(\d{8})T(\d{6})(Z?)")
-# Derived-output folders inside a dataset that never contain frames (trellis_segment writes mask
-# PNGs and overlay JPEGs under _analysis/; the camera's measurement-calibration wizard writes
-# checkerboard / colour-chart / flat-field shots under _calibration/<session>/; side-view height
-# photos live under _sideview/).
+# Derived-output folders inside a dataset that never contain frames (separate analysis tools may
+# write under _analysis/ and _sideview/; the camera's measurement-calibration wizard writes
+# checkerboard / colour-chart / flat-field shots under _calibration/<session>/).
 CALIB_DIR = "_calibration"
 CALIB_TRIGGER = "calibration"  # sidecar trigger of calibration shots: never a frame, wherever they are
-SIDEVIEW_DIR = "_sideview"  # side-view phone photos for plant heights (trellis_segment.heights)
+SIDEVIEW_DIR = "_sideview"  # side-view photos taken for external analysis
 SKIP_DIR_NAMES = {"_analysis", CALIB_DIR, SIDEVIEW_DIR}
 
 

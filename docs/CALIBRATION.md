@@ -378,7 +378,7 @@ Open **Status → Measurement calibration**, or `http://10.42.0.1/calibrate`. Yo
 | **5. Reference patch** | Optional: mark a permanent grey card / PTFE tab, **Use as auto-adjust reference**. | White-balance option 4 (section 5.0). |
 | **6. Summary** | **Finish session**, download the session ZIP (**ZIP with DNG** includes the RAW files). | |
 
-Calibration shots go to `<data>/_calibration/<session_id>/` (sidecar `trigger: "calibration"`, plus `session.json`) on the active medium (USB stick or SD card). They never appear in the gallery, the day ZIPs, the timelapse or the analysis: the renderer, the dashboard and `trellis_segment` skip `_calibration/` (and `_analysis/`).
+Calibration shots go to `<data>/_calibration/<session_id>/` (sidecar `trigger: "calibration"`, plus `session.json`) on the active medium (USB stick or SD card). They never appear in the gallery, the day ZIPs, the timelapse or the analysis: the renderer and the dashboard skip `_calibration/`.
 
 ### 6.2 Computing the profile (`python -m trellis_calib`)
 
@@ -407,7 +407,7 @@ The distortion model and mm per pixel are only valid at the **lens position** th
 ### 6.4 Using the profile
 
 - **Renderer:** `python -m trellis_render <data> --calibration auto --undistort --colour-correct --flat-field` (`--calibration` takes `auto` = the newest profile in `<data>/_calibration/`, or a profile / session path). It prints the validity, the warnings and any frames shot at a different lens position (flagged, not dropped).
-- **Plant analysis** (`trellis_segment`): today it takes mm per pixel from `scale.json` (a line drawn in the dashboard) and otherwise reports pixels; it does **not** read the `trellis_calib` profile yet (planned, see `desktop/trellis_calib/INTEGRATION.md`). For mm² on Wide images, put the `report.html` px/mm into the scale, and keep plants away from the strongly distorted corners.
+- **Your own measurements:** on Wide images, use the undistorted frames (or the `report.html` px/mm near the centre) and keep plants away from the strongly distorted corners.
 - **Python:** `trellis_calib.load_profile`, `apply`, `check_validity` (see `desktop/trellis_calib/INTEGRATION.md`).
 
 ### 6.5 Perspective: the scale is only valid at the bar's depth

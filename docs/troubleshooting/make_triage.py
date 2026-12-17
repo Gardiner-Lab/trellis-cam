@@ -22,8 +22,8 @@ STEPS = [
      "Blurry, tinted, noisy", "§2.3–2.7 · §15 RAW/averaging · §16 auto-adjust"),
     ("Storage: stick mounted, space left, files where expected?",
      "Stick / disk problem", "§14 USB stick · §6.4 · §8 SD card"),
-    ("Desktop: do render, dashboard, calibration, segmentation run?",
-     "Error on the PC", "§9 · §10 · §17.3 · §18"),
+    ("Desktop: do render, dashboard, calibration run?",
+     "Error on the PC", "§9 · §10 · §17.3"),
 ]
 
 W, BOX_W, BOX_H, GAP, X0, Y0 = 900, 470, 58, 26, 20, 70

@@ -1,6 +1,6 @@
 # Trellis Cam: troubleshooting guide
 
-This is the full troubleshooting reference for the Trellis camera: a **Raspberry Pi 5** (1 GB) with a **Camera Module 3** (Wide in the prototype) running Raspberry Pi OS Bookworm Lite (64-bit). It also covers the phone web UI, the setup and calibration wizards, the USB-stick storage, the Bluetooth hotspot toggle and the Windows desktop tools (renderer, dashboard, calibration, SAM 3.1 segmentation). The older **Pi Zero 2 W** build is still covered where it behaves differently; those places are labelled *Zero 2 W*.
+This is the full troubleshooting reference for the Trellis camera: a **Raspberry Pi 5** (1 GB) with a **Camera Module 3** (Wide in the prototype) running Raspberry Pi OS Bookworm Lite (64-bit). It also covers the phone web UI, the setup and calibration wizards, the USB-stick storage, the Bluetooth hotspot toggle and the Windows desktop tools (renderer, dashboard, calibration). The older **Pi Zero 2 W** build is still covered where it behaves differently; those places are labelled *Zero 2 W*.
 
 The short table in [`BUILD.md` section 9](BUILD.md#9-troubleshooting) covers the most common problems. This guide covers the same ones in more depth, plus many more.
 
@@ -40,7 +40,7 @@ Most entries follow the same pattern: **Symptom → Likely causes (most likely f
 - [15. RAW (DNG) and frame averaging](#raw-averaging)
 - [16. Automatic adjustment (auto-adjust)](#auto-adjust)
 - [17. Setup wizard and calibration wizard](#wizards)
-- [18. SAM 3.1 segmentation on the desktop (`trellis_segment`)](#sam3)
+- [18. Analysis tools](#analysis)
 - [19. Reading the logs](#reading-logs)
 - [20. Research data integrity](#data-integrity)
 - [Appendix: anchors and moved sections](#anchors)
@@ -86,7 +86,7 @@ The same chart as text:
 | 5 | **Photos:** does **Status → Last capture** show a recent photo? | [§6](#capture-schedule), [§19.3](#skipped-csv) skip reasons, [§14.6](#usb-photos-on-sd) |
 | 6 | **Image:** are the photos sharp, correctly coloured and exposed? | [§2.3–2.7](#colour-swap), [§15](#raw-averaging), [§16](#auto-adjust) |
 | 7 | **Storage:** is the stick mounted, is there space, are the files where you expect them? | [§14](#usb-stick), [§6.4](#low-disk), [§8](#sd-storage) |
-| 8 | **Desktop:** do the renderer, dashboard, calibration and segmentation run? | [§9](#render), [§10](#dashboard), [§17.3](#desktop-calibration), [§18](#sam3) |
+| 8 | **Desktop:** do the renderer, dashboard and calibration run? | [§9](#render), [§10](#dashboard), [§17.3](#desktop-calibration) |
 | – | All yes, but something is still odd | `diagnose.sh` ([§13](#diagnose)), dataset check ([§20](#data-integrity)), bundle ([§12](#bug-report)) |
 
 ---
@@ -978,7 +978,6 @@ trellis-data/                                   # SD card: ~/trellis-data
   events.csv                                    # calibrations, settings changes, USB events ...
   setup_report.json                             # last setup-wizard report
   _calibration/<session>/...                    # calibration-wizard shots (not in the gallery)
-  _analysis/segment/...                         # desktop segmentation results (after copying)
 ```
 
 Because the folder uses the local date and the name uses UTC, a photo taken at 00:30 local time in UTC+2 sits in the `05-01` folder but has `20260430T223000Z` in its name. That's expected.
@@ -1138,7 +1137,6 @@ Point it at the folder that **contains** the day folders: `trellis-data` from th
 | `...Activate.ps1 cannot be loaded because running scripts is disabled on this system` | PowerShell execution policy. You don't need to activate: call `..\.venv\Scripts\python.exe` directly. Or run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | `No module named trellis_render` | You aren't in the `desktop` folder. `cd` into it first. |
 | `No module named cv2` / `numpy` / `imageio_ffmpeg` | Requirements not installed into **this** venv: `..\.venv\Scripts\python.exe -m pip install -r requirements.txt`. |
-| `No module named torch` while rendering | You're using `.venv-sam`'s Python for the renderer, or the main venv for SAM. Rendering uses `.venv`; SAM uses `.venv-sam` ([§18](#sam3)). |
 | Path errors with spaces | Put paths in quotes: `"C:\Users\...\trellis plant cam"`. |
 
 <a id="render-ffmpeg"></a>
@@ -1244,13 +1242,11 @@ Options: `--port`, `--host`, `--allow-host`, `--no-browser`, `--no-warm`.
 | `cross-origin request rejected` | Open the dashboard via the URL it prints. |
 | `unknown dataset` | The library was rescanned or the folder moved. Use **Rescan** (the button titled "Rescan the library folder") or reload. |
 | Thumbnails slow the first time | Without the camera's `.thumbs` folder (ZIP downloads don't include it), thumbnails are generated in the background into `<dataset>\.dashboard_cache\`. `--no-warm` turns this off. |
-| `a render job is already running` / `a job is already running` | One job at a time. Wait, or cancel the running one. |
+| `a render job is already running` | One job at a time. Wait, or cancel the running one. |
 | `<name> already exists` | Choose another name, or tick overwrite. |
-| `hours must be HH:MM-HH:MM`, `triggers must be …`, `backend must be color or sam3` | Fix the form value. |
-| Render or segmentation job **failed** | The dashboard shows the job's last error line; these are the renderer's ([§9](#render)) or segmenter's ([§18](#sam3)) own messages. Failed renders delete their partial `.mp4`. |
-| `no scale stored` | No `scale.json` yet. Use **Measure scale** in Review (click both ends of a scale bar, enter its length). Without it, areas are in px only ([§18.4](#sam3-wrong-area)). |
-| `no plant masks for this frame` / "No plant segmentation yet" | Segmentation hasn't run on this frame. Use **Run segmentation** on the Plants page. |
-| `the sam3 backend needs the .venv-sam environment (see trellis_segment/README.md)` | The SAM job needs `.venv-sam` at the repo root, or `TRELLIS_SAM_PYTHON` pointing to its `python.exe` ([§18.1](#sam3-install)). |
+| `hours must be HH:MM-HH:MM`, `triggers must be …` | Fix the form value. |
+| Render job **failed** | The dashboard shows the job's last error line; these are the renderer's own messages ([§9](#render)). Failed renders delete their partial `.mp4`. |
+| `no scale stored` | No `scale.json` yet. Use **Measure scale** in Review (click both ends of a scale bar, enter its length). Without it, measurements are in px only. |
 | Calibration page (`/calib/`) errors | **(being finalised — verify against the device)** See [§17.3](#desktop-calibration). |
 
 ---
@@ -1446,7 +1442,7 @@ curl -s http://127.0.0.1/api/status > ~/status.json
 - The `.log` files and `status.json`. Check for SSIDs or host names you don't want to share.
 - One sidecar JSON from a problem frame and one from a good frame, plus the matching JPEGs for image problems.
 - `captures.csv`, `skipped.csv` and `events.csv` (or the relevant rows), from the medium that holds the photos.
-- For desktop problems: the full console output, the exact command line, the report CSV or `_analysis/segment/run.json`, `pip list` and `python --version` of the venv you used (`.venv` or `.venv-sam`).
+- For desktop problems: the full console output, the exact command line, the report CSV, `pip list` and `python --version` of the venv you used.
 
 Describe **what you expected, what happened, when it started**, and what changed just before (power cut, settings change, update, moved camera, new stick).
 
@@ -1904,66 +1900,10 @@ A profile is **valid until the camera is moved, refocused or its resolution / fl
 
 ---
 
-<a id="sam3"></a>
-## 18. SAM 3.1 segmentation on the desktop (`trellis_segment`)
+<a id="analysis"></a>
+## 18. Analysis tools
 
-`python -m trellis_segment DATA_DIR` segments plants and tracks them per tray cell. The default `--backend color` runs in the main `.venv`. `--backend sam3` (SAM 3.1 / SAM 3) runs in a **separate** `.venv-sam` at the repo root. Results go to `DATA_DIR\_analysis\segment\`; `run.json` records the model actually used and any `load_notes`. Exit codes: 2 for a segmentation error, 3 for a missing package.
-
-<a id="sam3-install"></a>
-### 18.1 Installing `.venv-sam`: Python 3.12, CUDA not available
-
-SAM needs **Python ≥ 3.12**, PyTorch ≥ 2.7 and CUDA ≥ 12.6. From the repo root (Command Prompt; see `desktop\trellis_segment\README.md`):
-```bat
-pyenv install 3.12.9
-%USERPROFILE%\.pyenv\pyenv-win\versions\3.12.9\python.exe -m venv .venv-sam
-.venv-sam\Scripts\python -m pip install torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
-.venv-sam\Scripts\python -m pip install -r desktop\requirements-sam.txt
-.venv-sam\Scripts\python -c "import torch; print(torch.cuda.is_available())"
-```
-In PowerShell write the second line as `& "$env:USERPROFILE\.pyenv\pyenv-win\versions\3.12.9\python.exe" -m venv .venv-sam`.
-
-| Problem | Cause / fix |
-|---|---|
-| `pyenv` not recognised | Install pyenv-win (user-level), open a new terminal. |
-| `the sam3 backend needs the .venv-sam environment …` (exit 3) | You ran `--backend sam3` with the main `.venv`. Use `..\.venv-sam\Scripts\python -m trellis_segment …` from `desktop`. |
-| Last check prints `False`; the run says `CUDA not available; using the CPU` | PyTorch from the default index (CPU-only), or an old NVIDIA driver. Reinstall torch with the `--index-url …/cu128` line; update the NVIDIA driver (570 or newer). |
-| `pip` can't build `sam3` | Git missing (the requirement is a git URL), or Python < 3.12 in the venv. |
-
-<a id="sam3-memory"></a>
-### 18.2 GTX 1650 out of memory, CPU fallback
-
-On a 4 GB GPU (GTX 1650) the model is kept in fp16 (~1.7 GB). On a CUDA out-of-memory error the frame is retried at a smaller working size, down to about 800 px: `WARNING: CUDA out of memory; retrying at working size Npx`. If that still fails: `WARNING: falling back to the CPU (fp32) for the rest of this run - this is slow`. If the model doesn't fit at load: `model does not fit on the GPU; using the CPU (slow)`.
-
-**Fix:** close other GPU programs (browsers with hardware acceleration, games, the dashboard's video); don't use `--fp32`; drop `--tile` or use fewer tiles; run `--every 6` (hourly) for long experiments. CPU runs work but are slow.
-
-<a id="sam3-weights"></a>
-### 18.3 Gated weights: 401 / 403
-
-**(being finalised — verify against the device:** the weight-download code was changing when this guide was written.)
-
-The SAM checkpoints on Hugging Face are **gated**. A 401 or 403 error means you're not logged in or haven't been granted access.
-
-1. Sign in at huggingface.co, open `https://huggingface.co/facebook/sam3.1` **and** `https://huggingface.co/facebook/sam3`, accept the licence on both and wait until access shows as granted.
-2. Create a *read* access token (Settings → Access Tokens).
-3. `.venv-sam\Scripts\hf auth login` from the repo root and paste the token. **Don't paste the token into chat, tickets or scripts.**
-4. Run on 3 frames: `..\.venv-sam\Scripts\python -m trellis_segment D:\plantcam\camA --backend sam3 --limit 3 --overlays 1` (from `desktop`).
-
-`--checkpoint auto` tries SAM 3.1, then SAM 3; `run.json` → `model.load_notes` says why it fell back. `checkpoint file not found: …` means a wrong `--checkpoint` path.
-
-<a id="sam3-tracking"></a><a id="sam3-wrong-area"></a>
-### 18.4 Plants merged or not tracked; wrong mm²
-
-| Symptom | Cause / fix |
-|---|---|
-| Two plants get one ID; flag `merged:<id>` or `touching:<cell>` | Touching plants. Use a tray layout (`--layout tray.yaml`) so plants are assigned per cell. Treat those frames as approximate. |
-| A plant loses its ID | Missed for more than `--max-missed` frames (night, occlusion). Raise `--max-missed`; exclude dark frames with `--min-brightness`. |
-| Several IDs for one plant; flag `multi_part` | Part prompts (`leaf`, `cotyledon`) return parts: use `--prompts seedling` or `plant`, and a layout. |
-| Seedlings missed early on | Too small at the model's 1008 px: `--tile auto`. Tune `--score` (default 0.4). |
-| Soil, algae or green labels counted (colour backend) | Anything green counts: use `--backend sam3`, or `--color-method hsv` with tuned limits. |
-| `area_mm2` empty | No scale: **Measure scale** in the dashboard first ([§10](#dashboard)). |
-| mm² wrong by 5–15 % | Scale measured at a different height than the canopy (a 2 cm difference at 30–40 cm is 10–14 % in area), or no lens-distortion correction. Measure the scale at plant height; use a measurement calibration ([§17](#wizards)). |
-| `existing results … were made with different … settings; re-run with --force …` | Keep the old results, or `--force`. |
-| `no frames selected` | Filters (`--start`, `--end`, `--hours`, `--triggers`) removed everything. |
+Plant segmentation, pot detection and other analysis tools are developed separately and are not part of this repository. The camera, renderer, dashboard and calibration tools in this repository work without them.
 
 ---
 
@@ -2103,7 +2043,7 @@ Run it on **each medium separately**: SD-card fallback photos are in the SD card
 <a id="anchors"></a>
 ## Appendix: anchors and moved sections
 
-Stable link targets (use `TROUBLESHOOTING.md#<anchor>`): `quick-triage`, `ts-first-steps`, `ts-health-check`, `lockout-recovery` (and `05-locked-out-recovering-access-to-the-pi`), `lockout-hotspot-down`, `lockout-ble`, `lockout-password`, `lockout-ports`, `power-boot`, `undervoltage`, `sd-corruption`, `led-patterns`, `led-pi5`, `power-button-pi5`, `led-zero2w`, `led-flash-codes`, `slow-boot`, `camera-not-detected`, `camera-config-memory`, `colour-swap`, `blurry`, `noisy-dark`, `image-orientation`, `camera-timeout`, `hotspot-not-visible`, `captive-portal`, `page-wont-load`, `bluetooth`, `ble-pin-lockout`, `ble-auto-off`, `live-view`, `preview-errors`, `settings-rejected`, `zip-download`, `calibrate-lock`, `no-photos`, `dark-skip`, `low-disk`, `duplicate-suffix`, `storage-layout`, `wrong-time-power-cut`, `phone-time-sync`, `rtc`, `timezone`, `sd-card-windows`, `card-wear`, `render`, `dashboard`, `overheating`, `fogging`, `gopro-mount`, `heat-set-inserts`, `folded-cable`, `usb-c-plug`, `print-fit`, `logo-artefacts`, `labels`, `usb-a-access`, `bug-report`, `diagnose`, `diagnose-bundle`, `diagnose-checks`, `usb-stick`, `usb-not-mounting`, `usb-pulled`, `usb-wrong-fs`, `usb-full`, `usb-photos-on-sd`, `usb-migration`, `usb-power`, `raw-averaging`, `raw-not-written`, `averaging-auto-exposure`, `auto-adjust`, `aa-colour-changed`, `aa-daily`, `aa-patch`, `aa-focus-drift`, `wizards`, `setup-wizard`, `calibration-wizard`, `desktop-calibration`, `profile-invalidated`, `sam3`, `sam3-install`, `sam3-memory`, `sam3-weights`, `sam3-tracking`, `reading-logs`, `journal`, `events-csv`, `skipped-csv`, `captures-csv`, `sidecar-fields`, `data-integrity`, `integrity-power-cut`, `integrity-clock`, `integrity-verify`, `integrity-duplicates`.
+Stable link targets (use `TROUBLESHOOTING.md#<anchor>`): `quick-triage`, `ts-first-steps`, `ts-health-check`, `lockout-recovery` (and `05-locked-out-recovering-access-to-the-pi`), `lockout-hotspot-down`, `lockout-ble`, `lockout-password`, `lockout-ports`, `power-boot`, `undervoltage`, `sd-corruption`, `led-patterns`, `led-pi5`, `power-button-pi5`, `led-zero2w`, `led-flash-codes`, `slow-boot`, `camera-not-detected`, `camera-config-memory`, `colour-swap`, `blurry`, `noisy-dark`, `image-orientation`, `camera-timeout`, `hotspot-not-visible`, `captive-portal`, `page-wont-load`, `bluetooth`, `ble-pin-lockout`, `ble-auto-off`, `live-view`, `preview-errors`, `settings-rejected`, `zip-download`, `calibrate-lock`, `no-photos`, `dark-skip`, `low-disk`, `duplicate-suffix`, `storage-layout`, `wrong-time-power-cut`, `phone-time-sync`, `rtc`, `timezone`, `sd-card-windows`, `card-wear`, `render`, `dashboard`, `overheating`, `fogging`, `gopro-mount`, `heat-set-inserts`, `folded-cable`, `usb-c-plug`, `print-fit`, `logo-artefacts`, `labels`, `usb-a-access`, `bug-report`, `diagnose`, `diagnose-bundle`, `diagnose-checks`, `usb-stick`, `usb-not-mounting`, `usb-pulled`, `usb-wrong-fs`, `usb-full`, `usb-photos-on-sd`, `usb-migration`, `usb-power`, `raw-averaging`, `raw-not-written`, `averaging-auto-exposure`, `auto-adjust`, `aa-colour-changed`, `aa-daily`, `aa-patch`, `aa-focus-drift`, `wizards`, `setup-wizard`, `calibration-wizard`, `desktop-calibration`, `profile-invalidated`, `reading-logs`, `journal`, `events-csv`, `skipped-csv`, `captures-csv`, `sidecar-fields`, `analysis`, `data-integrity`, `integrity-power-cut`, `integrity-clock`, `integrity-verify`, `integrity-duplicates`.
 
 **Moved or renamed (old number → new place):**
 - §1.3 "Green LED patterns" (Zero 2 W only) → §1.3 "Status LED and power button": Pi 5 in [§1.3.1](#led-pi5)–[§1.3.2](#power-button-pi5), Zero 2 W in [§1.3.3](#led-zero2w), flash codes in [§1.3.4](#led-flash-codes).

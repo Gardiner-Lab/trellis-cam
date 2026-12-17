@@ -23,7 +23,7 @@ family ([`case/`](case/README.md)), and the desktop tools read both cameras' dat
 | Power | Official 15 W USB-C supply; a few watts in use | 5 V micro-USB, about 1 W; a solid **5 V 2 A** supply avoids brown-outs |
 | Phone page | Setup wizard (10 steps), calibration wizard, live view, settings, gallery, day ZIPs | Setup wizard (8 steps), live view, status, settings, gallery, single-photo downloads |
 | Pi-only features | Bluetooth hotspot toggle, quality checks (focus drift, zone sharpness), automatic exposure/WB adjustment, RAW, averaging, USB stick hand-over, on-camera calibration wizard | – |
-| Data and desktop tools | `trellis-data/<camera id>/YYYY-MM-DD/…` + sidecars + `captures.csv` / `events.csv` / `skipped.csv` | **The same layout and CSV headers**: `trellis_render`, `trellis_dashboard`, `trellis_segment` and `trellis_calib` read a Light card folder directly. Columns the Light cannot measure are left blank (see *Data*) |
+| Data and desktop tools | `trellis-data/<camera id>/YYYY-MM-DD/…` + sidecars + `captures.csv` / `events.csv` / `skipped.csv` | **The same layout and CSV headers**: `trellis_render`, `trellis_dashboard` and `trellis_calib` read a Light card folder directly. Columns the Light cannot measure are left blank (see *Data*) |
 
 Rule of thumb: for measurements, publications and long unattended runs, build the **Pi**. For many
 cheap cameras, teaching, pilots and "is anything happening in this tray" monitoring, the **Light**

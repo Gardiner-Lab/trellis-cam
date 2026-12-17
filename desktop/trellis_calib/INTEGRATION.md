@@ -38,42 +38,6 @@ lens_check(prof, [(name, sidecar_dict_or_lens_position), ...])   # frames at ano
 previews and downscaled frames work. A different aspect ratio (crop) raises `ValueError`.
 `apply` is thread-safe.
 
-## trellis_segment (not edited; for its owner)
-
-Today `pipeline.py` uses `load_scale(data_dir, (W, H))` from `scale.json` (one hand-drawn
-dashboard line, distorted image). Recommended change:
-
-1. Once per run:
-   ```python
-   try:
-       from trellis_calib import load_profile, check_validity
-       from trellis_calib.profile import read_events, frame_covered, lens_check
-       prof = load_profile(data_dir)
-       validity = check_validity(prof, read_events(data_dir / "events.csv"))
-   except (ImportError, FileNotFoundError, ValueError):
-       prof = None
-   ```
-   Log `validity["warnings"]`.
-2. For each frame, segment the corrected image:
-   `img = apply(img, prof, ("flat_field", "colour", "undistort"))`.
-   This makes masks, areas and colour indices consistent across the frame and between cameras.
-   Colour correction changes the RGB features in `measure()`, so add a `colour_corrected` flag to
-   `info`.
-3. Take the scale from the profile, not from `scale.json`:
-   `mm_per_px = prof.mm_per_px(height_mm=canopy_height_mm, size=(W, H))`.
-   `height_mm` is the plant's canopy height above the soil reference. Without a height, the
-   profile's canopy measurement is used. A second calibration height lets the scale follow plant
-   growth (`scale.height_model`).
-4. Flag frames the profile does not cover, and keep them (do not drop them silently):
-   - `not frame_covered(validity, t)`: the camera moved or was refocused.
-   - `lens_check(prof, [(rel, sidecar)])["n_flagged"]`: a different lens position, for example
-     auto-adjust's daily autofocus.
-
-   For flagged frames, add `"calibration_outside_validity"` / `"lens_position_changed"` to the
-   plant `flags`.
-5. Fall back to `scale.json` only when there is no profile. Record the source in `info`
-   (`"scale_source": "trellis_calib" | "scale.json"`).
-
 ## Renderer
 
 ```

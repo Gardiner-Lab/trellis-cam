@@ -23,7 +23,7 @@ Related documents:
 
 ## 1. Overview and what you'll need
 
-**How it works:** a **Raspberry Pi 5 (1 GB)** and a **Camera Module 3** (the prototype uses the **Wide**) sit in a 3D-printed case. The Pi takes a full-resolution photo (4608×2592) at a set interval. Each photo is saved, with a JSON metadata file (and, if you turn it on, a RAW `.dng`), to a **USB stick** in the lid, or to the microSD card when no stick is in. In the field the Pi broadcasts its own Wi-Fi hotspot, so you can set it up from a phone browser with the **setup wizard**, with no router, internet or app. Afterwards you copy the photos to a PC and render a stabilised, deflickered video there, review them in the dashboard, calibrate measurements and segment the plants.
+**How it works:** a **Raspberry Pi 5 (1 GB)** and a **Camera Module 3** (the prototype uses the **Wide**) sit in a 3D-printed case. The Pi takes a full-resolution photo (4608×2592) at a set interval. Each photo is saved, with a JSON metadata file (and, if you turn it on, a RAW `.dng`), to a **USB stick** in the lid, or to the microSD card when no stick is in. In the field the Pi broadcasts its own Wi-Fi hotspot, so you can set it up from a phone browser with the **setup wizard**, with no router, internet or app. Afterwards you copy the photos to a PC and render a stabilised, deflickered video there, review them in the dashboard and calibrate measurements.
 
 - **Imaging a seedling tray?** Read section 11 (mounting). The prototype's CM3 Wide gives only ~1.9 px/mm at 1 m, so mount it **~30–40 cm above the tray** (~6 px/mm at 30 cm). A CM3 standard gives ~3.5 px/mm at 1 m (~6 px/mm at 55–60 cm). Section 10 is the **later upgrade to the HQ Camera + lens** for ~5–6 px/mm from 1 m. These heights are typical: any height from 0.35 to 2 m is supported, with the CM3 Wide (prototype) or the HQ (production); see [MOUNTING_DISTANCE.md](research/MOUNTING_DISTANCE.md) for the lens per height (8 / 12 / 16 mm for ~1 / 1.5 / 2 m) and for rigid mounting at 1–2 m.
 - **Low-cost alternative: the [Trellis-CAM Light](../light/README.md)** (ESP32-CAM + OV2640, microSD, manual focus, ~€10 of electronics). It has its own firmware, case ([light/case](../light/case/README.md)) and setup steps; this guide covers the Pi 5. Pick by what you have: [light/README.md](../light/README.md) opens with a comparison.
@@ -506,9 +506,7 @@ Full tables: [`hardware/BOM.md`](../hardware/BOM.md) section 6. The camera **nev
    .\.venv\Scripts\python.exe -m pip install --upgrade pip
    .\.venv\Scripts\python.exe -m pip install -r desktop\requirements.txt
    ```
-   This installs NumPy, OpenCV, Pillow, **imageio-ffmpeg** (which bundles its own copy of ffmpeg, so you don't need to install ffmpeg separately), **Flask** for the review dashboard (`python -m trellis_dashboard`, see [USER_MANUAL.md, section 11.3](USER_MANUAL.md#113-the-review-dashboard)), and **SciPy** and **PyYAML** for plant tracking and tray layouts (`trellis_segment`).
-
-   **SAM 3.1 segmentation (optional)** runs in a **separate** environment, `.venv-sam`, with **Python 3.12**, PyTorch with CUDA and `desktop\requirements-sam.txt`. The SAM weights are **gated** on Hugging Face: accept Meta's licence and log in yourself (`.venv-sam\Scripts\hf auth login`). Steps: [`desktop/trellis_segment/README.md`](../desktop/trellis_segment/README.md).
+   This installs NumPy, OpenCV, Pillow, **imageio-ffmpeg** (which bundles its own copy of ffmpeg, so you don't need to install ffmpeg separately), **Flask** for the review dashboard (`python -m trellis_dashboard`, see [USER_MANUAL.md, section 11.3](USER_MANUAL.md#113-the-review-dashboard)), and **SciPy** and **PyYAML** for the calibration tools (`trellis_calib`).
 
    The commands call `.venv\Scripts\python.exe` directly, so you don't need to "activate" the environment. Activating it can be blocked by the PowerShell execution policy.
 
@@ -519,9 +517,9 @@ Run the renderer from the `desktop` folder:
 cd desktop
 ..\.venv\Scripts\python.exe -m trellis_render "D:\plantcam\exp-07" -o "D:\plantcam\exp-07.mp4"
 ```
-The desktop tools aren't a pip-installable package, so always run them from the `desktop` folder (where the `trellis_render`, `trellis_dashboard`, `trellis_calib` and `trellis_segment` folders are).
+The desktop tools aren't a pip-installable package, so always run them from the `desktop` folder (where the `trellis_render`, `trellis_dashboard` and `trellis_calib` folders are).
 
-`INPUT_DIR` is the folder that contains the `YYYY-MM-DD` day folders. It's searched recursively; `.thumbs`, `_calibration/` (calibration shots) and `_analysis/` (segmentation output) are ignored, and so are `.dng` files. By default the renderer:
+`INPUT_DIR` is the folder that contains the `YYYY-MM-DD` day folders. It's searched recursively; `.thumbs`, `_calibration/` (calibration shots) and `_analysis/` / `_sideview/` (output of separate analysis tools) are ignored, and so are `.dng` files. By default the renderer:
 - outputs **3840×2160 (4K) H.264 at 30 fps**
 - **stabilises** small camera movements
 - **deflickers** in `smooth` mode, which evens out brightness and colour jumps while keeping slow changes such as day and night

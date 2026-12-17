@@ -101,7 +101,6 @@ const S = {
   hidden: new Set(JSON.parse(localStorage.getItem("hiddenCharts") || "[]")), charts: null,
   cmp: null, job: null, crop: null, reportWanted: null,
   scale: null, measure: { mode: null, pts: [], result: null }, viewDims: null,
-  plants: null, showMasks: localStorage.getItem("showMasks") === "1",
 };
 const thumbUrl = (i) => `/api/ds/${S.ds.id}/thumb/${i}`;
 const imageUrl = (i) => `/api/ds/${S.ds.id}/image/${i}`;
@@ -283,7 +282,7 @@ async function openDataset(id, tab, frame) {
     watchLuma();
   }
   if (frame != null && isFinite(+frame)) S.cur = Math.min(Math.max(0, +frame), Math.max(0, S.data.n - 1));
-  S.tab = ["review", "compare", "videos", "render", "notes", "plants"].includes(tab) ? tab : "review";
+  S.tab = ["review", "compare", "videos", "render", "notes"].includes(tab) ? tab : "review";
   renderTab();
 }
 
@@ -308,7 +307,7 @@ function renderDatasetShell() {
   const d = S.ds;
   setCrumbs([{ text: "Library", href: "#/" }, { text: d.name }]);
   const tabs = h("nav", { class: "tabs", id: "tabs" });
-  for (const [k, label] of [["review", "Review"], ["compare", "Compare"], ["videos", "Videos"], ["render", "Render"], ["notes", "Notes"], ["plants", "Plants"]]) {
+  for (const [k, label] of [["review", "Review"], ["compare", "Compare"], ["videos", "Videos"], ["render", "Render"], ["notes", "Notes"]]) {
     tabs.append(h("a", { href: `#/ds/${d.id}/${k}`, "data-tab": k }, label));
   }
   $("#app").replaceChildren(
@@ -334,7 +333,7 @@ function renderTab() {
   body.replaceChildren();
   S.charts = null;
   if (!S.data.n) { body.append(h("div", { class: "empty" }, "This dataset has no frames.")); return; }
-  ({ review: renderReview, compare: renderCompare, videos: renderVideos, render: renderRender, notes: renderNotes, plants: renderPlants })[S.tab](body);
+  ({ review: renderReview, compare: renderCompare, videos: renderVideos, render: renderRender, notes: renderNotes })[S.tab](body);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -342,13 +341,10 @@ function renderTab() {
 
 function renderReview(body) {
   const img = h("img", { id: "view", alt: "frame" });
-  const maskImg = h("img", { id: "maskOverlay", class: "mask-overlay hidden", alt: "" });
-  maskImg.addEventListener("error", () => { maskImg.dataset.missing = "1"; syncMaskOverlay(); });
-  maskImg.addEventListener("load", () => { maskImg.dataset.missing = "0"; syncMaskOverlay(); });
-  const viewer = h("div", { class: "viewer" }, img, maskImg, h("canvas", { id: "measureCanvas", class: "measure" }),
+  const viewer = h("div", { class: "viewer" }, img, h("canvas", { id: "measureCanvas", class: "measure" }),
     h("canvas", { id: "loupe", class: "loupe hidden", width: 160, height: 160 }),
     h("div", { class: "vlabel", id: "vlabel" }), h("div", { class: "vbadge hidden", id: "vbadge" }));
-  img.addEventListener("load", () => { drawMeasure(); syncMaskOverlay(); });
+  img.addEventListener("load", () => { drawMeasure(); });
   const speed = h("select", { id: "speed", title: "Playback speed (thumbnails)" },
     [5, 10, 20, 30].map((f) => h("option", { value: f }, `${f} fps`)));
   speed.value = "10";
@@ -362,8 +358,6 @@ function renderReview(body) {
     h("button", { title: "Last frame (End)", onclick: () => setFrame(S.data.n - 1) }, "▶|"),
     speed,
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "skipDark", checked: true }), "skip dark"),
-    S.ds.has_segment ? h("label", { class: "check", title: "Show the plant masks from trellis_segment (_analysis/segment) on the frame" },
-      h("input", { type: "checkbox", id: "showMasks", checked: S.showMasks, onchange: (e) => { S.showMasks = e.target.checked; localStorage.setItem("showMasks", S.showMasks ? "1" : "0"); loadMaskOverlay(); } }), "plant masks") : null,
     h("span", { class: "frame-label", id: "frameLabel" }),
     h("div", { class: "spacer" }),
     h("label", { class: "check", title: "Load the full-resolution image when the scrubber stops (F)" },
@@ -450,7 +444,6 @@ function showFrame(previewIdx) {
     }
     loadMetaLater();
     renderFrameNotes();
-    loadMaskOverlay();
   }
 }
 
@@ -1608,334 +1601,6 @@ function initCropDrag(cv) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// plants tab (trellis_segment results: _analysis/segment/)
-
-function labelColor(label, alpha) {  // same golden-ratio hue as trellis_segment overlays & mask PNGs
-  const hue = ((label * 0.6180339887) % 1) * 360;
-  return `hsla(${hue.toFixed(1)}, 100%, ${alpha != null ? 50 : 46}%, ${alpha != null ? alpha : 1})`;
-}
-const GENO_COLORS = ["#257de0", "#e0592a", "#2ca05a", "#9b59b6", "#d4a017", "#17a2b8", "#e83e8c", "#6c757d"];
-
-async function loadPlants(force) {
-  if (!force && S.plants && S.plants.ds === S.ds.id) return S.plants.data;
-  const data = await api(`/api/ds/${S.ds.id}/plants`);
-  S.plants = { ds: S.ds.id, data, hidden: (S.plants && S.plants.ds === S.ds.id) ? S.plants.hidden : new Set() };
-  return data;
-}
-
-async function renderPlants(body) {
-  body.append(h("p", { class: "muted pad" }, "Loading plant results..."));
-  let P;
-  try { P = await loadPlants(true); } catch (e) { body.replaceChildren(h("p", { class: "err" }, e.message)); return; }
-  if (S.tab !== "plants") return;
-  body.replaceChildren();
-  const unit = P.unit === "mm2" ? "mm²" : "px";
-  if (P.available) {
-    const m = P.model || {}, r = P.run || {};
-    const desc = [m.backend === "sam3" ? `SAM backend (${m.model || "?"}, prompts: ${(m.prompts || []).join(", ")})` : `colour backend (${m.method || "exg"})`,
-      `${(P.plants || []).length} plants`, `${r.n_frames_total || 0} frames`, r.finished ? `run ${fmtLocal(r.finished)}` : (r.status || ""),
-      P.unit === "mm2" ? `areas in mm² (${(r.resolution && r.resolution.scale_source) || (r.scale && r.scale.source) || "scale.json"})` : "areas in pixels (no scale.json: use Measure scale on the Review tab)",
-      r.resolution && r.resolution.px_per_cm_effective != null ? `1 cm seedling ≈ ${Math.round(r.resolution.px_per_cm_effective)} px` : null,
-      P.has_corrected ? "height-corrected areas available" : (P.has_heights ? "heights measured; areas not corrected (set the lens-to-soil distance on the Heights page)" : null)].filter(Boolean);
-    const files = P.files || {};
-    body.append(h("div", { class: "row plants-head" }, h("span", { class: "muted" }, desc.join(" · ")), h("div", { class: "spacer" }),
-      h("a", { class: "btn", href: `/heights/#${S.ds.id}`, title: "Measure plant heights on side-view ruler photos" }, "Heights"),
-      Object.entries(files).filter(([n]) => n.endsWith(".csv") || n.endsWith(".mp4")).map(([n, rel]) => h("a", { class: "btn", href: fileUrl(rel, true) }, n))));
-    const res = r.resolution || {};
-    if (res.warning) {
-      // low-resolution guard (trellis_segment resolution.py): seedlings too small at this height/lens
-      body.append(h("div", { class: "card pad plants-res-warn", style: "background: var(--warn-bg); color: var(--warn); font-weight: 600;" },
-        "Resolution: " + res.warning,
-        res.px_per_cm_effective != null ? h("span", { class: "muted", style: "font-weight: normal;" },
-          ` (${res.px_per_cm_effective} px per 1 cm seedling; plants.csv column resolution_flag marks each plant)`) : null));
-    }
-    const chartCard = h("div", { class: "card plants-chart" });
-    body.append(chartCard);
-    const pc = new PlantChart(chartCard, P, unit);
-    body.append(h("div", { class: "plants-tables" }, plantTable(P, unit, pc), genotypeTable(P, unit)));
-  } else {
-    body.append(h("div", { class: "card pad" }, h("h3", null, "No plant segmentation yet"),
-      h("p", { class: "muted" }, "Run trellis_segment on this dataset (below, or from a terminal: ",
-        h("code", null, "python -m trellis_segment <dataset>"), "). Results are written to ", h("code", null, "_analysis/segment/"), ".")));
-  }
-  body.append(segmentForm(P));
-  pollJob();
-}
-
-function plantTable(P, unit, pc) {
-  const hidden = S.plants.hidden;
-  const corr = P.has_corrected && plantsCorrected();
-  const rows = (P.plants || []).map((p) => h("tr", null,
-    h("td", null, h("input", { type: "checkbox", checked: !hidden.has(p.plant_id), title: "show in chart",
-      onchange: (e) => { if (e.target.checked) hidden.delete(p.plant_id); else hidden.add(p.plant_id); pc.draw(); } })),
-    h("td", null, h("span", { class: "swatch", style: `background:${labelColor(p.label)}` }), " ", p.plant_id),
-    h("td", null, p.cell || ""), h("td", null, p.genotype || ""), h("td", null, p.treatment || ""),
-    h("td", { class: "num" }, p.n),
-    h("td", { class: "t" }, p.emergence_utc ? (p.emerged_before_start ? "≤ " : "") + fmtLocal(new Date(p.emergence_utc).toISOString()) : "-"),
-    h("td", { class: "num" }, (corr ? p.last_area_corrected : p.last_area) != null ? fmtNum(corr ? p.last_area_corrected : p.last_area) : "-"),
-    P.has_heights ? h("td", { class: "num" }, p.last_height != null ? p.last_height.toFixed(1) : "-") : null,
-    h("td", { class: "num" }, p.rgr_last != null ? p.rgr_last.toFixed(3) : "-"),
-    h("td", { class: "num" + (p.n_flagged ? " warn" : "") }, p.n_flagged || ""),
-    h("td", null, p.notes || "")));
-  return h("div", { class: "card" }, h("h3", null, "Plants"),
-    h("div", { class: "row", style: "gap:6px;margin-bottom:6px" },
-      h("button", { onclick: () => { hidden.clear(); pc.draw(); renderTab(); } }, "Show all"),
-      h("button", { onclick: () => { for (const p of P.plants) hidden.add(p.plant_id); pc.draw(); renderTab(); } }, "Hide all")),
-    h("div", { class: "tbl-scroll" }, h("table", { class: "notes plants" },
-      h("thead", null, h("tr", null, ["", "Plant", "Cell", "Genotype", "Treatment", "Frames", "Emergence (UTC)", `Last area (${unit})${corr ? " corrected" : ""}`, P.has_heights ? "Height (mm)" : null, "RGR /day (last)", "Flagged", "Notes"].filter((c) => c !== null).map((c) => h("th", null, c)))),
-      h("tbody", null, rows))));
-}
-
-function genotypeTable(P, unit) {
-  const groups = new Map();
-  for (const p of P.plants || []) {
-    const k = `${p.genotype || "-"}\u0000${p.treatment || ""}`;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(p);
-  }
-  const mean = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
-  const sd = (a) => { const m = mean(a); return a.length > 1 ? Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)) : null; };
-  const rows = [...groups.entries()].sort().map(([k, ps]) => {
-    const [g, t] = k.split("\u0000");
-    const corr = P.has_corrected && plantsCorrected();
-    const areas = ps.map((p) => (corr ? p.last_area_corrected : p.last_area)).filter((v) => v != null), rgr = ps.map((p) => p.rgr_last).filter((v) => v != null);
-    const ma = mean(areas), sa = sd(areas), mr = mean(rgr);
-    return h("tr", null, h("td", null, g), h("td", null, t), h("td", { class: "num" }, ps.length),
-      h("td", { class: "num" }, ma != null ? fmtNum(ma) + (sa != null ? ` ± ${fmtNum(sa)}` : "") : "-"),
-      h("td", { class: "num" }, mr != null ? mr.toFixed(3) : "-"));
-  });
-  return h("div", { class: "card" }, h("h3", null, "By genotype / treatment"),
-    h("table", { class: "notes plants" }, h("thead", null, h("tr", null, ["Genotype", "Treatment", "Plants", `Last area (${unit}) mean ± sd`, "RGR /day mean"].map((c) => h("th", null, c)))),
-      h("tbody", null, rows)));
-}
-
-function plantsCorrected() { return localStorage.getItem("plantsCorrected") !== "0"; }
-
-class PlantChart {
-  constructor(host, P, unit) {
-    this.P = P; this.areaUnit = unit; this.log = localStorage.getItem("plantsLog") === "1";
-    this.metric = P.has_heights && localStorage.getItem("plantsMetric") === "height" ? "height" : "area";
-    this.corrected = !!P.has_corrected && plantsCorrected();
-    this.by = localStorage.getItem("plantsColorBy") || "plant";
-    this.canvas = h("canvas", { class: "plant-canvas" });
-    this.info = h("span", { class: "muted plant-info" }, "Hover a point; click to open that frame with masks.");
-    const logBox = h("input", { type: "checkbox", checked: this.log, onchange: (e) => { this.log = e.target.checked; localStorage.setItem("plantsLog", this.log ? "1" : "0"); this.draw(); } });
-    const by = h("select", { onchange: (e) => { this.by = e.target.value; localStorage.setItem("plantsColorBy", this.by); this.draw(); } },
-      h("option", { value: "plant" }, "colour by plant"), h("option", { value: "genotype" }, "colour by genotype"));
-    by.value = this.by;
-    this.title = h("h3", { style: "margin:0" });
-    const metric = P.has_heights ? h("select", { title: "What to plot", onchange: (e) => { this.metric = e.target.value; localStorage.setItem("plantsMetric", this.metric); this.draw(); } },
-      h("option", { value: "area" }, "area"), h("option", { value: "height" }, "height (side view)")) : null;
-    if (metric) metric.value = this.metric;
-    const corrBox = P.has_corrected ? h("label", { class: "check", title: "Areas corrected for each plant's canopy height (closer to the lens = looks bigger). Raw soil-scale areas are drawn dashed." },
-      h("input", { type: "checkbox", checked: this.corrected, onchange: (e) => { this.corrected = e.target.checked; localStorage.setItem("plantsCorrected", this.corrected ? "1" : "0"); this.draw(); renderTab(); } }), "height-corrected area") : null;
-    host.append(h("div", { class: "row", style: "gap:10px" }, this.title, metric, by, corrBox,
-      h("label", { class: "check" }, logBox, "log scale"), h("div", { class: "spacer" }), this.info), this.canvas);
-    this.canvas.addEventListener("mousemove", (e) => this.hover(e));
-    this.canvas.addEventListener("mouseleave", () => { $("#tooltip").classList.add("hidden"); this.hot = null; });
-    this.canvas.addEventListener("click", () => {
-      if (this.hot && this.hot.i != null) { S.showMasks = true; localStorage.setItem("showMasks", "1"); location.hash = `#/ds/${S.ds.id}/review/${this.hot.i}`; }
-    });
-    this.ro = new ResizeObserver(debounce(() => this.draw(), 60));
-    this.ro.observe(host);
-    const genos = [...new Set((P.plants || []).map((p) => p.genotype || "-"))].sort();
-    this.genoColor = new Map(genos.map((g, k) => [g, GENO_COLORS[k % GENO_COLORS.length]]));
-  }
-  get unit() { return this.metric === "height" ? "mm" : (this.corrected ? "mm²" : this.areaUnit); }
-  vals(p) {
-    if (this.metric === "height") return p.height_mm || [];
-    if (this.corrected && p.area_mm2_corrected) return p.area_mm2_corrected;
-    return this.areaUnit === "mm²" ? p.area_mm2 : p.area_px;
-  }
-  rawVals(p) {  // the uncorrected curve drawn dashed under the corrected one
-    if (this.metric !== "area" || !this.corrected || !p.area_mm2_corrected) return null;
-    return this.areaUnit === "mm²" ? p.area_mm2 : null;
-  }
-  heightPoints(p) {
-    const H = this.P.heights && this.P.heights.points;
-    if (!H) return [];
-    return (H[p.plant_id] || []).concat(p.cell ? (H["cell:" + p.cell] || []) : []);
-  }
-  color(p) { return this.by === "genotype" ? this.genoColor.get(p.genotype || "-") : labelColor(p.label); }
-  draw() {
-    const cv = this.canvas, dpr = window.devicePixelRatio || 1;
-    const w = cv.clientWidth, H = 320;
-    if (!w) return;
-    cv.style.height = H + "px"; cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr);
-    const ctx = cv.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, H);
-    const shown = (this.P.plants || []).filter((p) => !S.plants.hidden.has(p.plant_id));
-    this.title.textContent = this.metric === "height" ? "Plant height above soil (mm)" : `Plant area (${this.unit})${this.corrected ? ", height-corrected" : ""}`;
-    let t0 = Infinity, t1 = -Infinity, vmax = 0, vmin = Infinity;
-    const acc = (t, v) => { if (v == null || t == null) return; t0 = Math.min(t0, t); t1 = Math.max(t1, t); vmax = Math.max(vmax, v); if (v > 0) vmin = Math.min(vmin, v); };
-    for (const p of shown) {
-      const vs = this.vals(p), raw = this.rawVals(p);
-      p.t.forEach((t, k) => { acc(t, vs[k]); if (raw) acc(t, raw[k]); });
-      if (this.metric === "height") for (const [t, v] of this.heightPoints(p)) acc(t, v);
-    }
-    const top = 10, bottom = H - 26, text2 = cssVar("--text-2");
-    ctx.font = "11px system-ui, sans-serif";
-    if (!isFinite(t0)) { ctx.fillStyle = text2; ctx.fillText("No plants to show.", PADL, 40); this.pts = []; return; }
-    if (t1 === t0) { t0 -= 3600; t1 += 3600; }
-    const lo = this.log ? Math.log10(Math.max(vmin, 1e-6)) : 0, hi = this.log ? Math.log10(vmax || 1) + 0.05 : (vmax || 1) * 1.05;
-    const X = (t) => PADL + ((t - t0) / (t1 - t0)) * (w - PADL - PADR);
-    const Y = (v) => bottom - (((this.log ? Math.log10(Math.max(v, 1e-6)) : v) - lo) / (hi - lo || 1)) * (bottom - top);
-    ctx.strokeStyle = cssVar("--grid"); ctx.fillStyle = text2; ctx.lineWidth = 1;
-    const yt = this.log ? niceTicks(lo, hi, 4).filter((v) => Number.isInteger(v)).map((v) => 10 ** v) : niceTicks(0, hi, 5);
-    for (const v of yt) {
-      const y = Math.round(Y(v)) + 0.5;
-      ctx.beginPath(); ctx.moveTo(PADL, y); ctx.lineTo(w - PADR, y); ctx.stroke();
-      ctx.textAlign = "right"; ctx.fillText(fmtNum(v), PADL - 6, y + 3);
-    }
-    const day = 86400, step = TIME_STEPS.find((s) => (t1 - t0) / s <= Math.max(2, (w - PADL) / 90)) || 91 * day;
-    const off = (S.data.off && S.data.off[0]) || 0;
-    ctx.textAlign = "center";
-    for (let t = Math.ceil((t0 + off * 60) / step) * step - off * 60; t <= t1; t += step) {
-      const x = Math.round(X(t)) + 0.5;
-      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
-      const d = new Date((t + off * 60) * 1000).toISOString();
-      ctx.fillText(step >= day ? d.slice(5, 10) : d.slice(5, 16).replace("T", " "), x, H - 8);
-    }
-    const days = (this.P.heights && this.P.heights.days) || [];
-    if (days.length) {  // side-view measurement days
-      ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = text2; ctx.globalAlpha = 0.55;
-      for (const d of days) {
-        const t = Date.parse(d + "T12:00:00Z") / 1000 - off * 60;
-        if (t < t0 || t > t1) continue;
-        const x = Math.round(X(t)) + 0.5;
-        ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
-      }
-      ctx.restore();
-      ctx.fillStyle = text2; ctx.textAlign = "left"; ctx.fillText("┆ side-view measurement day", PADL + 4, top + 10);
-    }
-    this.pts = [];
-    for (const p of shown) {
-      const raw = this.rawVals(p);
-      if (!raw) continue;
-      ctx.save(); ctx.setLineDash([5, 4]); ctx.globalAlpha = 0.5; ctx.strokeStyle = this.color(p); ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      let pen = false;
-      p.t.forEach((t, k) => {
-        const v = raw[k];
-        if (v == null || t == null || (this.log && v <= 0)) { pen = false; return; }
-        if (pen) ctx.lineTo(X(t), Y(v)); else ctx.moveTo(X(t), Y(v));
-        pen = true;
-      });
-      ctx.stroke(); ctx.restore();
-    }
-    for (const p of shown) {
-      const vs = this.vals(p), col = this.color(p);
-      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      let pen = false;
-      p.t.forEach((t, k) => {
-        const v = vs[k];
-        if (v == null || t == null || (this.log && v <= 0)) { pen = false; return; }
-        const x = X(t), y = Y(v);
-        if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-        pen = true;
-        this.pts.push({ x, y, p, k });
-      });
-      ctx.stroke();
-      if (p.t.length < 200) for (const q of this.pts) if (q.p === p) { ctx.beginPath(); ctx.arc(q.x, q.y, 2, 0, 7); ctx.fill(); }
-      if (this.metric === "height") {
-        for (const [t, v] of this.heightPoints(p)) {  // the measurements themselves
-          ctx.beginPath(); ctx.arc(X(t), Y(v), 4.5, 0, 7); ctx.fillStyle = col; ctx.fill();
-          ctx.lineWidth = 2; ctx.strokeStyle = cssVar("--surface"); ctx.stroke();
-          this.pts.push({ x: X(t), y: Y(v), p, k: null, meas: v, mt: t });
-        }
-      }
-    }
-    if (this.corrected && this.metric === "area") { ctx.fillStyle = text2; ctx.textAlign = "right"; ctx.fillText("solid = height-corrected, dashed = raw", w - PADR - 4, top + 10); }
-  }
-  hover(e) {
-    const r = this.canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-    let best = null, bd = 100;
-    for (const q of this.pts || []) { const d = (q.x - mx) ** 2 + (q.y - my) ** 2; if (d < bd) { bd = d; best = q; } }
-    const tt = $("#tooltip");
-    if (!best) { tt.classList.add("hidden"); this.hot = null; this.canvas.style.cursor = ""; return; }
-    const p = best.p, k = best.k, i = k != null ? p.i[k] : null;
-    this.hot = { i };
-    if (best.meas != null) {
-      const tt2 = $("#tooltip");
-      tt2.replaceChildren(h("div", { class: "tt-time" }, new Date(best.mt * 1000).toISOString().slice(0, 10)),
-        h("div", null, `${p.plant_id}${p.cell ? " · " + p.cell : ""}`), h("div", null, h("span", { class: "tt-val" }, fmtNum(best.meas)), " mm measured (side view)"));
-      tt2.classList.remove("hidden");
-      tt2.style.left = (e.clientX + 14) + "px"; tt2.style.top = (e.clientY + 14) + "px";
-      this.canvas.style.cursor = "";
-      return;
-    }
-    this.canvas.style.cursor = i != null ? "pointer" : "";
-    tt.replaceChildren(h("div", { class: "tt-time" }, i != null ? `#${i + 1}  ${fmtLocal(S.data.local[i])}` : new Date(p.t[k] * 1000).toISOString()),
-      h("div", null, `${p.plant_id}${p.cell ? " · " + p.cell : ""}${p.genotype ? " · " + p.genotype : ""}`),
-      h("div", null, h("span", { class: "tt-val" }, fmtNum(this.vals(p)[k])), ` ${this.unit}`),
-      this.metric === "area" && this.rawVals(p) && this.rawVals(p)[k] != null ? h("div", { class: "muted" }, `raw ${fmtNum(this.rawVals(p)[k])} mm² · height ${p.height_mm && p.height_mm[k] != null ? p.height_mm[k].toFixed(1) : "?"} mm`) : null,
-      this.metric === "height" && p.height_source ? h("div", { class: "muted" }, p.height_source[k]) : null);
-    tt.classList.remove("hidden");
-    const b = tt.getBoundingClientRect();
-    let left = e.clientX + 14, tp = e.clientY + 14;
-    if (left + b.width > window.innerWidth - 8) left = e.clientX - b.width - 14;
-    if (tp + b.height > window.innerHeight - 8) tp = e.clientY - b.height - 14;
-    tt.style.left = left + "px"; tt.style.top = tp + "px";
-  }
-}
-
-function segmentForm(P) {
-  const ds = S.ds;
-  const f = (label, input) => h("div", { class: "field" }, h("label", null, label), input);
-  const el = {
-    backend: h("select", null, h("option", { value: "color" }, "color (fast, no GPU)"),
-      h("option", { value: "sam3", disabled: !P.sam3_available }, P.sam3_available ? "sam3 (SAM 3 / 3.1, .venv-sam)" : "sam3 (needs .venv-sam)")),
-    prompts: h("input", { value: "seedling,plant", placeholder: "seedling,plant" }),
-    every: h("input", { type: "number", min: 1, value: 1 }),
-    overlays: h("input", { type: "number", min: 0, value: 0, title: "write a QC overlay JPEG every N frames (0 = none)" }),
-    force: h("input", { type: "checkbox" }),
-  };
-  const submit = async (e) => {
-    e.preventDefault();
-    const opts = { backend: el.backend.value, every: el.every.value, overlays: el.overlays.value, force: el.force.checked };
-    if (opts.backend === "sam3") opts.prompts = el.prompts.value.trim();
-    if (opts.force && !confirm("Discard the existing segmentation results and start over?")) return;
-    try { setJob(await api(`/api/ds/${ds.id}/segment`, { json: opts })); toast("Segmentation started"); } catch (err) { toast(err.message, true); }
-  };
-  const progress = h("div", { class: "progress" }, h("div", { id: "jobBar" }));
-  return h("form", { class: "card form", onsubmit: submit },
-    h("h2", null, "Run segmentation"),
-    h("p", { class: "muted" }, "Runs python -m trellis_segment on this dataset in the background. Frames already processed are skipped (resumable)."),
-    h("fieldset", null, h("legend", null, "Options"),
-      f("Backend", el.backend), f("Prompts (sam3)", el.prompts), f("Every Nth frame", el.every), f("Overlay every N", el.overlays),
-      h("label", { class: "check" }, el.force, "start over (--force)")),
-    h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Run segmentation")),
-    h("div", { id: "jobBox", style: "margin-top:10px" },
-      h("div", { id: "jobStatus", class: "muted" }, "No job running."), progress,
-      h("div", { class: "row", style: "margin-top:6px" }, h("button", { type: "button", class: "danger", id: "cancelBtn", onclick: async () => { await api("/api/job/cancel", { method: "POST" }); pollJob(); } }, "Cancel")),
-      h("pre", { class: "job-log", id: "jobLog" })));
-}
-
-// mask overlay on the review viewer
-function syncMaskOverlay() {
-  const ov = $("#maskOverlay"), img = $("#view");
-  if (!ov || !img) return;
-  const on = S.showMasks && S.ds.has_segment;
-  ov.classList.toggle("hidden", !on || ov.dataset.missing === "1");
-  if (!on) return;
-  ov.style.left = img.offsetLeft + "px"; ov.style.top = img.offsetTop + "px";
-  ov.style.width = img.clientWidth + "px"; ov.style.height = img.clientHeight + "px";
-}
-function loadMaskOverlay() {
-  const ov = $("#maskOverlay");
-  if (!ov || !(S.showMasks && S.ds.has_segment)) { syncMaskOverlay(); return; }
-  const want = `/api/ds/${S.ds.id}/plants/mask/${S.cur}?w=1280`;
-  if (ov.dataset.src !== want) {
-    ov.dataset.src = want;
-    ov.dataset.missing = "0";
-    ov.src = want;
-  }
-  syncMaskOverlay();
-}
-
-// ---------------------------------------------------------------------------------------------
 // render job polling
 
 let jobTimer = null;
@@ -1944,9 +1609,8 @@ function setJob(job) {
   const pill = $("#jobPill");
   if (job && (job.status === "running" || job.status === "queued")) {
     pill.classList.remove("hidden");
-    const seg = job.kind === "segment";
-    pill.textContent = `${seg ? "Segmenting" : "Rendering " + job.name}: ${Math.round(job.progress * 100)}%`;
-    pill.href = `#/ds/${job.dataset}/${seg ? "plants" : "render"}`;
+    pill.textContent = `Rendering ${job.name}: ${Math.round(job.progress * 100)}%`;
+    pill.href = `#/ds/${job.dataset}/render`;
     clearTimeout(jobTimer);
     jobTimer = setTimeout(pollJob, 1000);
   } else {
@@ -1961,11 +1625,7 @@ function setJob(job) {
     $("#cancelBtn").disabled = !(job.status === "running" || job.status === "queued");
     if (job.status === "done" && S.lastDone !== job.id) {
       S.lastDone = job.id;
-      if (job.kind === "segment") {
-        $("#jobStatus").append(" ", h("a", { href: "#", onclick: async (e) => { e.preventDefault(); if (S.ds && S.ds.id === job.dataset) { S.ds = await api(`/api/ds/${job.dataset}`); renderDatasetShell(); renderTab(); } } }, "Show results"));
-      } else {
-        $("#jobStatus").append(" ", h("a", { href: `#/ds/${job.dataset}/videos` }, "View video"));
-      }
+      $("#jobStatus").append(" ", h("a", { href: `#/ds/${job.dataset}/videos` }, "View video"));
     }
   } else if (st) {
     $("#cancelBtn").disabled = true;

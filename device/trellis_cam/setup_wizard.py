@@ -85,7 +85,7 @@ HQ_SENSOR_MM = (6.287, 4.712)
 # >= 40 px (10 MP lens) while the tray (with a margin) still fits. Below ~0.7 m use the CM3.
 HQ_LENS_BANDS = ((700, 6), (1150, 8), (1700, 12), (3000, 16))
 TRAY_MM = (530, 270)  # a standard seedling tray
-SEEDLING_PX_GOAL = 40  # pixels across a 1 cm seedling for a reliable SAM outline
+SEEDLING_PX_GOAL = 40  # pixels across a 1 cm seedling for a clearly resolved outline
 MIN_TRAY_AREA = 0.005  # smallest tray outline accepted (fraction of the frame; 2 m Wide = 1.1 %)
 SMALL_TRAY_AREA = 0.05  # below this the hand-placed outline is too small to judge the level
 # Printable calibration targets (docs/calibration/): name, size, print scale, key size in mm.
@@ -168,8 +168,8 @@ def optics(variant, height_mm, lens_mm=None) -> dict | None:
         hints.append("The tray does not fit in the picture at this height: raise the camera"
                      + (" or use a shorter lens." if variant == "hq" else "."))
     if px_1cm < SEEDLING_PX_GOAL:
-        hints.append(f"A 1 cm seedling is only ~{px_1cm:.0f} px across (goal {SEEDLING_PX_GOAL} px for SAM): "
-                     f"plants become reliable from ~{SEEDLING_PX_GOAL * mmpx / 10:.1f} cm. "
+        hints.append(f"A 1 cm seedling is only ~{px_1cm:.0f} px across (goal {SEEDLING_PX_GOAL} px for a clear outline): "
+                     f"plants are clearly resolved from ~{SEEDLING_PX_GOAL * mmpx / 10:.1f} cm. "
                      + ("Lower the camera, or use a longer lens." if variant == "hq" else
                         "Lower the camera, or use the HQ Camera with a longer lens."))
     if not markers_ok:

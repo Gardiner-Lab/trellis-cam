@@ -1,7 +1,7 @@
 """Skip desktop-only test modules cleanly where their dependencies are missing.
 
 The device test run on a Raspberry Pi has no OpenCV (cv2) and no desktop packages
-(trellis_calib, trellis_render, trellis_segment, trellis_dashboard). A test module that needs
+(trellis_calib, trellis_render, trellis_dashboard). A test module that needs
 them calls ``require_modules(...)`` before importing them; the module is then reported as
 skipped (unittest.SkipTest during import) instead of as an import error.
 """
