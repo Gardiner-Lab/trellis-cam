@@ -17,7 +17,7 @@ The Pi 5 replaces the Pi Zero 2 W because it has a USB-C power input. The older 
 | `body_wide_fold200_usb_bio.stl`, `lid_wide_fold200_usb_bio.stl` | **Prototype build, bio style (the chosen print):** the same config with the USB-stick opening, in the bio-inspired style (`style="bio"`, `mount_hole_h = 13` as classic; see *Bio-inspired style*). |
 | `bio/` | The bio style: `bio.scad` (shell, vents, texture, root ribs), `bio_patterns.scad` (vein and leaflet layouts, data) and `generate.py` (writes them, fixed seed). |
 | `preview_fold200.png` | Cutaway of the Wide fold variant with a 200 mm cable, showing the ribbon path. |
-| `preview.png` | Assembly cutaway at the lens axis, seen from the USB-C side, with placeholder boards and the ribbon. |
+| `preview.png` | Assembly cutaway at the lens axis, seen from the USB-C side (front/lens on the left), with placeholder boards and the ribbon. |
 | `preview_section.png` | True 2D section through the lens axis (front to the right), with labels. The red box is the assumed Wi-Fi antenna zone. |
 | `preview_mount.png` | The back GoPro mount: pad, root fillets and fingers (user-config lid). |
 | `preview_bio.png`, `preview_bio_usb.png`, `preview_bio_section.png` | The assembled bio case (user config); a close-up of its USB-A opening with a SanDisk Ultra Fit stand-in in the port; a CGAL section through the bio lid at the lens axis. |
@@ -45,20 +45,21 @@ openscad -o preview_section.png --imgsize=1300,1500 --viewall --autocenter --pro
 ## How it is laid out (and two things the software side must know)
 
 ```
-          side view, seen from the USB-C side          front
+  front         side view, seen from the USB-C side
   ┌─────────────────────────────────────────────┐
-  │  [USB / Ethernet stack, covered]  rib ▐     │
-  │ P                                     ▐     │
-  │ i   MIPI ─┐ ribbon: one 90° bend, r≈7 ▐     │
-  │   (top-   └──╮                        ▐     │
-  │ 5  entry)    │                        ▐     │
-  │ │            ▼ camera, FPC connector UP▐ ◄── lens, window recess
-  │ │  heatsink /    (rotated 180°)        ▐     │
-  │ │  Active Cooler                       ▐     │
-  │ standoffs                              ▐     │
-  │ [M3]  ─microSD─ button ─ LED (in floor)▐[M3] │
+  │     ▌ rib  [USB / Ethernet stack, covered]  │
+  │     ▌                                     P │
+  │     ▌ ribbon: one 90° bend, r≈7  ┌─ MIPI  i │
+  │     ▌                        ╭──┘  (top-    │
+  │     ▌                        │     entry) 5 │
+  │     ▌ camera, FPC connector UP▼           │ │
+  │     ▌     (rotated 180°)   heatsink /     │ │
+  │     ▌                      Active Cooler  │ │
+  │     ▌                          standoffs    │
+  │ [M3]▌ LED ─ button ─ microSD (in floor) [M3]│
   └─────────────────────────────────────────────┘
-        body (floor + front wall)       ◯ GoPro fingers
+   ▲ lens, window recess (front wall, left)
+   ◯ GoPro fingers        body (floor + front wall)
 ```
 
 * **The Pi 5 stands upright** on 4 standoffs on the lid's back wall: board vertical, microSD end down, component side facing the camera. Raspberry Pi recommends vertical mounting for the best airflow.
@@ -115,19 +116,20 @@ The `.scad` default is still `cable = "stub"`. The default STLs were re-exported
 ### Ribbon path
 
 ```
-   side view from the USB-C side           front →
+   ← front (lens)   side view from the USB-C side
    ┌──────────────────────────────────────────┐
-   │ [USB/Eth]         ╭──╮ top fold r3       │
-   │ P                 │  │                   ▐
-   │ i  MIPI ─╮        │  │ run 3 (down)      ▐
-   │           ╲ r6.5  │  │                   ▐
-   │ 5    run 1│  run 2│  ▼ camera conn. UP   ▐ ◄ lens
-   │ heatsink  │ (up)  │  [camera, rot. 180°] ▐
-   │ envelope  │       │                      ▐
-   │      lips▐│       │                      ▐
-   │           ╰───────╯ bottom fold r3        ▐
-   │ ─microSD─button─LED────────────────── floor│
+   │       top fold r3 ╭──╮         [USB/Eth] │
+   ▐                   │  │                 P │
+   ▐      run 3 (down) │  │       ╭── MIPI  i │
+   ▐                   │  │  r6.5 │           │
+   ▐  camera conn. UP ▼│  │run 2  │run 1    5 │
+ ◄ ▐ [camera, rot. 180°]  │ (up)  │  heatsink │
+   ▐                      │       │  envelope │
+   ▐                      │       │▌lips      │
+   ▐       bottom fold r3 ╰───────╯           │
+   │floor ──────────────────LED─button─microSD│
    └──────────────────────────────────────────┘
+ ◄ = lens
 ```
 
 * **Out of the Pi connector:** the 22-pin end leaves the CAM/DISP connector forward, then makes one 90° bend down (r ≈ 6.5 mm).
