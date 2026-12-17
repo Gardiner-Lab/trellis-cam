@@ -8,6 +8,13 @@ height is the production camera. Any height from **0.35 to 2 m** works with eith
 [docs/research/MOUNTING_DISTANCE.md](docs/research/MOUNTING_DISTANCE.md) for pixels per seedling
 and the lens per height. A more compact Pi Zero 2 W variant is documented as an alternative.
 
+**Two cameras, pick what you have.** The **Pi 5 Trellis Cam** above is the full research camera.
+The **[Trellis-CAM Light](light/README.md)** is a low-cost alternative on an **ESP32-CAM**
+(OV2640, 2 MP, manual focus, photos on a microSD card) in a matching bio-style case
+([light/case](light/case/README.md)), with its own hotspot, phone page and setup wizard. Both use
+the same mounts and write the same folder and CSV layout, so the desktop tools read either. See
+the comparison table at the top of [light/README.md](light/README.md).
+
 - **Guided setup:** a 10-step **setup wizard** on the phone (`/setup`) takes a new camera from
   "just powered on" to "experiment running": clock, camera ID, storage check, tray framing, focus,
   lights on/off (dark-skip), **Set colour & lock**, image quality, schedule, test photo.

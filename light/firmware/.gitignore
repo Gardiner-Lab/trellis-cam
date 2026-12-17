@@ -1,0 +1,3 @@
+.pio/
+src/generated/
+secrets.ini

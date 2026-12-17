@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1a16" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<title>Trellis-CAM Light</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/trellis.css">
+<link rel="stylesheet" href="/static/cam.css">
+<link rel="stylesheet" href="/static/light.css">
+</head>
+<body class="page-main">
+<header class="cam-head"><div class="tt-bar">
+  <a class="tt-home" href="/?nosetup=1" title="Trellis-CAM Light"><svg class="mark" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-mark"/></svg><span>Trellis</span></a>
+  <h1 id="title">Cam<span class="tag">LIGHT</span></h1>
+  <span class="st-pill" id="st-pill" role="status"></span>
+</div></header>
+<nav class="tabs" aria-label="Pages">
+  <button data-tab="live" class="on"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-live"/></svg>Live</button>
+  <button data-tab="status"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-status"/></svg>Status</button>
+  <button data-tab="settings"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-gear"/></svg>Settings</button>
+  <button data-tab="gallery"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-image"/></svg>Gallery</button>
+</nav>
+<main>
+  <div id="notices" aria-live="polite"></div>
+
+  <section id="tab-live" class="on">
+    <div class="card">
+      <div id="live-wrap">
+        <img id="live-img" alt="Live view">
+        <div id="grid" class="grid"></div>
+        <div id="live-msg">Live view is off.<br>Tap <b>Start live view</b> to aim the camera.</div>
+      </div>
+      <div class="row" style="margin-top:.6rem">
+        <button class="btn primary grow" id="live-toggle"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-live"/></svg><span class="lbl">Start live view</span></button>
+        <button class="btn" id="grid-toggle" type="button" aria-pressed="false">Grid</button>
+        <button class="btn" id="big-toggle" type="button">Full screen</button>
+      </div>
+      <p class="hint">One phone at a time gets the smooth live view (about 8 pictures a second); others see a picture every second. It stops when you leave this tab. Scheduled photos still run.</p>
+    </div>
+    <div class="card">
+      <h2>Quick actions</h2>
+      <div class="row">
+        <button class="btn primary" id="capture-btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-camera"/></svg>Take a photo now</button>
+        <button class="btn" id="pause-btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-pause"/></svg><span class="lbl">Pause photos</span></button>
+        <a class="btn" href="/setup"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-steps"/></svg>Setup wizard</a>
+      </div>
+      <p class="small muted" id="quick-status"></p>
+    </div>
+  </section>
+
+  <section id="tab-status">
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-image"/></svg>Last photo</h2>
+      <a id="last-link" href="#"><img id="last-thumb" alt="Last photo"></a>
+      <dl class="kv" id="last-kv"></dl>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-status"/></svg>Status</h2>
+      <dl class="kv" id="status-kv"></dl>
+      <div class="row" style="margin-top:.6rem"><button class="btn" id="clock-btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-clock"/></svg>Set camera clock from this phone</button></div>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sd"/></svg>microSD card</h2>
+      <dl class="kv" id="sd-kv"></dl>
+      <p class="hint">To copy photos: pause photos, switch the camera off, take the card out and read it on a computer (folder <code>trellis-data/&lt;camera name&gt;/</code>, the same layout as the Pi camera's USB stick – the desktop dashboard reads it directly).</p>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-wifi"/></svg>Camera &amp; Wi-Fi</h2>
+      <dl class="kv" id="sys-kv"></dl>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-history"/></svg>Recent events</h2>
+      <ul class="events" id="events"><li class="muted">Loading…</li></ul>
+    </div>
+  </section>
+
+  <section id="tab-settings">
+    <form id="settings-form" autocomplete="off" novalidate>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-calendar"/></svg>Schedule</h2>
+      <div class="two">
+        <div class="f"><label for="s-interval">Photo every</label>
+          <select id="s-interval"></select></div>
+        <div class="f" id="s-custom-box" hidden><label for="s-custom">Seconds (30 or more)</label><input id="s-custom" type="number" min="30" max="86400" step="1" inputmode="numeric"></div>
+      </div>
+      <div class="chk"><input type="checkbox" id="s-ah"><label for="s-ah">Only during active hours</label></div>
+      <div class="sub" id="s-ah-box" hidden><div class="two">
+        <div class="f"><label for="s-ah-start">From</label><input id="s-ah-start" type="time"></div>
+        <div class="f"><label for="s-ah-end">Until</label><input id="s-ah-end" type="time"></div></div>
+        <p class="hint">Camera local time (the phone's time zone, set with the clock). The window may cross midnight.</p></div>
+      <div class="chk"><input type="checkbox" id="s-dark"><label for="s-dark">Skip dark photos (lights off)</label></div>
+      <div class="sub" id="s-dark-box" hidden>
+        <div class="f"><label for="s-dark-min">Skip when brightness is below (0–255)</label>
+        <div class="range"><input id="s-dark-min" type="range" min="0" max="60" step="1"><output id="s-dark-out"></output></div></div>
+        <p class="hint">Skipped slots are listed in <code>skipped.csv</code> so gaps in the timelapse are explained.</p></div>
+      <p class="small muted" id="s-estimate"></p>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-camera"/></svg>Picture</h2>
+      <div class="two">
+        <div class="f"><label for="c-res">Photo size</label><select id="c-res">
+          <option value="UXGA">1600 × 1200 (best)</option><option value="SXGA">1280 × 1024</option>
+          <option value="XGA">1024 × 768</option><option value="SVGA">800 × 600</option><option value="VGA">640 × 480</option></select></div>
+        <div class="f"><label for="c-q">JPEG quality (4 = best, 63 = smallest)</label><input id="c-q" type="number" min="4" max="63" inputmode="numeric"></div>
+      </div>
+      <div class="chk"><input type="checkbox" id="c-vflip"><label for="c-vflip">Flip upside down</label></div>
+      <div class="chk"><input type="checkbox" id="c-hmirror"><label for="c-hmirror">Mirror left–right</label></div>
+      <div class="f"><label for="c-bright">Brightness</label><div class="range"><input id="c-bright" type="range" min="-2" max="2" step="1"><output></output></div></div>
+      <div class="f"><label for="c-contrast">Contrast</label><div class="range"><input id="c-contrast" type="range" min="-2" max="2" step="1"><output></output></div></div>
+      <div class="f"><label for="c-sat">Colour saturation</label><div class="range"><input id="c-sat" type="range" min="-2" max="2" step="1"><output></output></div></div>
+      <details class="help"><summary>Exposure &amp; white balance (expert)</summary>
+        <div class="chk"><input type="checkbox" id="c-awb"><label for="c-awb">Automatic white balance</label></div>
+        <div class="f"><label for="c-wbmode">White balance preset</label><select id="c-wbmode">
+          <option value="0">Auto</option><option value="1">Sunny</option><option value="2">Cloudy</option><option value="3">Office (fluorescent)</option><option value="4">Home (incandescent)</option></select></div>
+        <div class="chk"><input type="checkbox" id="c-aec"><label for="c-aec">Automatic exposure</label></div>
+        <div class="f"><label for="c-ae">Exposure level (auto)</label><div class="range"><input id="c-ae" type="range" min="-2" max="2" step="1"><output></output></div></div>
+        <div class="f"><label for="c-aecv">Manual exposure (0–1200)</label><div class="range"><input id="c-aecv" type="range" min="0" max="1200" step="10"><output></output></div></div>
+        <div class="chk"><input type="checkbox" id="c-agc"><label for="c-agc">Automatic gain</label></div>
+        <div class="f"><label for="c-gain">Manual gain (0–30)</label><div class="range"><input id="c-gain" type="range" min="0" max="30" step="1"><output></output></div></div>
+        <div class="f"><label for="c-gceil">Gain limit (auto)</label><select id="c-gceil">
+          <option value="0">2×</option><option value="1">4×</option><option value="2">8×</option><option value="3">16×</option><option value="4">32×</option><option value="5">64×</option><option value="6">128×</option></select></div>
+        <div class="chk"><input type="checkbox" id="c-lenc"><label for="c-lenc">Lens shading correction</label></div>
+        <div class="f"><label for="c-settle">Frames thrown away before each photo</label><input id="c-settle" type="number" min="0" max="10" inputmode="numeric"></div>
+        <div class="row"><button class="btn" type="button" id="lock-btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-lock"/></svg>Lock exposure &amp; colour now</button>
+          <button class="btn" type="button" id="unlock-btn">Back to automatic</button></div>
+      </details>
+      <details class="help"><summary>Fill light (white LED)</summary>
+        <div class="chk"><input type="checkbox" id="c-flash"><label for="c-flash">Light the white LED during each photo</label></div>
+        <div class="f"><label for="c-duty">LED brightness (%)</label><div class="range"><input id="c-duty" type="range" min="1" max="100" step="1"><output></output></div></div>
+        <p class="hint">Off by default. The LED is very bright, gets hot and lights the plants every photo – use only where that is acceptable.</p>
+      </details>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-label"/></svg>Camera name</h2>
+      <div class="f"><label for="n-id">Camera name (used in file names and the photo folder)</label><input id="n-id" type="text" maxlength="32" autocapitalize="off" spellcheck="false"></div>
+      <p class="hint">1–32 letters, digits, <code>.</code> <code>_</code> <code>-</code>. Changing it starts a new photo folder and changes the page address (<code id="n-addr">http://….local/</code>). If the hotspot name below is empty, the hotspot is renamed too.</p>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-wifi"/></svg>Hotspot</h2>
+      <div class="two">
+        <div class="f"><label for="w-ssid">Hotspot name (empty = camera name)</label><input id="w-ssid" type="text" maxlength="32" autocapitalize="off" spellcheck="false"></div>
+        <div class="f"><label for="w-ch">Channel</label><select id="w-ch"></select></div>
+      </div>
+      <div class="f"><label for="w-pw">New hotspot password (8–63 characters; empty = keep)</label>
+        <div class="pw"><input id="w-pw" type="password" maxlength="63" autocomplete="new-password"><button class="btn" type="button" data-show="w-pw">Show</button></div></div>
+      <p class="hint">After saving, the hotspot restarts: rejoin it with the new name / password. Keep the password in the lab password store.</p>
+      <h3>Client Wi-Fi (setup and testing only)</h3>
+      <p class="hint">Normally leave this empty: the camera makes its own hotspot. With a network here the camera joins it at start-up (and gets the time from the internet); if it cannot join within 20 s, or loses it for a minute, it goes back to its hotspot.</p>
+      <div class="f"><label for="w-sta">Network name</label><input id="w-sta" type="text" maxlength="32" autocapitalize="off" spellcheck="false" list="w-scan"><datalist id="w-scan"></datalist></div>
+      <div class="f"><label for="w-stapw">Network password (empty = keep / open network)</label>
+        <div class="pw"><input id="w-stapw" type="password" maxlength="63" autocomplete="new-password"><button class="btn" type="button" data-show="w-stapw">Show</button></div></div>
+      <div class="row"><button class="btn" type="button" id="scan-btn">Find networks</button><button class="btn danger" type="button" id="forget-btn">Forget client Wi-Fi</button></div>
+    </div>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-gear"/></svg>Device</h2>
+      <div class="chk"><input type="checkbox" id="d-led"><label for="d-led">Red status LED on the back (one blink per photo, double blinks when something is wrong)</label></div>
+    </div>
+    <div class="navbar"><div class="in">
+      <button class="btn primary grow" type="submit" id="save-btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-save"/></svg>Save settings</button>
+      <button class="btn" type="button" id="revert-btn">Undo changes</button>
+    </div></div>
+    </form>
+    <div class="card">
+      <h2><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-upload"/></svg>Firmware update</h2>
+      <p class="small">Installed: <span id="fw-version" class="mono"></span></p>
+      <input type="file" id="ota-file" accept=".bin,application/octet-stream">
+      <div class="ota-prog" hidden id="ota-prog"><div></div></div>
+      <div class="row" style="margin-top:.5rem"><button class="btn" type="button" id="ota-btn" disabled>Install update</button></div>
+      <p class="hint">Use the <code>firmware.bin</code> of a Trellis-CAM Light build. Photos pause during the update; the camera restarts and goes back to the old firmware by itself if the new one does not start properly.</p>
+    </div>
+    <div class="card">
+      <h2>Restart</h2>
+      <div class="row"><button class="btn" type="button" id="restart-btn"><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-refresh"/></svg>Restart camera</button></div>
+    </div>
+  </section>
+
+  <section id="tab-gallery">
+    <div class="card" id="gal-days">
+      <div class="gal-head"><h2 class="grow" style="margin:0">Photos by day</h2>
+        <div class="dl-list"><a class="btn small" href="/files/captures.csv" download>captures.csv</a><a class="btn small" href="/files/events.csv" download>events.csv</a><a class="btn small" href="/files/skipped.csv" download>skipped.csv</a></div></div>
+      <ul class="days" id="days"><li class="muted">Loading…</li></ul>
+      <p class="hint">Downloading a whole day is slow over Wi-Fi: for many photos, copy them from the microSD card with a card reader.</p>
+    </div>
+    <div class="card" id="gal-day" hidden>
+      <div class="gal-head"><button class="btn small" type="button" id="gal-back">‹ Days</button><h2 class="grow" style="margin:0" id="gal-title"></h2></div>
+      <div class="thumbs" id="thumbs"></div>
+    </div>
+  </section>
+</main>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="Photo">
+  <div class="vimg"><img id="vimg" alt=""></div>
+  <div class="vbar">
+    <button class="btn small" type="button" id="v-prev">‹</button>
+    <button class="btn small" type="button" id="v-next">›</button>
+    <a class="btn small" id="v-dl" href="#" download><svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-save"/></svg>Download</a>
+    <button class="btn small" type="button" id="v-close">Close</button>
+    <div id="vmeta"></div>
+  </div>
+</div>
+<script src="/static/common.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
