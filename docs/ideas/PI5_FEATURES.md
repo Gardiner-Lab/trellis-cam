@@ -22,7 +22,6 @@ Legend: **Effort** S = days, M = 1-3 weeks, L = more than a month. **RAM**: does
 
 | # | Idea | Research value | Extra hardware (≈ EUR) | Effort | 1 GB OK? | Case change? | Tier |
 |---|---|---|---|---|---|---|---|
-| 1 | **On-device canopy cover / green-area index per frame** + growth curve in phone UI | ★★★ | none | S-M | Yes | No | **Quick win** |
 | 2 | **System health per frame** (PMIC input voltage, power, SoC temp, throttling) in sidecar/CSV | ★★ | none | S | Yes | No | **Quick win** |
 | 3 | **Daily preview timelapse / flipbook** on the Pi | ★★ | none | S | Yes | No | **Quick win** |
 | 4 | **Power button = safe shutdown** (document it, plus an event-log entry) | ★★ | none (already reachable via pin hole) | S | Yes | No | **Quick win** |
@@ -38,15 +37,14 @@ Legend: **Effort** S = days, M = 1-3 weeks, L = more than a month. **RAM**: does
 | 14 | **NoIR + 940 nm IR night imaging** | ★★ | €28 NoIR + €10-20 IR | S-M | Yes | Small/Yes | Later |
 | 15 | **RTC wake / halt, or suspend-to-RAM between shots** (battery/solar) | ★★ (field) / ★ (mains labs) | battery/solar kit | M-L | Yes | Depends | Later / experimental |
 | 16 | **NVMe storage** (M.2 HAT+ Compact) | ★ (★★ if RAW or two cameras) | €15 HAT + €30-60 SSD | S | Yes | **Yes** | Later |
-| 17 | **CPU-based ML** (leaf counting, segmentation, disease flags) | ★★ | none | L | Small models only *(est.)* | No | Later / experimental |
 | 18 | **AI accelerators** (AI HAT+, AI HAT+ 2, AI Camera) | ★ | €70-200+ | L | AI HAT+: tight; HAT+ 2: OK | **Yes** | Experimental, probably skip |
 | 19 | **Sensor HDR / Pi 5 ISP HDR** | ★ (often harmful to quant. work) | none | S | Yes | No | Experimental |
 | 20 | **Run the review dashboard on the Pi** | ★ | none | M | Browse yes, render no | No | Experimental |
 | 21 | **PTP / software frame sync across Pis** | ★ (only for stereo across units) | none | M | Yes | Needs Ethernet | Experimental |
 
 **Needs a 2/4 GB Pi 5:** none of the recommended items. These are the borderline cases on 1 GB:
-running OpenCV-heavy rendering or stabilisation on the Pi (#20), mid-size ML models on the CPU (#17),
-and the original AI HAT+, which uses host RAM for the model (#18). Two full-resolution cameras
+running OpenCV-heavy rendering or stabilisation on the Pi (#20),
+the original AI HAT+, which uses host RAM for the model (#18). Two full-resolution cameras
 streaming live at the same time (#13) is tight. Capturing from them one after the other fits.
 
 **Needs a case change:** #11, #12, #13 and #16 always. #18 always. #14 if the NoIR is a second camera.
@@ -72,47 +70,6 @@ streaming live at the same time (#13) is tight. Capturing from them one after th
   [Feb 2026 rises](https://www.raspberrypi.com/news/more-memory-driven-price-rises/),
   [Tom's Hardware](https://www.tomshardware.com/raspberry-pi/component-shortages-drive-raspberry-pi-prices-up-by-up-to-23-percent-escalating-lpddr4-lpddr5-costs-trigger-the-third-price-hike-of-the-year)).
   That is a strong reason to keep every feature **1 GB-compatible**.
-
----
-
-## 1. On-device plant analysis: canopy cover / green-area index (quick win)
-
-**What it enables.** For every frame: projected green leaf area (in pixels, or in mm² after scale
-calibration), canopy cover %, mean greenness (ExG = 2g−r−b on chromatic coordinates, or an HSV hue
-band), and optionally width, height and convex hull of the largest blob. You get a **live growth
-curve in the phone UI** during the experiment, early warning when a plant wilts or collapses (sudden
-area drop), and a ready-made CSV column for analysis. This is the standard low-cost phenotyping
-pipeline. PlantCV has been used on exactly this kind of Raspberry Pi timelapse imagery
-([Tovar et al., Appl. Plant Sci. 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC5895192/);
-[bioRxiv preprint](https://www.biorxiv.org/content/10.1101/183822v1.full.pdf)).
-
-**Pi 5 reason.** At 4608×2592 the frame is 12 Mpx. Computing an index on a 1152×648 downsample
-(1/4 scale) with numpy takes tens of ms on an A76 *(est.)*. The Zero 2 W could only do it on tiny
-thumbnails without delaying the schedule.
-
-**Hardware.** None. It works much better with the existing manual WB/exposure lock and the colour card
-(`docs/CALIBRATION.md`).
-
-**Software (S-M).**
-- `capture.py`: there is already an exposure-check step on a ≤320 px subsample (`STATS_WIDTH`,
-  histogram, clipping). Add a `plant` block next to it at a configurable width (default ~1152 px).
-  Write it to the sidecar `metadata` and append CSV columns (`green_px`, `canopy_pct`, `exg_mean`).
-  Append them **at the end** of `CSV_FIELDS`, as `clipped_high_pct` was.
-- `config.py`: `analysis: {enabled, width, method: exg|hsv, threshold, roi: [x,y,w,h], mm_per_px}`.
-  An **ROI** is important so pots, labels and the colour card are excluded.
-- `web.py` + UI: an `/api/growth` endpoint reading `captures.csv`, a sparkline on Status, and a mask
-  overlay on the Live tab for tuning the threshold.
-- Desktop: `trellis_render --report` and the dashboard charts can read the new columns as-is.
-- Prefer plain numpy over PlantCV on the device. PlantCV pulls in OpenCV, matplotlib and others, and
-  isn't packaged for the system Python that Picamera2 needs. OpenCV `python3-opencv` from apt is fine
-  if needed for morphology.
-
-**1 GB / thermal / case.** A 1152×648×3 float32 working set is about 9 MB. Negligible CPU load once
-per interval.
-
-**Risks.** Thresholds break under purple/magenta grow LEDs and when exposure isn't locked. Overlapping
-leaves mean *projected* area understates true leaf area. Report it as "projected green area", not LAI.
-Soil algae and moss count as green, which the ROI and a minimum blob size mitigate.
 
 ---
 
@@ -569,31 +526,6 @@ behave well with the Pi 5 PCIe. Use the Raspberry Pi SSD or a known-good list.
 
 ---
 
-## 17. On-device ML on the CPU (later / experimental)
-
-**What it enables.** Leaf counting, per-plant instance segmentation in multi-pot trays, flower or
-fruit detection, early disease or pest flags (chlorosis, necrosis, powdery mildew). Per-plant time
-series go straight into the CSV.
-
-**Key insight: Trellis takes one frame every 10 minutes.** Even a 1-5 s CPU inference per frame on the
-Pi 5's A76 cores is completely adequate *(est.)*. An accelerator (#18) buys speed this workload doesn't
-need. Run small models (YOLO-nano-class detectors or segmenters at 640 px, exported to ONNX or
-TFLite) with ONNX Runtime or LiteRT for aarch64.
-
-**1 GB RAM.** Small models (<20 MB weights) plus runtime should fit in ~100-300 MB *(est.)*. Test
-with `free -m`. Mid-size models and anything transformer-based: **needs 2-4 GB**.
-
-**Software (L).** Mostly not code but **training data**. Models must be trained or fine-tuned on
-your species, growth stages and lighting, and validated against manual counts. Run asynchronously
-after capture (a queue in `capture.py`), with results in the sidecar and a separate CSV. A model
-version is recorded per result.
-
-**Risks.** Garbage-in from changing light. Domain shift between rooms. Researchers may trust
-numbers that are wrong. Often better done on the desktop with the full image set, which also allows
-re-running when the model improves. **Do canopy cover (#1) first.** It covers most needs with no ML.
-
----
-
 ## 18. AI accelerators: AI HAT+, AI HAT+ 2, AI Camera (experimental, probably skip)
 
 | Option | Facts | Fit for Trellis |
@@ -602,8 +534,8 @@ re-running when the model improves. **Do canopy cover (#1) first.** It covers mo
 | **AI HAT+ 2** (Hailo-10H, 40 TOPS INT4, 8 GB on-board) | Launched at $130 (Jan 2026). The official page now lists **$200** ([Raspberry Pi](https://raspberrypi.com/products/ai-hat-plus-2), [news](https://www.raspberrypi.com/news/introducing-the-raspberry-pi-ai-hat-plus-2-generative-ai-on-raspberry-pi/)). Has its own 8 GB, so it doesn't eat host RAM. ~14 mm with heatsink pins ([Pi docs](https://www.raspberrypi.com/documentation/accessories/ai-hat-plus.html)). | Works with 1 GB, but costs more than the whole camera. Interesting only for on-device VLM "describe this plant" experiments. |
 | **AI Camera** (Sony IMX500, 12.3 MP, on-sensor NPU with ~8 MB for the model) | $70, works on all Pis ([Raspberry Pi](https://raspberrypi.com/products/ai-camera/), [Hackster](https://hackster.io/news/raspberry-pi-s-ai-eye-hands-on-with-the-raspberry-pi-ai-camera-module-383fb34afcf7)) | Not Pi 5-specific. Different sensor with a manual-focus lens, and lower image quality than CM3 for phenotyping. Model-size limits. Possible as a **second** camera for real-time detection, but no clear plant-research win. |
 
-**Recommendation:** skip accelerators for now. Do #1 and then #17 on the CPU. Revisit only if a
-use case needs real-time video inference, such as insect-visit detection at 10+ fps.
+**Recommendation:** skip accelerators for now. Revisit only if a use case needs real-time video
+inference, such as insect-visit detection at 10+ fps.
 
 ---
 
@@ -639,7 +571,7 @@ would fit *(est.)*. Much of it overlaps the existing phone UI's Gallery and Stat
 hours. RIFE needs Vulkan or a GPU, so it's not realistic.
 
 **Recommendation.** Don't port `desktop/trellis_dashboard` wholesale. Instead pull its two most useful
-views into the device UI: the metadata/growth charts (with #1) and a side-by-side frame compare.
+views into the device UI: the metadata charts and a side-by-side frame compare.
 Keep rendering on the desktop.
 
 ---
@@ -666,35 +598,31 @@ the same second". Use PTP or frame sync only if stereo across units ever becomes
 ## Prioritised roadmap
 
 ### Quick wins (software only, high value, 1 GB, no case change)
-1. **Canopy cover / green-area index per frame + growth sparkline** (#1). The biggest research payoff
-   per hour of work.
-2. **System health per frame** (PMIC voltage and power, SoC temp, throttling) (#2). Cheap provenance
+1. **System health per frame** (PMIC voltage and power, SoC temp, throttling) (#2). Cheap provenance
    for every image.
-3. **Daily flipbook in the phone UI from existing thumbnails** (#3a). Optional nightly 720p MP4 (#3b).
-4. **Power-button shutdown**: log it as an event and document it (#4).
-5. **5 GHz hotspot option** (#5), and **RAW every Nth frame / at calibration** (#6) as opt-in settings.
+2. **Daily flipbook in the phone UI from existing thumbnails** (#3a). Optional nightly 720p MP4 (#3b).
+3. **Power-button shutdown**: log it as an event and document it (#4).
+4. **5 GHz hotspot option** (#5), and **RAW every Nth frame / at calibration** (#6) as opt-in settings.
 
 ### Next (small add-on hardware, gland-level case tweak)
-6. **Environment sensors** SHT45 (+ SCD41, + lux) outside the case, in every sidecar (#7).
-7. **GPIO fill light at capture time** (#9) for illumination-independent colour data.
-8. **USB auto-offload** with verification (#8). Check the 15 W PSU's 600 mA USB limit.
-9. **Anti-fog window heater** driven by dew point (#10), once #7 exists.
-10. **Ethernet + NAS sync + NTP + MQTT + fleet view** (#11). This needs the RJ45 opening, so pair it
+5. **Environment sensors** SHT45 (+ SCD41, + lux) outside the case, in every sidecar (#7).
+6. **GPIO fill light at capture time** (#9) for illumination-independent colour data.
+7. **USB auto-offload** with verification (#8). Check the 15 W PSU's 600 mA USB limit.
+8. **Anti-fog window heater** driven by dew point (#10), once #7 exists.
+9. **Ethernet + NAS sync + NTP + MQTT + fleet view** (#11). This needs the RJ45 opening, so pair it
     with the next case revision.
 
 ### Later / experimental (case redesign, bigger effort, or uncertain value)
 - **Case v2 "lab edition"**: RJ45 feed-through, a PoE+ HAT (ideally PoE + M.2 combined), and room for
   a HAT on the camera-facing side (#11, #12, #16).
 - **Second camera**: top + side first, NoIR night second, stereo last (#13, #14).
-- **CPU ML models** trained on your own species (#17). Accelerators only if real-time video ever
-  matters (#18).
+- **AI accelerators** only if real-time video ever matters (#18).
 - **Field edition** with halt or suspend between shots and battery/solar (#15). Suspend-to-RAM
   needs the move from Bookworm to Trixie.
 - HDR (#19), the dashboard on the Pi (#20), PTP or frame sync (#21): only for specific needs.
 
 ### Hardware flags at a glance
-- **Needs 2/4 GB Pi 5:** on-device rendering or stabilisation (#20), mid-size or large ML models
-  (#17), and comfortably running the original AI HAT+ (#18, unverified). Nothing in Quick wins or
+- **Needs 2/4 GB Pi 5:** on-device rendering or stabilisation (#20) and comfortably running the original AI HAT+ (#18, unverified). Nothing in Quick wins or
   Next needs it.
 - **Needs a case change:** Ethernet/PoE (#11/#12), NVMe (#16), second camera (#13), any HAT (#18).
   A gland or grommet only: sensors (#7), fill light (#9), heater (#10). USB offload can use the
