@@ -152,9 +152,10 @@ python tests/make_synthetic.py OUT_DIR --count 30 --size 960x540      # fake cap
 
 ## Status
 
-Version 0.1.0. Not yet tested on real hardware. Everything below has only run against the mock
-camera, synthetic frames and fake system commands. The checks are in the
-[prototype test plan](docs/prototype/TEST_PLAN.md):
+Version 0.1.0. Both the Raspberry Pi 5 Trellis Cam and the ESP32-CAM [Light](light/) have been
+built and are running on real hardware in the Gardiner Lab. The automated tests still use the mock
+camera, synthetic frames and fake system commands. When you build a new camera, run the checks in
+the [prototype test plan](docs/prototype/TEST_PLAN.md), which cover:
 
 - Picamera2 / libcamera behaviour on the Pi 5 (and Pi Zero 2 W), including colour channel order,
   the live-view encoder, auto-adjust apply latency, DNG `AsShotNeutral` and Pi 5 thermals in the

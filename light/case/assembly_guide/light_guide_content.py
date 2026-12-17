@@ -183,7 +183,7 @@ def build_pages(c):
 <tr><td>1</td><td>ESP32-CAM (AI-Thinker) with OV2640 camera</td><td>firmware: <code>light/firmware</code></td></tr>
 <tr><td>1</td><td>ESP32-CAM-MB micro-USB shield</td><td>the ESP32-CAM plugs on top</td></tr>
 <tr><td>1</td><td>microSD card 4–32 GB, <b>FAT32</b>, class 10</td><td>exFAT is not supported</td></tr>
-<tr><td>1</td><td>micro-USB cable with <b>data</b> lines, Ø3–4.5 mm + 5 V 2 A supply</td><td>stays plugged in</td></tr>
+<tr><td>1</td><td>micro-USB cable with <b>data</b> lines, Ø3–4.5 mm + 5 V supply, ≥ 1 A (2 A recommended)</td><td>stays plugged in</td></tr>
 <tr class="grp"><td colspan="3">Fixings (stainless A2)</td></tr>
 <tr><td>2</td><td>{sc('A')} ruthex <b>M3 × 5.7</b> insert (RX-M3x5.7)</td><td>A1, A2: SD-end shoulders</td></tr>
 <tr><td>2</td><td>{sc('B')} ruthex <b>M3 × 5.7</b> insert (RX-M3x5.7)</td><td>B1, B2: top bosses</td></tr>
@@ -443,7 +443,7 @@ so the buttons are easy to reach). Then plug the micro-USB in and check the came
                 "<li>Let it hang in a <b>drip loop</b> (a U well below the case) before it rises to the supply: water drips off the bottom of the U, not into the plug.</li></ol>",
                 fig(meta, 's_cable', [("plug", "micro-USB plug", -14, -6, "note"), ("clip", "cable clip", 14, -4, "note"),
                                       ("loop", "drip loop: lowest\npoint below the case", 10, -8, "note")], 38, pad=(24, 2, 38, 2)),
-                "micro-USB data cable Ø3–4.5 mm, 5 V 2 A supply",
+                "micro-USB data cable Ø3–4.5 mm, 5 V ≥ 1 A supply (2 A recommended)",
                 ["Keep the vents and the USB end facing sideways or down, never up; not under a mister nozzle."])
     pages.append(("Steps 9–11: stem, mount, cable", s9 + s10 + s11, ""))
 
