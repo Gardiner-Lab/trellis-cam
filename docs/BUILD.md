@@ -218,7 +218,7 @@ An RTC-backed clock still counts as "not NTP-synced", so the web UI keeps compar
    - **Storage:** your microSD card. **⚠** Double-check this: the selected drive is erased.
 3. When Imager asks, choose **Edit settings** (OS customisation) and set:
    - **Hostname:** a unique name per camera, for example `trellis-01`
-   - **Username and password:** choose your own and write them down
+   - **Username and password:** choose your own and write them down. In this guide, replace `USER` in every command with your username.
    - **Wireless LAN:** your lab or home Wi-Fi name and password, and the Wi-Fi country. This is **temporary**: the install step needs internet to download packages.
    - **Locale settings:** set the **time zone where the camera will be used**. Active hours and local timestamps depend on it.
    - **Services tab:** enable **SSH** with password authentication.
@@ -226,7 +226,7 @@ An RTC-backed clock still counts as "not NTP-synced", so the web UI keeps compar
 5. Power on and wait 2–3 minutes. The first boot is slow.
 6. From Windows, open **PowerShell** and log in (SSH is built into Windows 10 and 11):
    ```powershell
-   ssh <username>@trellis-01.local
+   ssh USER@trellis-01.local
    ```
    Type `yes` to accept the key, then enter your password. If `trellis-01.local` isn't found, look up the Pi's IP address in your router's client list and use that instead.
 7. Update the system:
@@ -245,7 +245,7 @@ An RTC-backed clock still counts as "not NTP-synced", so the web UI keeps compar
    ```
    In the case this photo is **upside down**, because the camera is mounted rotated 180° (add `--rotation 180` to see it the right way up). The capture service corrects this automatically. To look at it on the PC, run this in PowerShell on the PC:
    ```powershell
-   scp <username>@trellis-01.local:test.jpg .
+   scp USER@trellis-01.local:test.jpg .
    ```
 
 ---
@@ -258,8 +258,8 @@ You end up with `~/trellis-plant-cam/device/` on the Pi.
 
 **Option A: copy from the PC.** Run this in PowerShell, in the project folder:
 ```powershell
-ssh <username>@trellis-01.local "mkdir -p ~/trellis-plant-cam"
-scp -r device <username>@trellis-01.local:~/trellis-plant-cam/
+ssh USER@trellis-01.local "mkdir -p ~/trellis-plant-cam"
+scp -r device USER@trellis-01.local:~/trellis-plant-cam/
 ```
 
 **Option B: git clone on the Pi:**
@@ -331,7 +331,7 @@ Once it's on, the Pi always has the address **10.42.0.1** on its own network.
 
 **Getting back to normal Wi-Fi** (for example, to update software):
 
-- **From a laptop:** join the camera's hotspot, then run `ssh <username>@10.42.0.1` and:
+- **From a laptop:** join the camera's hotspot, then run `ssh USER@10.42.0.1` and:
   ```bash
   sudo /opt/trellis-cam/hotspot.sh down
   ```
@@ -346,8 +346,8 @@ Once it's on, the Pi always has the address **10.42.0.1** on its own network.
 **Wi-Fi settings from the web page.** The same card manages saved client Wi-Fi networks (list, add, forget, scan, **Join now**) and the hotspot's name, password and 2.4 GHz channel, through the same root helper. `install.sh` writes `/etc/sudoers.d/trellis-net` (checked with `visudo -c` before it is installed) with fixed argument lists only, no wildcards:
 
 ```
-<user> ALL=(root) NOPASSWD: /usr/local/sbin/trellis-net status, /usr/local/sbin/trellis-net hotspot on, /usr/local/sbin/trellis-net hotspot off, /usr/local/sbin/trellis-net ble on, /usr/local/sbin/trellis-net ble off
-<user> ALL=(root) NOPASSWD: /usr/local/sbin/trellis-net wifi list, /usr/local/sbin/trellis-net wifi scan, /usr/local/sbin/trellis-net wifi add, /usr/local/sbin/trellis-net wifi forget, /usr/local/sbin/trellis-net wifi join, /usr/local/sbin/trellis-net hotspot settings
+USER ALL=(root) NOPASSWD: /usr/local/sbin/trellis-net status, /usr/local/sbin/trellis-net hotspot on, /usr/local/sbin/trellis-net hotspot off, /usr/local/sbin/trellis-net ble on, /usr/local/sbin/trellis-net ble off
+USER ALL=(root) NOPASSWD: /usr/local/sbin/trellis-net wifi list, /usr/local/sbin/trellis-net wifi scan, /usr/local/sbin/trellis-net wifi add, /usr/local/sbin/trellis-net wifi forget, /usr/local/sbin/trellis-net wifi join, /usr/local/sbin/trellis-net hotspot settings
 ```
 
 Network names and passwords reach the helper as JSON on **stdin**, never as arguments (arguments are visible to every user in `ps`). The helper validates them (SSID 1 to 32 bytes without control characters; WPA2 password 8 to 63 printable ASCII characters or 64 hex digits; only existing client Wi-Fi profiles can be forgotten or joined) and writes passwords straight into NetworkManager keyfiles (`/etc/NetworkManager/system-connections/trellis-wifi-*.nmconnection`, root 0600). Networks added from the page get `autoconnect-priority 10`, below the hotspot's 100, so a hotspot that starts at boot always wins at boot; keep any network you add by hand (`nmtui`) below 100 too, or the page warns about it. **Join now** runs as a transient systemd unit: if the network isn't joined (connected with an IPv4 address) within 45 s, it reconnects the previous network or the hotspot. A hotspot name/password change restores the previous keyfile if the hotspot isn't back within 30 s. The outcome of either is written to `/var/lib/trellis-net/last-change.json` (no secrets; `diagnose.sh` prints it). Older installs need `install.sh` re-run for the new sudoers line (`diagnose.sh` warns).
@@ -461,7 +461,7 @@ A calibration session has its own ZIP (**Download ZIP (JPEG)** / **ZIP with DNG*
 
 **Copy without stopping the camera:** from a laptop joined to the hotspot:
 ```powershell
-scp -r <username>@10.42.0.1:trellis-data D:\plantcam\exp-07
+scp -r USER@10.42.0.1:trellis-data D:\plantcam\exp-07
 ```
 (A stick still in the camera is at `/media/trellis-usb/<UUID>/trellis-data/<camera_id>`.)
 
@@ -469,7 +469,7 @@ scp -r <username>@10.42.0.1:trellis-data D:\plantcam\exp-07
 
 1. Shut the Pi down cleanly, either way:
    - **Power button:** press once through the pin hole in the floor (3.7, step 7), **or**
-   - join the hotspot from a laptop, run `ssh <username>@10.42.0.1`, then on the Pi `sudo shutdown -h now`.
+   - join the hotspot from a laptop, run `ssh USER@10.42.0.1`, then on the Pi `sudo shutdown -h now`.
 2. Wait until the LED (visible through the floor hole) turns **steady red** (the Pi 5's halted state; the green activity has stopped for at least 10 seconds). Then unplug the power.
 3. Remove the microSD card through the floor slot.
 4. Put the card in the PC. **⚠** Windows can only read the small `bootfs` partition. The photos are on the Linux (ext4) partition, which Windows can't open natively. Use a Linux machine or WSL (`wsl --mount` on Windows 11 Pro), or put the card back and use `scp`.

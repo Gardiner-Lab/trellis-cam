@@ -238,12 +238,12 @@ You can download the page from the camera itself: camera page → **Settings →
 A laptop can join the hotspot like a phone and open `http://10.42.0.1/`. For downloads of weeks of data, maintenance and diagnostics you also need **SSH** (a remote command line). Windows 10/11 has `ssh` and `scp` built into PowerShell.
 
 ```powershell
-ssh <username>@10.42.0.1
+ssh USER@10.42.0.1
 ```
 
 The username and password are in the lab password store. Type `exit` to leave.
 
-**On the lab network instead of the hotspot.** If the camera's hotspot is off, the camera joins the lab Wi-Fi it was installed with. Then use `http://<hostname>.local/` and `ssh <username>@<hostname>.local` (for example `trellis-01.local`) instead of `10.42.0.1`.
+**On the lab network instead of the hotspot.** If the camera's hotspot is off, the camera joins the lab Wi-Fi it was installed with. Then use `http://<hostname>.local/` and `ssh USER@<hostname>.local` (for example `trellis-01.local`) instead of `10.42.0.1`.
 
 ---
 
@@ -658,11 +658,11 @@ ZIPs aren't compressed (JPEGs don't compress further); a day of JPEGs is several
 Faster for weeks of data on the SD card, and gets every file. Join the laptop to the hotspot, then in PowerShell:
 
 ```powershell
-scp -r <username>@10.42.0.1:trellis-data D:\plantcam\exp-07_trellis-01
-scp <username>@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
+scp -r USER@10.42.0.1:trellis-data D:\plantcam\exp-07_trellis-01
+scp USER@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
 ```
 
-If `D:\plantcam\exp-07_trellis-01` doesn't exist yet, it becomes the copy of `trellis-data`; if it does, a `trellis-data` subfolder is created inside it. A stick that is still in the camera can be copied the same way from `/media/trellis-usb/<UUID>/trellis-data/<camera_id>`. On the lab network use `<username>@<hostname>.local` instead of `10.42.0.1`.
+If `D:\plantcam\exp-07_trellis-01` doesn't exist yet, it becomes the copy of `trellis-data`; if it does, a `trellis-data` subfolder is created inside it. A stick that is still in the camera can be copied the same way from `/media/trellis-usb/<UUID>/trellis-data/<camera_id>`. On the lab network use `USER@<hostname>.local` instead of `10.42.0.1`.
 
 ### 9.4 Taking out the microSD card
 
@@ -670,7 +670,7 @@ If `D:\plantcam\exp-07_trellis-01` doesn't exist yet, it becomes the copy of `tr
 
 Only when you have to (the photos are on the card's Linux partition, which Windows can't read without extra tools).
 
-1. **Shut down:** press the power button once through the pin hole in the floor of the case (a paper clip), **or** run `ssh <username>@10.42.0.1` and then `sudo shutdown -h now`.
+1. **Shut down:** press the power button once through the pin hole in the floor of the case (a paper clip), **or** run `ssh USER@10.42.0.1` and then `sudo shutdown -h now`.
 2. Wait until the LED (visible through the floor) has stopped flashing green for at least 10 seconds (on the Pi 5 it turns red once shutdown is complete). Then unplug the power.
 3. Remove the card through the floor slot. **If Windows offers to format the card, click Cancel.**
 
@@ -1091,7 +1091,7 @@ Updates need internet, so the camera must be on the lab network (hotspot off) or
 
 1. Connect over SSH ([4.5](#45-from-a-laptop-and-ssh)) and note the hotspot name: `sudo /opt/trellis-cam/hotspot.sh status`
 2. Switch the hotspot off (this drops your connection): `sudo /opt/trellis-cam/hotspot.sh down`
-3. Reconnect with `ssh <username>@<hostname>.local` on the lab network, then **re-run the installer** with the same options as the first installation (add `--no-usb-storage` or `--no-ble` if you used them):
+3. Reconnect with `ssh USER@<hostname>.local` on the lab network, then **re-run the installer** with the same options as the first installation (add `--no-usb-storage` or `--no-ble` if you used them):
 
    ```bash
    cd ~/trellis-plant-cam
@@ -1108,7 +1108,7 @@ Changing the hotspot password or the Bluetooth PIN is a maintainer task ([BUILD.
 ### 13.4 Backing up the settings
 
 ```powershell
-scp <username>@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
+scp USER@10.42.0.1:trellis/config.yaml D:\plantcam\exp-07_trellis-01\
 ```
 
 Or **Settings → Export settings**. To restore over SSH: copy the file back to `~/trellis/config.yaml` and run `sudo systemctl restart trellis-cam`.
@@ -1166,7 +1166,7 @@ It also writes a **support bundle**, `trellis-diag-<hostname>-<UTC timestamp>.ta
 1. Copy it to your laptop (in PowerShell, on the hotspot):
 
    ```powershell
-   scp "<username>@10.42.0.1:trellis-diag-*.tar.gz" .
+   scp "USER@10.42.0.1:trellis-diag-*.tar.gz" .
    ```
 
 2. Look through it before you send it (7-Zip or `tar -xzf` opens it).

@@ -80,7 +80,7 @@ max_lockout_seconds = 3600
 hotspot_script = /opt/trellis-cam/hotspot.sh   # currently unused: on/off always use plain nmcli
 connection = trellis-hotspot
 interface = wlan0
-trellis_config = /home/pi/trellis/config.yaml  # currently unused (was for hotspot.sh)
+trellis_config = /home/USER/trellis/config.yaml  # currently unused (was for hotspot.sh)
 status_url = http://127.0.0.1/api/status       # captures, storage alert, schedule, newest photo; empty = off
 photo_session_minutes = 30   # photo access after "<PIN>:auth" (also ends on disconnect)
 encryption = no              # see "Security"

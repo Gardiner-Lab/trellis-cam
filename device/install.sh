@@ -21,15 +21,15 @@
 #   2. COPIES the package device/trellis_cam to /opt/trellis-cam/trellis_cam. We install a copy
 #      rather than running from the checkout so that editing / pulling the repo can never break
 #      a running experiment; re-run this script to deploy a new version.
-#   3. Creates /home/<user>/trellis/config.yaml if it does not exist (never overwrites it).
-#      Photos go to /home/<user>/trellis-data (on the SD card).
+#   3. Creates /home/USER/trellis/config.yaml if it does not exist (never overwrites it).
+#      Photos go to /home/USER/trellis-data (on the SD card).
 #   4. Installs /etc/systemd/system/trellis-cam.service: runs
-#      `python3 -m trellis_cam --config <config> --port 80` as <user> (port 80 via
+#      `python3 -m trellis_cam --config <config> --port 80` as USER (port 80 via
 #      AmbientCapabilities=CAP_NET_BIND_SERVICE, needed for the phone captive-portal popup),
 #      Restart=always, enabled on boot.
 #   5. Installs /usr/local/sbin/trellis-set-clock (root-owned wrapper that only accepts a
 #      single integer epoch, refuses when NTP is synchronised, then runs `date -s @<epoch>`,
-#      `hwclock -w` if an RTC is present, and `fake-hwclock save`) and /etc/sudoers.d/trellis-cam allowing <user> to run ONLY that
+#      `hwclock -w` if an RTC is present, and `fake-hwclock save`) and /etc/sudoers.d/trellis-cam allowing USER to run ONLY that
 #      wrapper without a password. The web UI uses it to set the clock from a phone when there
 #      is no NTP (the Pi has no RTC; in hotspot mode there is no internet). A wrapper is used
 #      instead of a `date -s @*` sudoers wildcard because sudoers `*` also matches extra
@@ -40,7 +40,7 @@
 #      root-owned mount helper /usr/local/sbin/trellis-usb, /etc/trellis/usb.conf (label "any", mount
 #      point /media/trellis-usb, service user), trellis-usb-mount.service + the udev rule
 #      /etc/udev/rules.d/99-trellis-usb.rules (mounts ANY USB stick with exFAT/FAT32/NTFS/ext4 when it
-#      is plugged in; boot never waits for it), /etc/sudoers.d/trellis-usb allowing <user> to run
+#      is plugged in; boot never waits for it), /etc/sudoers.d/trellis-usb allowing USER to run
 #      EXACTLY "trellis-usb mount" and "trellis-usb umount" (web UI "Eject USB stick").
 #      config.yaml: storage.usb is on by default. An older config.yaml (before plug-and-play) is
 #      upgraded once: label TRELLIS (the old default) -> any; enabled: false -> true ONLY if USB
@@ -48,7 +48,7 @@
 #      UI); if it had been installed, an explicit enabled: false is kept. Formatting a stick is
 #      optional: sudo bash device/usb_storage.sh prepare /dev/sdX
 #   8. Installs device/trellis-net.sh as the root-owned helper /usr/local/sbin/trellis-net and
-#      /etc/sudoers.d/trellis-net allowing <user> to run EXACTLY "trellis-net status",
+#      /etc/sudoers.d/trellis-net allowing USER to run EXACTLY "trellis-net status",
 #      "trellis-net hotspot on|off|settings", "trellis-net ble on|off" and
 #      "trellis-net wifi list|scan|add|forget|join" (web UI Settings > Connectivity
 #      switches). With --no-ble the Bluetooth switch reports "not installed". The helper refuses

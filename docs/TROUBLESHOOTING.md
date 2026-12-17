@@ -45,15 +45,15 @@ Most entries follow the same pattern: **Symptom → Likely causes (most likely f
 - [20. Research data integrity](#data-integrity)
 - [Appendix: anchors and moved sections](#anchors)
 
-**Where things live on the Pi** (`<user>` is the username you chose in Raspberry Pi Imager):
+**Where things live on the Pi** (`USER` stands for the username you chose in Raspberry Pi Imager):
 
 | What | Where |
 |---|---|
 | Installed application (a copy, not the git checkout) | `/opt/trellis-cam/trellis_cam/` |
 | Hotspot script, health check, USB helper source (installed copies) | `/opt/trellis-cam/hotspot.sh`, `/opt/trellis-cam/diagnose.sh`, `/opt/trellis-cam/usb_storage.sh` |
-| Capture service unit | `/etc/systemd/system/trellis-cam.service` (runs `python3 -m trellis_cam --config /home/<user>/trellis/config.yaml --port 80`) |
-| Configuration | `/home/<user>/trellis/config.yaml` |
-| Photos on the SD card: day folders, sidecars, `captures.csv`, `skipped.csv`, `events.csv` | `/home/<user>/trellis-data/` (or whatever `data_dir` says) |
+| Capture service unit | `/etc/systemd/system/trellis-cam.service` (runs `python3 -m trellis_cam --config /home/USER/trellis/config.yaml --port 80`) |
+| Configuration | `/home/USER/trellis/config.yaml` |
+| Photos on the SD card: day folders, sidecars, `captures.csv`, `skipped.csv`, `events.csv` | `/home/USER/trellis-data/` (or whatever `data_dir` says) |
 | Photos on a USB stick (plug-and-play, any stick) | `/media/trellis-usb/<UUID>/trellis-data/<camera_id>/` (same layout, its own CSVs) |
 | USB mount helper, its config, unit, udev rule, sudoers rule | `/usr/local/sbin/trellis-usb`, `/etc/trellis/usb.conf`, `/etc/systemd/system/trellis-usb-mount.service`, `/etc/udev/rules.d/99-trellis-usb.rules`, `/etc/sudoers.d/trellis-usb` |
 | Setup wizard report; auto-adjust state | `setup_report.json` in the data folder; `.auto_adjust_state.json` in `data_dir` (SD card) |
@@ -119,7 +119,7 @@ On the Pi 5 build all the ports except USB-C power are **inside the case**: the 
 1. Join the camera's Wi-Fi (default name `Trellis-<camera_id>`) from a laptop. The password is in the lab password store.
 2. In PowerShell (Windows) or Terminal (macOS/Linux):
    ```powershell
-   ssh <user>@10.42.0.1
+   ssh USER@10.42.0.1
    ```
    In hotspot mode the Pi is **always** `10.42.0.1`. `<hostname>.local` usually doesn't resolve over the hotspot, so use the IP.
 3. If SSH reports `REMOTE HOST IDENTIFICATION HAS CHANGED` (after re-flashing, or because several cameras all use 10.42.0.1), remove the old key and retry:
@@ -128,7 +128,7 @@ On the Pi 5 build all the ports except USB-C power are **inside the case**: the 
    ```
    Several cameras sharing 10.42.0.1 is normal.
 
-**Option B: on your normal network** (before the hotspot is enabled, or after `hotspot.sh down`): `ssh <user>@<hostname>.local`, or use the IP address from your router's client list.
+**Option B: on your normal network** (before the hotspot is enabled, or after `hotspot.sh down`): `ssh USER@<hostname>.local`, or use the IP address from your router's client list.
 
 **Option C: Ethernet, keyboard or screen (open the case).** The Pi 5 has Ethernet, USB-A and micro-HDMI, but you can only reach them with the case open. See [§0.5, "SSH and console access with the ports inside the case"](#lockout-ports). Ethernet works alongside the hotspot.
 
@@ -791,7 +791,7 @@ On the Pi 5 (and the Zero 2 W), Wi-Fi and Bluetooth share one 2.4 GHz chip and a
 ### 5.1 "Cannot reach the camera: …" / service won't start
 
 - `Cannot reach the camera: …` in the UI (or in the setup wizard) means the phone can't reach the web server at all. See [§3.5](#page-wont-load).
-- **The service refuses to start with a bad config.** The log shows `invalid configuration in /home/<user>/trellis/config.yaml: <reason>` (the same messages as in [§5.4](#settings-rejected)), or a YAML parse error after a hand edit. Fix the file (spaces, not tabs), or move it aside to get defaults back: `mv ~/trellis/config.yaml ~/trellis/config.yaml.bad && sudo systemctl restart trellis-cam`. A missing config is recreated from defaults (you lose your settings, not your photos; USB-stick storage is on by default again).
+- **The service refuses to start with a bad config.** The log shows `invalid configuration in /home/USER/trellis/config.yaml: <reason>` (the same messages as in [§5.4](#settings-rejected)), or a YAML parse error after a hand edit. Fix the file (spaces, not tabs), or move it aside to get defaults back: `mv ~/trellis/config.yaml ~/trellis/config.yaml.bad && sudo systemctl restart trellis-cam`. A missing config is recreated from defaults (you lose your settings, not your photos; USB-stick storage is on by default again).
 - **Camera error: …** (red banner) / the **Error** line on the Status tab shows the **last** capture error, for example `Capture failed: …`, `Saving capture failed: …`, `Low disk space on SD card: …` or `USB stick required but missing`. It clears after the next successful capture.
 - `diagnose.sh`: `[FAIL] Active`, `[WARN] Restarts`, `[FAIL] Web API: no response from …`.
 
@@ -1022,7 +1022,7 @@ In the setup wizard the same check is the **Welcome & clock** step: `Camera cloc
 
 **Set the clock by hand from a Windows PC** joined to the hotspot (PowerShell; the `$(...)` part runs on the PC):
 ```powershell
-ssh <user>@10.42.0.1 "sudo /usr/local/sbin/trellis-set-clock $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
+ssh USER@10.42.0.1 "sudo /usr/local/sbin/trellis-set-clock $([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
 ```
 
 <a id="rtc"></a><a id="73-rtc-ds3231-not-detected-or-not-used"></a>
@@ -1094,11 +1094,11 @@ For the USB stick, see [§14](#usb-stick). With a stick you rarely need to touch
 1. **Use a USB stick** for photo storage ([§14](#usb-stick)), and move the SD-card photos to it with **Move photos from SD to USB**.
 2. **Don't remove the card.** Copy over the hotspot from a laptop:
    ```powershell
-   scp -r <user>@10.42.0.1:trellis-data "D:\plantcam\exp-07"
+   scp -r USER@10.42.0.1:trellis-data "D:\plantcam\exp-07"
    ```
    This includes `.thumbs` and the CSVs. Over 2.4 GHz it can take a long time.
 3. **Web UI ZIP per day** ([§5.5](#zip-download)): fine for a few days.
-4. **WSL on Windows 11:** `wsl --mount \\.\PHYSICALDRIVE<N> --partition 2` (find N with `Get-Disk` in an admin PowerShell), then copy from `/mnt/wsl/PHYSICALDRIVE<N>p2/home/<user>/trellis-data`. Some USB card readers can't be attached this way (unverified). `wsl --unmount` before removing the card.
+4. **WSL on Windows 11:** `wsl --mount \\.\PHYSICALDRIVE<N> --partition 2` (find N with `Get-Disk` in an admin PowerShell), then copy from `/mnt/wsl/PHYSICALDRIVE<N>p2/home/USER/trellis-data`. Some USB card readers can't be attached this way (unverified). `wsl --unmount` before removing the card.
 5. Any Linux machine (or a Linux live USB) mounts the card directly.
 
 **Removing the card from the case:** shut down first. Push the card in through the floor slot until it seats; to remove it, grip its tail in the scoop around the slot and pull (case README open issue 3: unverified on a real socket).
@@ -1475,7 +1475,7 @@ It **only reads**: it never restarts or changes anything. One exception: with US
 <a id="diagnose-bundle"></a>
 ### 13.2 Sharing the redacted bundle
 
-At the end it prints the bundle path (`trellis-diag-<hostname>-<UTC>.tar.gz`, readable only by you) and a ready-made copy command such as `scp <user>@10.42.0.1:<path> .`. Run that on your PC (PowerShell or Terminal) while joined to the hotspot.
+At the end it prints the bundle path (`trellis-diag-<hostname>-<UTC>.tar.gz`, readable only by you) and a ready-made copy command such as `scp USER@10.42.0.1:<path> .`. Run that on your PC (PowerShell or Terminal) while joined to the hotspot.
 
 What the bundle contains: the summary, system and camera information, the service status, the config, the CSV tails, network state and, unless `--no-logs`, journal excerpts. **Redaction:** Wi-Fi passwords and keys are replaced, and `/etc/trellis/ble.conf` (the PIN) is never copied. Still, **open it and check before sharing**: look for passwords, the PIN, user names, host names, SSIDs or locations you don't want to publish. Send it to the camera maintainer directly, not to a public issue tracker.
 

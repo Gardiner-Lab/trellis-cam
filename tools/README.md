@@ -2,7 +2,7 @@
 
 ## repo_sync.sh: push a snapshot to GitHub
 
-The project lives in the **private** repository `Gardiner-Lab/trellis-cam`.
+The project lives in the **public** repository `Gardiner-Lab/trellis-cam`.
 
 - **`main`** is the stable line. Only you merge into it, from `dev`, when you want: open a pull request `dev → main` on GitHub, or run `git switch main && git merge dev && git push`.
 - **`dev`** is where routine and agent updates go. Never commit to `main` directly.

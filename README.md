@@ -178,3 +178,7 @@ camera, synthetic frames and fake system commands. The checks are in the
 - The calibration wizard and SAM 3.1 on a real tray.
 - RIFE frame interpolation.
 - The dark-skip lux thresholds with real grow lights.
+
+## License
+
+[MIT](LICENSE): the software, firmware, case designs (SCAD/STL) and documentation in this repository. Third-party models and tools keep their own licences (for example SAM, see above).

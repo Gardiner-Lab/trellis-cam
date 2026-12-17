@@ -4,7 +4,7 @@ This plan is how the team checks Trellis Cam on real hardware for the first time
 
 Conventions:
 - `$` = a command on the Pi (SSH). `PS>` = PowerShell on the Windows laptop. **Bold** = a label in the web UI.
-- `<user>` = the Pi user name. `<pi>` = `trellis-01.local` (lab Wi-Fi) or `10.42.0.1` (hotspot).
+- `USER` = the Pi user name you chose in Imager (replace it in every command). `<pi>` = `trellis-01.local` (lab Wi-Fi) or `10.42.0.1` (hotspot).
 - **Camera lock:** the `trellis-cam` service holds the camera. Before any `rpicam-*` command or Picamera2 snippet, run `$ sudo systemctl stop trellis-cam`, and afterwards run `$ sudo systemctl start trellis-cam`.
 - **Software under test:** frame averaging, RAW/DNG capture, auto-adjust, USB plug-and-play storage and the setup and calibration wizards were added after the first draft of this plan. Record the commit under test (or the code hash, see 1.2) and test them against it.
 - **API shortcuts** used in some tests (same effect as the UI; the request blocks until the photo is saved):
@@ -383,7 +383,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** FIT-16; BUILD.md §9; TROUBLESHOOTING.md §2.1, §11.6.
 
 #### BRG-05 `rpicam-still` test photo
-- **Steps:** `$ rpicam-hello -t 5000` (no errors), then `$ rpicam-still -o test.jpg` and `$ rpicam-still --rotation 180 -o test_rot.jpg`. `PS> scp <user>@<pi>:test*.jpg .`
+- **Steps:** `$ rpicam-hello -t 5000` (no errors), then `$ rpicam-still -o test.jpg` and `$ rpicam-still --rotation 180 -o test_rot.jpg`. `PS> scp USER@<pi>:test*.jpg .`
 - **PASS:** both files open; `test.jpg` is upside down in the case, `test_rot.jpg` the right way up; sharp centre; normal colours.
 - **Record:** file sizes, observations.
 - **If it fails →** TROUBLESHOOTING.md §2.
@@ -414,7 +414,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 
 ### Phase 3: Camera & image pipeline
 
-**Setup for this phase:** camera on a stand ~40 cm above a table with the ColorChecker, a grey card, the scale bar and a few plants; steady light. Copy photos to the laptop with `PS> scp <user>@<pi>:trellis-data/<YYYY-MM-DD>/<name>.* .` Analysis scripts are in Appendix A.
+**Setup for this phase:** camera on a stand ~40 cm above a table with the ColorChecker, a grey card, the scale bar and a few plants; steady light. Copy photos to the laptop with `PS> scp USER@<pi>:trellis-data/<YYYY-MM-DD>/<name>.* .` Analysis scripts are in Appendix A.
 
 #### CAM-01 Picamera2 / libcamera API surface
 - **Purpose:** camera.py relies on assumptions about the installed Picamera2/libcamera: which AE control exists (`AeEnable` vs `ExposureTimeMode`, libcamera ≥ 0.5), `AnalogueGainMode`, `AfMode`, `PixelArraySize`, `queue=False` giving a fresh frame, `helpers.save_dng`, `MappedArray`.
@@ -582,7 +582,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 ### Phase 4: Networking & access
 
 #### NET-01 Hotspot comes up and is visible ★
-- **Steps:** `$ sudo /opt/trellis-cam/hotspot.sh up Trellis-trellis-01 <password>` (or `install.sh --hotspot --ssid … --password …`). SSH drops. On both phones: Wi-Fi list. `$ sudo /opt/trellis-cam/hotspot.sh status` (from a laptop on the hotspot: `ssh <user>@10.42.0.1`).
+- **Steps:** `$ sudo /opt/trellis-cam/hotspot.sh up Trellis-trellis-01 <password>` (or `install.sh --hotspot --ssid … --password …`). SSH drops. On both phones: Wi-Fi list. `$ sudo /opt/trellis-cam/hotspot.sh status` (from a laptop on the hotspot: `ssh USER@10.42.0.1`).
 - **PASS:** SSID visible on both phones within 60 s; 2.4 GHz, WPA2; Pi at 10.42.0.1; survives a reboot (hotspot back ≤ 90 s after power-on, BUILD.md "about 1 minute").
 - **Record:** time from power-on to SSID visible; `status` output.
 - **If it fails →** TROUBLESHOOTING.md §3.1 (Wi-Fi country).
@@ -666,7 +666,7 @@ Every test has: **Purpose · Pre(conditions) · Steps · PASS · Record · If it
 - **If it fails →** TROUBLESHOOTING.md §4.6.
 
 #### NET-13 SSH and scp over the hotspot
-- **Steps:** laptop joins the hotspot; `PS> ssh <user>@10.42.0.1`; `PS> scp -r <user>@10.42.0.1:trellis-data/<YYYY-MM-DD> .` (≥ 100 photos).
+- **Steps:** laptop joins the hotspot; `PS> ssh USER@10.42.0.1`; `PS> scp -r USER@10.42.0.1:trellis-data/<YYYY-MM-DD> .` (≥ 100 photos).
 - **PASS:** works; throughput ≥ 2 MB/s.
 - **Record:** MB/s.
 - **If it fails →** TROUBLESHOOTING.md §0.2 (SSH), §3.7 (slow downloads); USER_MANUAL.md §7.2.
@@ -856,7 +856,7 @@ Case **closed**, mounted as in use (face down), out of direct sun unless that is
 
 ### Phase 8: Soak test (7 days unattended)
 
-**Pre:** IMG-10 passed. Configuration frozen and exported. Start: note the date/time, photo count, `df -h`, service RSS (`ps -o rss= -p $(systemctl show -p MainPID --value trellis-cam)`). Add a cron logger: `$ crontab -e` → `*/5 * * * * echo "$(date -Is),$(vcgencmd measure_temp),$(vcgencmd get_throttled)" >> /home/<user>/soak_thermal.csv`. **Daily (≈ 20 min):** run `sudo bash /opt/trellis-cam/diagnose.sh --out ~/soak_diag`, write down the room temperature, glance at the live view and the last photo. Don't change settings; if you must, it shows up in `events.csv`.
+**Pre:** IMG-10 passed. Configuration frozen and exported. Start: note the date/time, photo count, `df -h`, service RSS (`ps -o rss= -p $(systemctl show -p MainPID --value trellis-cam)`). Add a cron logger: `$ crontab -e` → `*/5 * * * * echo "$(date -Is),$(vcgencmd measure_temp),$(vcgencmd get_throttled)" >> /home/USER/soak_thermal.csv`. **Daily (≈ 20 min):** run `sudo bash /opt/trellis-cam/diagnose.sh --out ~/soak_diag`, write down the room temperature, glance at the live view and the last photo. Don't change settings; if you must, it shows up in `events.csv`.
 
 #### SOAK-01 Capture count vs expected ★
 - **Steps:** after 7 days: expected = number of slots in the active hours; actual = rows in `captures.csv` with `trigger = schedule`; skipped = rows in `skipped.csv`.
@@ -908,7 +908,7 @@ Run from the `desktop` folder with `$py = "..\.venv\Scripts\python.exe"`. Use th
 - **Record:** ZIP size, download time, counts; macOS Archive Utility result if a Mac is available (TROUBLESHOOTING.md §5.5: unverified).
 
 #### DSK-02 Copy via scp
-- **Steps:** `PS> scp -r <user>@10.42.0.1:trellis-data D:\plantcam\proto-01` (hotspot) and over the lab Wi-Fi.
+- **Steps:** `PS> scp -r USER@10.42.0.1:trellis-data D:\plantcam\proto-01` (hotspot) and over the lab Wi-Fi.
 - **PASS:** file count = Pi count (`$ find ~/trellis-data -name '*.jpg' -not -path '*/.thumbs/*' | wc -l`); `check_data.py` clean.
 - **Record:** MB/s on each network.
 
