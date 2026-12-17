@@ -61,6 +61,16 @@ BRIGHT_EPS = 10.0  # added to the mean luma before normalising (keeps dark zones
 SHARP_SCALE = 1000.0  # scores are ~0.1 (very soft) .. ~10-50 (crisp) on a typical tray
 INFO_SNR = 3.0  # a zone is informative when its Laplacian energy is > 3x the noise energy ...
 MIN_CONTRAST = 0.015  # ... and its RMS contrast (std / mean) is at least 1.5 %
+# ... and it has real structure at a coarse scale (gradient energy of the 4x-downsampled patch,
+# brightness-normalised; barely changes with a few px of defocus). Measured on a Pi CM3 Wide still:
+# blank wall 0.005-0.06, faint monitor/edge content >= 0.57, so a smooth surface whose sensor noise is
+# low (high SNR, tiny absolute detail) is no longer mistaken for a blurred zone.
+MIN_DETAIL = 0.15
+COARSE_FACTOR = 4
+# Tilt compares fine detail relative to coarse detail ("focus quality" = sharp / detail), which is
+# content-independent, and only zone pairs whose coarse detail is within this factor of each other:
+# a monitor next to a bare wall is different content, not different focus.
+DETAIL_MATCH = 10.0  # heavy defocus (2.5 px) lowers coarse detail ~5x; different content differs 30-3000x
 
 # Tilt (single frame): summed sharpness of the softer side / the sharper side over matched,
 # informative zone pairs (left vs right in the same row, top vs bottom in the same column; >= 2
@@ -178,6 +188,19 @@ def _kernel_noise_gain() -> float:
 K_NOISE = _kernel_noise_gain()
 
 
+def _coarse_detail(p, mean: float) -> float:
+    """Brightness-normalised gradient energy of the COARSE_FACTOR-downsampled patch (x SHARP_SCALE)."""
+    np = _np()
+    f = COARSE_FACTOR
+    h, w = (p.shape[0] // f) * f, (p.shape[1] // f) * f
+    if h < 2 * f or w < 2 * f:
+        return 0.0
+    q = p[:h, :w].reshape(h // f, f, w // f, f).mean(axis=(1, 3))
+    gx = np.diff(q, axis=1)
+    gy = np.diff(q, axis=0)
+    return float((np.mean(gx * gx) + np.mean(gy * gy)) / (mean + BRIGHT_EPS) ** 2 * SHARP_SCALE)
+
+
 def patch_metrics(patch) -> dict:
     """Focus metrics of one luma patch: ``sharp`` (noise-corrected, brightness-normalised Laplacian
     energy; higher = sharper), ``contrast`` (RMS std / mean), ``mean`` and ``informative`` (enough
@@ -185,18 +208,22 @@ def patch_metrics(patch) -> dict:
     np = _np()
     p = np.asarray(patch, dtype=np.float32)
     if p.ndim != 2 or p.shape[0] < 5 or p.shape[1] < 5:
-        return {"sharp": 0.0, "contrast": 0.0, "mean": float(p.mean()) if p.size else 0.0, "informative": False}
+        return {"sharp": 0.0, "contrast": 0.0, "detail": 0.0, "mean": float(p.mean()) if p.size else 0.0,
+                "informative": False}
     m = float(p.mean())
     lap = _lap(_box3(p))
     energy = float(np.mean(lap * lap))
     noise = K_NOISE * _noise_sigma(p) ** 2
     norm = (m + BRIGHT_EPS) ** 2
     contrast = float(p.std()) / (m + BRIGHT_EPS)
+    detail = _coarse_detail(p, m)
     return {
         "sharp": max(0.0, energy - noise) / norm * SHARP_SCALE,
         "contrast": contrast,
+        "detail": detail,
         "mean": m,
-        "informative": bool(energy > INFO_SNR * max(noise, 1e-3) and contrast >= MIN_CONTRAST),
+        "informative": bool(energy > INFO_SNR * max(noise, 1e-3) and contrast >= MIN_CONTRAST
+                            and detail >= MIN_DETAIL),
     }
 
 
@@ -225,13 +252,17 @@ def _rel(scores) -> list:
     return [[(v / top if top > 0 else 0.0) for v in row] for row in scores]
 
 
-def tilt_from_zones(scores, informative=None) -> dict:
+def tilt_from_zones(scores, informative=None, detail=None) -> dict:
     """Left vs right columns and top vs bottom rows of a zone grid -> tilt verdict.
 
     Only *matched pairs* are compared (row i's left zone with row i's right zone, both
     informative), and each side is the sum over all its pairs, so one noisy zone or a side that
     simply has less detail cannot decide. Grids >= 3 need >= 2 pairs per axis. ``ratio`` = softer
-    side / sharper side; the axis with the lowest ratio is reported."""
+    side / sharper side; the axis with the lowest ratio is reported.
+
+    With ``detail`` (coarse-scale detail per zone, patch_metrics) each zone is scored by
+    sharp / detail, which does not depend on how much is in the zone, and a pair is only used when
+    both zones hold a similar amount of content (within DETAIL_MATCH)."""
     n = len(scores)
     if n < 2:
         return {"status": "ok", "axis": "none", "ratio": 1.0, "message": "Not enough zones to judge tilt."}
@@ -242,10 +273,19 @@ def tilt_from_zones(scores, informative=None) -> dict:
             ("left-right", [((i, 0), (i, n - 1)) for i in range(n)], ("left", "right")),
             ("top-bottom", [((0, j), (n - 1, j)) for j in range(n)], ("top", "bottom"))):
         used = [(a, b) for a, b in pairs if inf[a[0]][a[1]] and inf[b[0]][b[1]]]
+        if detail is not None:
+            used = [(a, b) for a, b in used
+                    if min(detail[a[0]][a[1]], detail[b[0]][b[1]]) > 0
+                    and max(detail[a[0]][a[1]], detail[b[0]][b[1]])
+                    <= DETAIL_MATCH * min(detail[a[0]][a[1]], detail[b[0]][b[1]])]
         if len(used) < need:
             continue
-        sa = sum(scores[a[0]][a[1]] for a, _ in used)
-        sb = sum(scores[b[0]][b[1]] for _, b in used)
+
+        def val(z):
+            v = scores[z[0]][z[1]]
+            return v / detail[z[0]][z[1]] if detail is not None else v
+        sa = sum(val(a) for a, _ in used)
+        sb = sum(val(b) for _, b in used)
         if max(sa, sb) <= 0:
             continue
         ratio = min(sa, sb) / max(sa, sb)
@@ -310,7 +350,7 @@ def analyse_zones(patches, contrast=None) -> dict:
     mg = metrics_grid(patches)
     scores = [[m["sharp"] for m in row] for row in mg]
     inf = [[m["informative"] for m in row] for row in mg]
-    tilt = tilt_from_zones(scores, inf)
+    tilt = tilt_from_zones(scores, inf, [[m["detail"] for m in row] for row in mg])
     haze = haze_check(contrast if contrast is not None else [[m["contrast"] for m in row] for row in mg], scores)
     if haze["status"] != "ok":
         status, message = "warn", haze["message"]

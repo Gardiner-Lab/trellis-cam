@@ -273,6 +273,56 @@ class TestZonesTiltHaze(unittest.TestCase):
         self.assertEqual(ft.haze_check(0.02, [[5.0]])["status"], "ok")  # low contrast but crisp detail
 
 
+class TestBlankZonesAreNotBlur(unittest.TestCase):
+    """Regression (Pi, 2026-12-17): a detailed monitor on one side and a smooth, low-noise wall on
+    the other was reported as 'Right edge is 99% softer'. Blank zones must not count as blurry."""
+
+    def setUp(self):
+        self.tex = soil_texture(384, 384)
+
+    def wall(self, level=180.0, sigma=0.4, seed=5):
+        rng = np.random.default_rng(seed)
+        yy, xx = np.mgrid[0:384, 0:384].astype(np.float32)
+        return np.clip(level + 3.0 * xx / 384 + rng.normal(0, sigma, (384, 384)), 0, 255)
+
+    def test_smooth_wall_is_not_informative(self):
+        m = ft.patch_metrics(self.wall())
+        self.assertFalse(m["informative"])
+        self.assertLess(m["detail"], ft.MIN_DETAIL)
+        self.assertTrue(ft.patch_metrics(add_noise(self.tex))["informative"])
+
+    def test_detail_barely_depends_on_focus(self):
+        t = add_noise(self.tex)
+        d0 = ft.patch_metrics(t)["detail"]
+        s0 = ft.patch_metrics(t)["sharp"]
+        m1 = ft.patch_metrics(add_noise(gblur(self.tex, 1.5)))
+        # coarse detail falls far less than fine sharpness, so sharp/detail tracks focus
+        self.assertGreater(m1["detail"] / d0, 3 * m1["sharp"] / s0)
+        self.assertLess(m1["detail"] * ft.DETAIL_MATCH, d0 * ft.DETAIL_MATCH ** 2)
+
+    def test_content_on_one_side_wall_on_other_is_not_tilt(self):
+        t = add_noise(self.tex)
+        patches = [[t, t, self.wall(seed=i)] for i in range(3)]
+        r = ft.analyse_zones(patches, contrast=0.3)
+        self.assertEqual(r["tilt"]["status"], "ok")
+        self.assertNotEqual(r["status"], "bad")
+
+    def test_mismatched_content_pairs_are_skipped(self):
+        dense = add_noise(self.tex)
+        sparse = add_noise(np.clip(150 + (self.tex - self.tex.mean()) * 0.08, 0, 255))
+        patches = [[dense, dense, sparse] for _ in range(3)]
+        r = ft.analyse_zones(patches, contrast=0.3)
+        self.assertEqual(r["tilt"]["status"], "ok", r["tilt"])
+
+    def test_real_tilt_still_detected(self):
+        patches = [[add_noise(self.tex), add_noise(gblur(self.tex, 0.8)), add_noise(gblur(self.tex, 2.5))]
+                   for _ in range(3)]
+        r = ft.analyse_zones(patches, contrast=0.3)
+        self.assertIn(r["tilt"]["status"], ("warn", "bad"), r["tilt"])
+        self.assertEqual(r["tilt"]["axis"], "left-right")
+        self.assertIn("Right edge", r["tilt"]["message"])
+
+
 class TestSweepChoice(unittest.TestCase):
     def test_min_max_picks_compromise(self):
         pos = [1.0, 1.5, 2.0, 2.5, 3.0]
