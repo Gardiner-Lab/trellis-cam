@@ -342,6 +342,15 @@ Once it's on, the Pi always has the address **10.42.0.1** on its own network.
   - **Ethernet:** with the case open (Pi unscrewed from the lid), plug the Pi 5 into your network and SSH in over the cable. Ethernet keeps working alongside the hotspot.
   - **Re-flash:** as a last resort, back up the photos (section 7), then repeat sections 4 and 5.
 
+**Wi-Fi settings from the web page.** The same card manages saved client Wi-Fi networks (list, add, forget, scan, **Join now**) and the hotspot's name, password and 2.4 GHz channel, through the same root helper. `install.sh` writes `/etc/sudoers.d/trellis-net` (checked with `visudo -c` before it is installed) with fixed argument lists only, no wildcards:
+
+```
+<user> ALL=(root) NOPASSWD: /usr/local/sbin/trellis-net status, /usr/local/sbin/trellis-net hotspot on, /usr/local/sbin/trellis-net hotspot off, /usr/local/sbin/trellis-net ble on, /usr/local/sbin/trellis-net ble off
+<user> ALL=(root) NOPASSWD: /usr/local/sbin/trellis-net wifi list, /usr/local/sbin/trellis-net wifi scan, /usr/local/sbin/trellis-net wifi add, /usr/local/sbin/trellis-net wifi forget, /usr/local/sbin/trellis-net wifi join, /usr/local/sbin/trellis-net hotspot settings
+```
+
+Network names and passwords reach the helper as JSON on **stdin**, never as arguments (arguments are visible to every user in `ps`). The helper validates them (SSID 1 to 32 bytes without control characters; WPA2 password 8 to 63 printable ASCII characters or 64 hex digits; only existing client Wi-Fi profiles can be forgotten or joined) and writes passwords straight into NetworkManager keyfiles (`/etc/NetworkManager/system-connections/trellis-wifi-*.nmconnection`, root 0600). Networks added from the page get `autoconnect-priority 10`, below the hotspot's 100, so a hotspot that starts at boot always wins at boot; keep any network you add by hand (`nmtui`) below 100 too, or the page warns about it. **Join now** runs as a transient systemd unit: if the network isn't joined (connected with an IPv4 address) within 45 s, it reconnects the previous network or the hotspot. A hotspot name/password change restores the previous keyfile if the hotspot isn't back within 30 s. The outcome of either is written to `/var/lib/trellis-net/last-change.json` (no secrets; `diagnose.sh` prints it). Older installs need `install.sh` re-run for the new sudoers line (`diagnose.sh` warns).
+
 ### 5.3 Bluetooth hotspot toggle
 
 The installer sets up the `trellis-ble` service (skip it with `--no-ble`). With it, a phone can switch the hotspot on and off over Bluetooth Low Energy, using nRF Connect or the `toggle.html` page. How to use it is in [USER_MANUAL.md, section 4.4](USER_MANUAL.md#44-turning-the-hotspot-on-with-bluetooth); protocol and configuration are in [`device/ble/README.md`](../device/ble/README.md).

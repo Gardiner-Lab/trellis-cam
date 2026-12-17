@@ -111,8 +111,15 @@ class InstallTests(unittest.TestCase):
         self.assertIn(
             "$TARGET_USER ALL=(root) NOPASSWD: $NET_HELPER status, $NET_HELPER hotspot on, $NET_HELPER hotspot off, "
             "$NET_HELPER ble on, $NET_HELPER ble off\n", text)
-        rule = [ln for ln in text.splitlines() if "NOPASSWD: $NET_HELPER" in ln][0]
-        self.assertNotIn("*", rule)
+        self.assertIn(
+            "$TARGET_USER ALL=(root) NOPASSWD: $NET_HELPER wifi list, $NET_HELPER wifi scan, $NET_HELPER wifi add, "
+            "$NET_HELPER wifi forget, $NET_HELPER wifi join, $NET_HELPER hotspot settings\n", text)
+        rules = [ln for ln in text.splitlines() if "NOPASSWD: $NET_HELPER" in ln]
+        self.assertEqual(len(rules), 2)
+        for rule in rules:
+            self.assertNotIn("*", rule)       # no wildcards: every allowed command is a fixed argument list
+            self.assertNotIn("\\", rule)
+            self.assertNotIn('""', rule)
         self.assertIn('visudo -cqf "$NET_SUDOERS_TMP"', text)
         self.assertIn('install -m 0440 -o root -g root "$NET_SUDOERS_TMP" "$NET_SUDOERS_DST"', text)
         self.assertIn('install -m 0755 -o root -g root "$SCRIPT_DIR/trellis-net.sh" "$NET_HELPER.tmp"', text)
@@ -145,7 +152,7 @@ class BashTests(unittest.TestCase):
 
     def test_invariant_matches_python_mirror(self):
         cases = [(action, flags) for flags in itertools.product((0, 1), repeat=5)
-                 for action in ("hotspot-off", "ble-off", "hotspot-on", "ble-on")]
+                 for action in ("hotspot-off", "ble-off", "wifi-forget-last", "hotspot-on", "ble-on")]
         code = ('while read -r a f1 f2 f3 f4 f5; do m="$(invariant_refusal "$a" "$f1" "$f2" "$f3" "$f4" "$f5")" '
                 '&& rc=0 || rc=1; echo "$rc|$m"; done <<\'EOF\'\n'
                 + "".join(f'{a} {" ".join(map(str, f))}\n' for a, f in cases) + "EOF\n")

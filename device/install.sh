@@ -49,7 +49,8 @@
 #      optional: sudo bash device/usb_storage.sh prepare /dev/sdX
 #   8. Installs device/trellis-net.sh as the root-owned helper /usr/local/sbin/trellis-net and
 #      /etc/sudoers.d/trellis-net allowing <user> to run EXACTLY "trellis-net status",
-#      "trellis-net hotspot on|off" and "trellis-net ble on|off" (web UI Settings > Connectivity
+#      "trellis-net hotspot on|off|settings", "trellis-net ble on|off" and
+#      "trellis-net wifi list|scan|add|forget|join" (web UI Settings > Connectivity
 #      switches). With --no-ble the Bluetooth switch reports "not installed". The helper refuses
 #      any change that would leave neither the hotspot-at-boot nor Bluetooth on.
 set -euo pipefail
@@ -194,19 +195,21 @@ else
 fi
 rm -f "$SUDOERS_TMP"
 
-echo "==> Network helper + sudoers rule (web UI Hotspot / Bluetooth switches)"
+echo "==> Network helper + sudoers rule (web UI Hotspot / Bluetooth switches, Wi-Fi settings)"
 install -m 0755 -o root -g root "$SCRIPT_DIR/trellis-net.sh" "$NET_HELPER.tmp"
 mv "$NET_HELPER.tmp" "$NET_HELPER"
 NET_SUDOERS_TMP="$(mktemp)"
 cat >"$NET_SUDOERS_TMP" <<NETSUDO
-# Installed by trellis-cam install.sh: the web UI reads the network state and switches the
-# hotspot / Bluetooth toggle. Exact argument lists only (no wildcards).
+# Installed by trellis-cam install.sh: the web UI reads the network state, switches the
+# hotspot / Bluetooth toggle and manages Wi-Fi settings. Exact argument lists only (no
+# wildcards); names and passwords go to the helper as JSON on stdin, never as arguments.
 $TARGET_USER ALL=(root) NOPASSWD: $NET_HELPER status, $NET_HELPER hotspot on, $NET_HELPER hotspot off, $NET_HELPER ble on, $NET_HELPER ble off
+$TARGET_USER ALL=(root) NOPASSWD: $NET_HELPER wifi list, $NET_HELPER wifi scan, $NET_HELPER wifi add, $NET_HELPER wifi forget, $NET_HELPER wifi join, $NET_HELPER hotspot settings
 NETSUDO
 if visudo -cqf "$NET_SUDOERS_TMP"; then
     install -m 0440 -o root -g root "$NET_SUDOERS_TMP" "$NET_SUDOERS_DST"
 else
-    echo "warning: network sudoers rule failed validation; the Hotspot / Bluetooth switches will not work" >&2
+    echo "warning: network sudoers rule failed validation; the Hotspot / Bluetooth switches and Wi-Fi settings will not work" >&2
 fi
 rm -f "$NET_SUDOERS_TMP"
 

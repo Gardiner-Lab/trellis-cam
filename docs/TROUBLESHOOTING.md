@@ -679,6 +679,17 @@ To get internet temporarily (for `apt` updates or `git pull`): `sudo /opt/trelli
 **Fix:** `sudo systemctl restart avahi-daemon`. `hotspot.sh up|down` (and the web UI Hotspot switch, which uses them) now restart avahi after every switch; if you still see `-2`, update the camera (`git pull`, then `sudo bash device/install.sh`). Meanwhile `http://<hostname>-2.local` or the IP address work.
 
 
+<a id="join-fallback"></a>
+### 3.6b "Join now" failed and the hotspot came back
+
+**Symptom:** after **Settings → Connectivity → Join now**, the camera never appeared on that Wi-Fi network; a minute later its hotspot was back, and the page shows "Last network change: Couldn't join '…' within 45 s … The camera went back to the hotspot".
+
+**Cause:** the camera tried the network for 45 seconds and didn't get connected with an address, so it went back (to the previous network, else the hotspot) on purpose, to stay reachable. Usual reasons: wrong password; the network is out of range or 5 GHz-only on a channel the Pi can't use; a network with a sign-in page (guest/captive portal); a network that needs a username (eduroam, WPA2-Enterprise: not supported from the page); MAC address registration required by the lab IT.
+
+**Fix:** check the name and password (Forget the network, then Add it again with the right password) and try again close to the access point. `sudo journalctl -u 'trellis-net-wifi-join-*' -b` and `cat /var/lib/trellis-net/last-change.json` show what happened. If the page says the hotspot did **not** come back either, power-cycle the camera (the hotspot starts at boot) or switch the hotspot on over Bluetooth (4.4).
+
+If changing the **hotspot name/password** fails the same way, the camera restores the previous name and password after 30 seconds: rejoin the old hotspot.
+
 ### 3.7 Live view or downloads are slow over the hotspot
 
 The hotspot is 2.4 GHz with a small on-board antenna inside a plastic case. Expect a few MB/s at best. Stand close to the camera, keep the case away from metal, stop live view while downloading, and disconnect any Bluetooth connection once the hotspot is up ([§4.6](#ble-wifi-coexistence)). For weeks of data, use the USB stick instead ([§14](#usb-stick)).

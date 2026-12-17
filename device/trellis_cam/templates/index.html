@@ -225,6 +225,40 @@
       <dl class="kv" id="net-kv" style="margin-top:.5rem"></dl>
       <p class="small" id="net-msg" role="status" aria-live="polite"></p>
       <p class="hint">Hotspot: the camera makes its own Wi-Fi network (open <span class="net-url-hs">10.42.0.1</span> after joining it). Off: it joins your saved Wi-Fi network instead (open <span class="net-url-local">camera.local</span>). The camera has one Wi-Fi radio, so switching drops whoever is connected over Wi-Fi. Bluetooth lets you switch the hotspot on from your phone (Bluetooth page / nRF Connect) when you cannot reach this page. Safety rule: the hotspot-at-boot and Bluetooth can't both be off, so a power cycle always gives you a way back in.</p>
+      <div id="wifi-box" hidden>
+        <p class="notice info small" id="wifi-last" role="status" hidden></p>
+        <h3>Wi-Fi networks</h3>
+        <p class="hint">Saved networks the camera can join, for setup and testing (for example the lab Wi-Fi). Adding one does not change what starts at boot: <span id="wifi-boot-note">the hotspot still starts at every power-up</span>.</p>
+        <ul class="wifi-list" id="wifi-list" aria-label="Saved Wi-Fi networks"></ul>
+        <p class="small warnhint" id="wifi-prio-warn" hidden></p>
+        <p class="small" id="wifi-msg" role="status" aria-live="polite"></p>
+        <div class="row"><button type="button" class="btn" id="wifi-add-open" aria-expanded="false" aria-controls="wifi-add">{{ ic("wifi") }}Add network</button></div>
+        <form id="wifi-add" class="wifi-form" hidden novalidate>
+          <div class="row"><button type="button" class="btn" id="wifi-scan">{{ ic("refresh") }}Scan for networks</button></div>
+          <p class="hint" id="wifi-scan-msg" role="status" aria-live="polite"></p>
+          <div class="wifi-scan" id="wifi-scan-list"></div>
+          <div class="f"><label for="wifi-ssid">Network name (SSID)</label><input type="text" id="wifi-ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>
+          <div class="chk"><input type="checkbox" id="wifi-open"><label for="wifi-open">Open network (no password)</label></div>
+          <div class="f" id="wifi-pass-f"><label for="wifi-pass">Password</label>
+            <div class="pw"><input type="password" id="wifi-pass" maxlength="64" autocomplete="new-password" autocapitalize="off" spellcheck="false"><button type="button" class="btn" id="wifi-pass-show" aria-pressed="false" aria-controls="wifi-pass">Show</button></div>
+            <span class="hint">8 to 63 characters.</span></div>
+          <div class="chk"><input type="checkbox" id="wifi-hidden"><label for="wifi-hidden">Hidden network (it does not show up in scans)</label></div>
+          <div class="row"><button type="submit" class="btn primary" id="wifi-add-save">{{ ic("save") }}Save network</button><button type="button" class="btn" id="wifi-add-cancel">Cancel</button></div>
+          <p class="hint">Saving only stores the network. Use <b>Join now</b> to test it. Lab networks with a username and password (eduroam, WPA2-Enterprise) can't be added here; ask the builder to add them over SSH.</p>
+        </form>
+        <h3>Hotspot name &amp; password</h3>
+        <form id="hs-set" class="wifi-form" novalidate>
+          <p class="hint" id="hs-set-cur">Current hotspot: …</p>
+          <div class="f"><label for="hs-ssid">Hotspot name</label><input type="text" id="hs-ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>
+          <div class="f"><label for="hs-pass">New password (leave empty to keep the current one)</label>
+            <div class="pw"><input type="password" id="hs-pass" maxlength="64" autocomplete="new-password" autocapitalize="off" spellcheck="false"><button type="button" class="btn" id="hs-pass-show" aria-pressed="false" aria-controls="hs-pass">Show</button></div>
+            <span class="hint">8 to 63 characters. The current password is never shown.</span></div>
+          <div class="f"><label for="hs-chan">Wi-Fi channel (2.4 GHz)</label><select id="hs-chan"><option value="">keep the current channel</option><option value="1">1</option><option value="6">6 (default)</option><option value="11">11</option></select></div>
+          <div class="row"><button type="submit" class="btn primary" id="hs-set-save">{{ ic("shield") }}Apply hotspot settings</button></div>
+          <p class="small" id="hs-set-msg" role="status" aria-live="polite"></p>
+          <p class="hint">Applying restarts the hotspot: phones on it disconnect and must rejoin with the new name and password. If the hotspot does not come back within 30 s, the camera restores the previous settings. After changing the password, update it in the lab password store.</p>
+        </form>
+      </div>
       <p class="hint">Bluetooth page (hotspot switch + latest photo, no Wi-Fi needed): <a href="/ble?download=1" download>download it</a> to your phone or computer, or <a href="/ble" target="_blank" rel="noopener">open the copy here</a> to share it. It only connects from an https link or a file on the device, not from this page.</p>
     </div>
     <div class="card">
@@ -895,6 +929,7 @@
   }
   function loadNet() {
     if (net.pending) { return Promise.resolve(); }
+    loadWifi();
     return api("/api/network").then(renderNet).catch(function (e) { renderNet({ available: false, reason: e.message }); });
   }
   /* What happens next, in words: shown before the hotspot is switched. */
@@ -948,6 +983,193 @@
   }
   $("net-hs").addEventListener("click", function () { netSwitch("hotspot", this.getAttribute("aria-checked") !== "true"); });
   $("net-ble").addEventListener("click", function () { netSwitch("ble", this.getAttribute("aria-checked") !== "true"); });
+
+  /* ---------------------------------------------------------------- Wi-Fi settings (saved networks, hotspot name / password)
+     Passwords only ever travel from these fields to the camera: the API never returns them. */
+  var wifi = { st: null, busy: false, scan: [] };
+  var LAST_KIND = { ok: "ok", saved: "ok", fallback: "warn", restored: "warn", failed: "err", pending: "info" };
+  function utf8Len(s) { return window.TextEncoder ? new TextEncoder().encode(s).length : unescape(encodeURIComponent(s)).length; }
+  function ssidProblem(s, what) {
+    if (!s) { return what + " is missing."; }
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(s)) { return what + " must not contain control characters."; }
+    if (utf8Len(s) > 32) { return what + " is too long (at most 32 bytes)."; }
+    return "";
+  }
+  function passProblem(p) {
+    if (/^[0-9A-Fa-f]{64}$/.test(p)) { return ""; }
+    if (p.length < 8 || p.length > 63) { return "The password must be 8 to 63 characters long."; }
+    if (/[^\x20-\x7e]/.test(p)) { return "The password may only contain letters A-Z, digits, spaces and ASCII symbols."; }
+    return "";
+  }
+  function wifiHost(st) { return location.protocol + "//" + ((st && st.hostname) || "camera").toLowerCase() + ".local"; }
+  function wifiMsg(id, text, bad) {
+    $(id).innerHTML = bad ? "<span style='color:var(--err)'>" + esc(text) + "</span>" : esc(text);
+  }
+  function renderWifi(st) {
+    wifi.st = st;
+    var box = $("wifi-box");
+    if (!st || !st.available) { box.hidden = true; return; }
+    box.hidden = false;
+    var hs = st.hotspot || {}, saved = st.saved || [], locked = wifi.busy || net.pending;
+    $("wifi-boot-note").textContent = hs.configured && hs.autoconnect ? "the hotspot still starts at every power-up"
+      : "right now the hotspot is not set to start at boot, so at power-up the camera joins a saved network";
+    $("wifi-list").innerHTML = !saved.length ? "<li class='hint'>No Wi-Fi networks saved.</li>" : saved.map(function (w, i) {
+      var meta = [];
+      if (w.active) { meta.push("<strong style='color:var(--ok)'>Connected now</strong>"); }
+      if (w.ssid && w.ssid !== w.name) { meta.push("network " + esc(w.ssid)); }
+      meta.push(w.security === "open" ? "open" : w.security === "enterprise" ? "username + password" : "password");
+      if (w.hidden) { meta.push("hidden"); }
+      if (!w.autoconnect) { meta.push("not joined automatically"); }
+      var age = w.last_used ? Date.now() / 1000 - w.last_used : 0;
+      meta.push("last used " + (!w.last_used ? "never" : esc(age > 172800 ? new Date(w.last_used * 1000).toLocaleDateString()
+        : fmtRel(new Date(w.last_used * 1000).toISOString()))));
+      return "<li class='wifi-item'><div class='wifi-txt'><b>" + esc(w.name) + "</b><span>" + meta.join(" · ") + "</span></div>" +
+        "<div class='wifi-btns'>" + (w.active ? "" : "<button type='button' class='btn' data-wjoin='" + i + "'" + (locked ? " disabled" : "") + ">Join now</button>") +
+        "<button type='button' class='btn danger' data-wforget='" + i + "'" + (locked || w.active ? " disabled" : "") +
+        (w.active ? " title='The camera is using this network'" : "") + ">Forget</button></div></li>";
+    }).join("");
+    var high = saved.filter(function (w) { return w.autoconnect && w.priority >= 100; }).map(function (w) { return w.name; });
+    $("wifi-prio-warn").textContent = high.length ? "Warning: " + high.join(", ") + " may start instead of the hotspot at power-up (priority 100 or more). Forget it and add it again here; networks added here never win over the hotspot." : "";
+    $("wifi-prio-warn").hidden = !high.length;
+    $("hs-set-cur").textContent = !hs.configured ? "The hotspot has not been set up yet (the builder does this once over SSH)."
+      : "Current hotspot: " + (hs.ssid || "?") + (hs.channel ? " · channel " + hs.channel : "") + (hs.active ? " · on now" : " · off now");
+    if (!wifi.hsTouched) { $("hs-ssid").value = hs.ssid || ""; }
+    Array.prototype.forEach.call($("hs-set").querySelectorAll("input,select,button"), function (el) { el.disabled = locked || !hs.configured; });
+    $("wifi-add-save").disabled = $("wifi-scan").disabled = locked;
+    var lc = st.last_change;
+    if (lc && lc.message) {
+      var when = lc.time ? fmtTime(new Date(lc.time * 1000).toISOString()) + ": " : "";
+      $("wifi-last").className = "notice small " + (LAST_KIND[lc.result] || "info");
+      $("wifi-last").textContent = "Last network change, " + when + lc.message;
+      $("wifi-last").hidden = false;
+    } else { $("wifi-last").hidden = true; }
+  }
+  function loadWifi() {
+    return api("/api/network/wifi").then(renderWifi).catch(function () { renderWifi(null); });
+  }
+  /* POST/DELETE with the buttons locked; ok(r) on success. */
+  function wifiCall(path, method, body, msgId, ok) {
+    wifi.busy = true; renderWifi(wifi.st);
+    wifiMsg(msgId, "Working…");
+    return api(path, method, body).then(function (r) {
+      var msg = (r && r.message) || "Done.";
+      wifiMsg(msgId, msg); notice(msg, "ok");
+      if (ok) { ok(r); }
+      loadEvents();
+    }).catch(function (e) { wifiMsg(msgId, e.message, true); }).then(function () {
+      wifi.busy = false;
+      if (net.pending) { renderWifi(wifi.st); renderNet(net.st); } else { loadWifi(); }
+    });
+  }
+  $("wifi-list").addEventListener("click", function (ev) {
+    var b = ev.target.closest ? ev.target.closest("button") : null, st = wifi.st;
+    if (!b || !st || b.disabled) { return; }
+    var w = (st.saved || [])[Number(b.getAttribute("data-wjoin") != null ? b.getAttribute("data-wjoin") : b.getAttribute("data-wforget"))];
+    if (!w) { return; }
+    var hs = st.hotspot || {}, name = w.ssid || w.name;
+    if (b.hasAttribute("data-wforget")) {
+      if (!confirm("Forget the Wi-Fi network " + w.name + "? The camera will no longer join it, and its password is deleted from the camera.")) { return; }
+      wifiCall("/api/network/wifi/" + encodeURIComponent(w.name), "DELETE", {}, "wifi-msg");
+      return;
+    }
+    var q = (st.client_via_hotspot ? "Your phone will disconnect from the hotspot " + (hs.ssid || "") + " in about 3 seconds."
+      : "In about 3 seconds the camera leaves its current network and this page stops responding.") +
+      "\n\nThe camera then joins " + name + ". Connect your phone or computer to " + name + " and open " + wifiHost(st) +
+      "\n\nIf the camera can't join within " + (st.join_timeout_s || 45) + " s, it goes back to " +
+      (hs.configured ? "the hotspot " + (hs.ssid || "") : "its previous network") + " by itself." +
+      (hs.configured && hs.autoconnect ? "\n\nThis is temporary: the hotspot comes back at the next power-up (or switch it on here)." : "") +
+      "\n\nJoin " + name + " now?";
+    if (!confirm(q)) { return; }
+    wifiCall("/api/network/wifi/join", "POST", { name: w.name }, "wifi-msg", function (r) {
+      if (r && r.scheduled) { net.pending = true; }
+    });
+  });
+  function showAdd(on) {
+    $("wifi-add").hidden = !on;
+    $("wifi-add-open").setAttribute("aria-expanded", String(on));
+    if (on) { $("wifi-ssid").focus(); } else { $("wifi-pass").value = ""; }
+  }
+  $("wifi-add-open").addEventListener("click", function () { showAdd($("wifi-add").hidden); });
+  $("wifi-add-cancel").addEventListener("click", function () { showAdd(false); });
+  $("wifi-open").addEventListener("change", function () {
+    $("wifi-pass-f").hidden = this.checked;
+    if (this.checked) { $("wifi-pass").value = ""; }
+  });
+  /* "Show": reveals only the password being typed in that field. */
+  [["wifi-pass-show", "wifi-pass"], ["hs-pass-show", "hs-pass"]].forEach(function (p) {
+    $(p[0]).addEventListener("click", function () {
+      var f = $(p[1]), show = f.type === "password";
+      f.type = show ? "text" : "password";
+      this.textContent = show ? "Hide" : "Show";
+      this.setAttribute("aria-pressed", String(show));
+    });
+  });
+  $("wifi-scan").addEventListener("click", function () {
+    var btn = this;
+    btn.disabled = true;
+    $("wifi-scan-list").innerHTML = "";
+    wifiMsg("wifi-scan-msg", "Scanning…");
+    api("/api/network/wifi/scan", "POST", {}).then(function (r) {
+      wifi.scan = (r && r.networks) || [];
+      if (!r || r.scan_available === false) { wifiMsg("wifi-scan-msg", (r && r.reason) || "Scan isn't available; type the network name."); return; }
+      wifiMsg("wifi-scan-msg", wifi.scan.length ? "Tap a network to use its name:" : "No networks found; type the network name.");
+      $("wifi-scan-list").innerHTML = wifi.scan.map(function (n, i) {
+        return "<button type='button' class='btn wifi-net' data-scan='" + i + "'><b>" + esc(n.ssid) + "</b><span>" +
+          esc(n.signal + "% · " + (n.open ? "open" : n.security)) + "</span></button>";
+      }).join("");
+    }).catch(function (e) { wifiMsg("wifi-scan-msg", e.message, true); }).then(function () { btn.disabled = wifi.busy || net.pending; });
+  });
+  $("wifi-scan-list").addEventListener("click", function (ev) {
+    var b = ev.target.closest ? ev.target.closest("button") : null;
+    var n = b ? wifi.scan[Number(b.getAttribute("data-scan"))] : null;
+    if (!n) { return; }
+    $("wifi-ssid").value = n.ssid;
+    $("wifi-open").checked = !!n.open;
+    $("wifi-pass-f").hidden = !!n.open;
+    (n.open ? $("wifi-add-save") : $("wifi-pass")).focus();
+  });
+  $("wifi-add").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var ssid = $("wifi-ssid").value, open = $("wifi-open").checked, pass = $("wifi-pass").value;
+    var bad = ssidProblem(ssid, "The network name") || (open ? "" : passProblem(pass));
+    $("wifi-ssid").setAttribute("aria-invalid", String(!!ssidProblem(ssid, "x")));
+    $("wifi-pass").setAttribute("aria-invalid", String(!open && !!passProblem(pass)));
+    if (bad) { wifiMsg("wifi-msg", bad, true); return; }
+    var body = { ssid: ssid, open: open, hidden: $("wifi-hidden").checked };
+    if (!open) { body.password = pass; }
+    wifiCall("/api/network/wifi", "POST", body, "wifi-msg", function () {
+      $("wifi-ssid").value = ""; $("wifi-hidden").checked = false; $("wifi-open").checked = false; $("wifi-pass-f").hidden = false;
+      $("wifi-scan-list").innerHTML = ""; $("wifi-scan-msg").textContent = "";
+      showAdd(false);
+    });
+  });
+  $("hs-ssid").addEventListener("input", function () { wifi.hsTouched = true; });
+  $("hs-set").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var st = wifi.st, hs = (st && st.hotspot) || {};
+    if (!st || !hs.configured) { return; }
+    var ssid = $("hs-ssid").value, pass = $("hs-pass").value, ch = $("hs-chan").value;
+    var bad = ssidProblem(ssid, "The hotspot name") || (pass ? passProblem(pass) : "");
+    $("hs-ssid").setAttribute("aria-invalid", String(!!ssidProblem(ssid, "x")));
+    $("hs-pass").setAttribute("aria-invalid", String(!!pass && !!passProblem(pass)));
+    if (bad) { wifiMsg("hs-set-msg", bad, true); return; }
+    var rejoin = "rejoin " + ssid + (pass ? " with the new password" : " (same password)");
+    var q = hs.active
+      ? (st.client_via_hotspot ? "Your phone will disconnect in about 3 seconds: " + rejoin + ", then open " + URL_HS + "."
+        : "The hotspot restarts in about 3 seconds; phones on it disconnect and must " + rejoin + ".") +
+        "\n\nIf the hotspot does not come back within " + (st.hotspot_timeout_s || 30) + " s, the previous name and password are restored automatically." +
+        (pass ? "\n\nRemember to update the password in the lab password store." : "") + "\n\nApply the new hotspot settings?"
+      : "Save the hotspot settings? They apply the next time the hotspot starts." + (pass ? "\n\nRemember to update the password in the lab password store." : "");
+    if (!confirm(q)) { return; }
+    var body = { ssid: ssid };
+    if (pass) { body.password = pass; }
+    if (ch) { body.channel = Number(ch); }
+    wifiCall("/api/network/hotspot/settings", "POST", body, "hs-set-msg", function (r) {
+      $("hs-pass").value = ""; $("hs-pass").type = "password"; $("hs-pass-show").textContent = "Show"; $("hs-pass-show").setAttribute("aria-pressed", "false");
+      wifi.hsTouched = false;
+      if (r && r.scheduled && hs.active) { net.pending = true; }
+    });
+  });
 
   /* ---------------------------------------------------------------- pause guard */
   var PAUSE_Q = "Pause photos? No photos are taken until you tap Resume.";

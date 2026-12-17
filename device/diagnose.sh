@@ -1256,8 +1256,13 @@ check_install() {
         report WARN "Network sudoers rule" "$NET_SUDOERS missing" "re-run install.sh (needed for the Hotspot / Bluetooth switches in the web UI)"
     elif is_root && ! probe visudo -cf "$NET_SUDOERS" >/dev/null; then
         report FAIL "Network sudoers rule" "$NET_SUDOERS INVALID" "re-run install.sh"
+    elif is_root && ! grep -q "$NET_HELPER wifi add" "$NET_SUDOERS" 2>/dev/null; then
+        report WARN "Network sudoers rule" "$NET_SUDOERS has no Wi-Fi settings entries (older install)" "re-run install.sh (needed for Settings > Connectivity > Wi-Fi networks / Hotspot name & password)"
     else
         report PASS "Network sudoers rule" "$NET_SUDOERS"
+    fi
+    if [ -r /var/lib/trellis-net/last-change.json ]; then
+        report INFO "Last network change" "$(head -c 300 /var/lib/trellis-net/last-change.json | tr -d '\n')"
     fi
     if [ ! -e "$SUDOERS_FILE" ]; then
         report WARN "sudoers rule" "$SUDOERS_FILE missing" "re-run install.sh (needed to set the clock from the web UI)"

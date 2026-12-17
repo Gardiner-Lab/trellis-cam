@@ -135,7 +135,7 @@ main { margin: 0 auto; padding: .8rem .7rem 4rem; }
 .f { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .7rem; }
 .f label, form label { font-size: .88rem; color: var(--muted); }
 .page-setup .f label, .page-setup .lbl { font-size: .92rem; font-weight: 600; color: var(--ink); }
-input[type=number], input[type=text], input[type=time], input[type=datetime-local], select, textarea {
+input[type=number], input[type=text], input[type=password], input[type=time], input[type=datetime-local], select, textarea {
     font: inherit; font-size: 16px; padding: .55rem; border-radius: calc(var(--tt-radius) - .1rem); border: 1px solid var(--line);
     background: var(--field); color: var(--ink); min-height: 48px; width: 100%; }
 input:focus, select:focus, textarea:focus { border-color: var(--tt-green); }
@@ -346,3 +346,23 @@ ul.qlist, ul.rc-list { list-style: none; margin: .5rem 0; padding: 0; }
 .page-calib #roi-box { position: absolute; border: 2px solid #ffe600; box-shadow: 0 0 0 1px #000; display: none; pointer-events: none; }
 table.sum { border-collapse: collapse; width: 100%; font-size: .92rem; } table.sum td { border-bottom: 1px solid var(--tt-line); padding: .35rem .2rem; }
 @media (max-width: 440px) { #live-toggle { flex-basis: 100%; } #grid-toggle, #big-toggle, #peak-toggle { flex: 1; } }
+
+/* --- Wi-Fi settings (Settings > Connectivity) ----------------------------------------- */
+#wifi-box [hidden], #wifi-box[hidden] { display: none; }
+.wifi-list { list-style: none; margin: 0 0 .5rem; padding: 0; }
+.wifi-item { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--tt-line); }
+.wifi-item:last-child { border-bottom: 0; }
+.wifi-txt { flex: 1 1 12rem; min-width: 0; }
+.wifi-txt b { display: block; overflow-wrap: anywhere; }
+.wifi-txt span { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.wifi-btns { display: flex; flex-wrap: wrap; gap: .4rem; }
+.wifi-btns .btn { min-height: 44px; }
+.wifi-form { border: 1px solid var(--line); border-radius: var(--tt-radius); padding: .6rem .75rem; margin: .5rem 0 .8rem; }
+.wifi-scan { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .6rem; }
+.wifi-scan:empty { display: none; }
+.btn.wifi-net { justify-content: space-between; text-align: left; width: 100%; min-height: 44px; }
+.btn.wifi-net b { overflow-wrap: anywhere; min-width: 0; }
+.btn.wifi-net span { font-size: .82rem; color: var(--muted); white-space: nowrap; }
+.pw { display: flex; gap: .4rem; }
+.pw input { flex: 1; min-width: 0; }
+.pw .btn { flex: none; min-width: 4.5rem; }
