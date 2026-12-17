@@ -1,7 +1,7 @@
 // =====================================================================
 //  Trellis-CAM Lite assembly guide -- scene parts for the OpenSCAD renders.
 //  Included by the view files that make_lite_guide.py writes to cache/,
-//  AFTER cache/lite_lib_case.scad (trellis_lite_case.scad without its
+//  AFTER cache/lite_case_lib.scad (trellis_lite_case.scad without its
 //  OUTPUT block), so every case variable (shoulders, stem_bosses, H, ...)
 //  is visible here.  In-use coordinates of the case:
 //  X along the boards (0 = SD end, + toward the USB end), Y across
@@ -14,7 +14,7 @@ use <../../../docs/assembly_guide/guide_lib.scad>
 STL_DIR = "";       // set by the view file (absolute path of lite/case/)
 
 // insert & screw key colours (kept in step with KEY in make_lite_guide.py)
-C_A  = "#2f6fd0";   // blue   - A: cap inserts (SD-end shoulders, pressed from below)
+C_A  = "#2f6fd0";   // blue   - A: cap inserts (four corner shoulders, pressed from below)
 C_B  = "#e08a00";   // orange - B: stem inserts (top bosses, pressed from above)
 C_M5 = "#2b8040";   // green  - M5 thumb screw
 C_GREY = "#d4d0ca";
@@ -23,26 +23,22 @@ INS_M3 = [4.6, 5.7];  // ruthex RX-M3x5.7 [OD, length]
 
 // ---- the parts, in the in-use orientation ----
 // The body is the committed print STL (lite_body.stl), placed by the case's own body_g() (body_stl is
-// set by the view file); its CGAL render takes 10-20 min, the STL is what gets printed anyway.  The small
-// parts come straight from the case modules, i.e. the same geometry the STLs are exported from, so a
+// set by the view file); its CGAL render takes 10-20 min, the STL is what gets printed anyway.  The cap
+// and stem come straight from the case modules, i.e. the same geometry the STLs are exported from, so a
 // change of print orientation (print_orient transforms in the OUTPUT block) never breaks the guide.
 module L_body(c=C_GREY, a=1)   color(c, a) body_g();
 module L_cap(c=C_GREY, a=1)    color(c, a) cap();
-module L_hood(c=C_GREY)        color(c) hood();
 module L_stem(c=C_GREY)        color(c) stem();
-module L_door(c=C_GREY)        color(c) door();
-module L_plug(c=C_GREY)        color(c) plug();
-module L_window(c="LightCyan") color(c, 0.9) window_disc();
 module L_coupon(c=C_GREY)      color(c) import(str(STL_DIR, "test_coupon_lite.stl"), convexity=6);   // as printed
 
 // ---- inserts (open end flush with the hole mouth; off = distance before pressing) ----
-// A: in the SD-end shoulders, hole mouth at z = cap_t (the body's open bottom), pressed toward +Z
+// A: in the four corner shoulders, hole mouth at z = cap_t (the body's open bottom), pressed toward +Z
 module insert_LA(i, off=0, c=C_A) let(s = shoulders[i])
     color(c) translate([s[0], s[1], cap_t - off]) insert_shape(INS_M3[0], INS_M3[1], 2.5);
 // B: in the top bosses, hole mouth at the boss top, pressed toward -Z
 module insert_LB(i, off=0, c=C_B) let(b = stem_bosses[i])
     color(c) translate([b[0], b[1], H + boss_h + off]) mirror([0, 0, 1]) insert_shape(INS_M3[0], INS_M3[1], 2.5);
-module inserts_LA(off=0, c=C_A) for (i = [0:1]) insert_LA(i, off, c);
+module inserts_LA(off=0, c=C_A) for (i = [0:len(shoulders) - 1]) insert_LA(i, off, c);
 module inserts_LB(off=0, c=C_B) for (i = [0:1]) insert_LB(i, off, c);
 
 // ---- M3 x 8 button heads (ISO 7380) ----
@@ -52,7 +48,7 @@ module screw_LA(i, off=0, c=C_SCREW) let(s = shoulders[i])
 // B: from above through the stem plate (head on the plate top, z = z_plt)
 module screw_LB(i, off=0, c=C_SCREW) let(b = stem_bosses[i])
     color(c) translate([b[0], b[1], z_plt + off]) mirror([0, 0, 1]) button_screw(3, screw_stem_l, 5.7, 1.65);
-module screws_LA(off=0, c=C_SCREW) for (i = [0:1]) screw_LA(i, off, c);
+module screws_LA(off=0, c=C_SCREW) for (i = [0:len(shoulders) - 1]) screw_LA(i, off, c);
 module screws_LB(off=0, c=C_SCREW) for (i = [0:1]) screw_LB(i, off, c);
 
 // M5 thumb screw through the GoPro fingers (bolt axis along Y)
@@ -86,8 +82,12 @@ module L_boards(plug_cable=false) {
     bx(mb_x1 - 5.5, yc - usb_hw[0]/2, z_mbf - usb_hw[1], mb_x1 + usb_protr, yc + usb_hw[0]/2, z_mbf, "Silver");
     bx(btn_x - 2, -btn_protr, z_mbf - btn_h, btn_x + 2, 2.5, z_mbf, "White");
     bx(btn_x - 2, mb_w - 2.5, z_mbf - btn_h, btn_x + 2, mb_w + btn_protr, z_mbf, "White");
+    bx(cam_rst_pos[0] - 1.5, cam_rst_pos[1] - 1.5, z_pb, cam_rst_pos[0] + 1.5, cam_rst_pos[1] + 1.5, z_pb + cam_rst_h, "White");   // CAM RST (back)
     if (plug_cable) usb_plug();
 }
+// microSD card on its own (for the SD-slot step), pushed out by `out` past the board edge
+module L_card(out=0, c="RoyalBlue") color(c)
+    translate([-0.2 - out, sd_c[0] - card_w/2, sd_c[1] - 0.4]) cube([15, card_w, 0.8]);
 module usb_plug(off=0) {
     color("Gray") translate([ox1 + off, yc - 5.25, usb_z - 3.5]) cube([16, 10.5, 7]);
 }
@@ -97,7 +97,3 @@ module usb_cable(pts, d=cable_d, c="#222") color(c)
         translate([pts[k][0], yc, pts[k][1]]) sphere(d=d, $fn=16);
         translate([pts[k+1][0], yc, pts[k+1][1]]) sphere(d=d, $fn=16);
     }
-
-// cap swung open about the hook (USB end): the SD end drops by angle a
-module cap_hinged(a=18, c=C_GREY) let(hx = cav[2] + 0.8, hz = cap_t)
-    translate([hx, 0, hz]) rotate([0, -a, 0]) translate([-hx, 0, -hz]) children();

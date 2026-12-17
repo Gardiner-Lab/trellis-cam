@@ -36,7 +36,7 @@ does the job.
 | [`firmware/`](firmware/) | PlatformIO project (Arduino-ESP32 on ESP-IDF). Web pages in `firmware/web/` are gzipped into the firmware at build time. |
 | [`firmware/src/logic/`](firmware/src/logic/) | Pure C++ (schedule, clock rules, CSV rows, image stats, storage estimate) with native unit tests in `firmware/test/`. |
 | [`tools/mock_server.py`](tools/mock_server.py) | Desktop mock of the camera (same pages, fake API, synthetic photos) for UI work and screenshots. |
-| [`case/`](case/README.md) | 3D-printable case (same mounts as the Pi camera). |
+| [`case/`](case/README.md) | 3D-printable case: 3 pieces (body, cap with the sunk lens hood, GoPro stem), all joints M3 screws into heat-set inserts, open microSD slot (same mounts as the Pi camera). |
 | [`case/assembly_guide/`](case/assembly_guide/Trellis_CAM_Lite_Assembly_Guide.pdf) | Printable A4 assembly guide for the case (PDF). |
 
 ## Hardware
@@ -44,7 +44,8 @@ does the job.
 * **ESP32-CAM** (AI-Thinker pinout, ESP32-D0WD, 4 MB flash, 4 MB PSRAM, OV2640) plus **ESP32-CAM-MB** USB board.
 * **microSD card**, 4–32 GB, formatted **FAT32** (most cards up to 32 GB come that way). Larger cards must be reformatted to FAT32 (e.g. with a FAT32 formatter); exFAT is not supported.
 * **5 V USB supply**, at least 1 A, 2 A recommended, and a good micro-USB cable. Weak supplies and thin cables cause brown-out restarts when the Wi-Fi and the camera draw current at the same moment (the Status page shows a *brown-out* alert when that happened).
-* The white **flash LED** (GPIO4) stays off unless you turn on *Fill light* in Settings. The small red LED on the back (GPIO33) blinks once per photo and twice when something is wrong (can be turned off).
+* **Start-up: press RST once after plugging in.** Many ESP32-CAM boards don't start by themselves at power-up; one press of the ESP32-CAM's RST button (in the case: a paper clip in the hole marked **RST** on the vent wall) starts them, and the hotspot appears about 10 s later. See *Troubleshooting: no start at power-up*.
+* The white **flash LED** (GPIO4) stays off unless you turn on *Fill light* in Settings. The printed case boxes the LED in (no opening), so leave *Fill light* off when the camera is in the case. The small red LED on the back (GPIO33) blinks once per photo and twice when something is wrong (can be turned off).
 
 ## Build and flash
 
@@ -58,22 +59,25 @@ pio run -t upload --upload-port COM18
 pio device monitor -p COM18      # serial log at 115200 (Ctrl+C to quit)
 ```
 
-### Flashing: IO0 + replug
+### Flashing: IO0 + replug (or IO0 + RST)
 
 On many ESP32-CAM-MB boards the automatic reset into download mode **does not work** (esptool
 reports *"Failed to connect to ESP32: No serial data received"*), and the MB's RST button does
 nothing. Put the board into download mode by hand (this also works with the case closed, through
-the IO0 pin hole on the vent wall, see [`case/README.md`](case/README.md)):
+the IO0 pin hole on the vent wall, and the CAM's RST through the angled channel next to it, see [`case/README.md`](case/README.md)):
 
 1. **Unplug** the USB cable.
 2. **Hold the IO0 button** (on the MB board; in the case: a straightened paper clip in the IO0 pin hole).
 3. **Plug the USB in** while still holding IO0, then **release** it. The board now waits for the
-   flasher (the serial log shows `waiting for download`).
+   flasher (the serial log shows `waiting for download`). If your board doesn't start at power-up
+   (see *Troubleshooting*), replugging does nothing: use the IO0 + RST way below instead.
 4. Run `pio run -t upload --upload-port COM18` (or press Upload).
-5. When it says *Hard resetting via RTS pin…*, **unplug and replug the USB** to start the new firmware.
+5. When it says *Hard resetting via RTS pin…*, **press RST** (in the case: the angled RST channel) to start the new firmware. Replugging the USB also works on boards that start by themselves at power-up (see *Troubleshooting*).
 
-(Holding IO0 and tapping the ESP32-CAM's own RST button only works on a bare board: that button
-sits between the boards, facing the MB, and can't be reached once the stack is in the case.)
+Without unplugging: hold IO0, tap the ESP32-CAM's own **RST** button, release IO0, upload, then tap
+RST again. RST is on the back of the ESP32-CAM, by the 5V pin, between the boards; in the case a
+second straightened paper clip reaches it through the **angled RST channel** next to the IO0 hole on
+the vent wall (push it all the way down until it clicks). That is also the reset button in daily use.
 
 Updates after the first flash can be installed from the phone page instead
 (Settings → *Firmware update*, using `firmware/.pio/build/esp32cam/firmware.bin`).
@@ -124,7 +128,8 @@ hotspot name and password.
 
 ## Set up a camera (phone)
 
-1. **Insert the microSD card** and power the camera. The hotspot appears after a few seconds.
+1. **Insert the microSD card**, plug in the USB, then **press RST once** (paper clip in the hole marked
+   **RST** on the case's vent wall, until it clicks). The hotspot appears about 10 s later.
 2. On the phone, join the Wi-Fi **`Trellis-LITE1`** (the camera name) with the hotspot password.
    The sign-in page usually opens by itself and goes to the camera page. If not, open
    **http://trellis-lite1.local/** (the camera name in lower case, other characters become `-`),
@@ -223,12 +228,34 @@ over Wi-Fi (slow for many photos).
   phone) and NVS; the web pages are compiled into the firmware, so no SPIFFS/LittleFS is used.
   The firmware uses ~70 % of a slot and ~25 % of internal RAM; camera frame buffers live in PSRAM.
 
+## Troubleshooting: no start at power-up (press RST once after plugging in)
+
+**Symptom:** after plugging in the USB, nothing happens: no hotspot, no serial output at all, not
+in download mode either. Pressing the ESP32-CAM's own **RST** button (on its back, right by the 5V
+pin) starts it every time, and the log then shows the reset reason `power_on` and no brown-out
+loop. Seen on two ESP32-CAM boards on the same ESP32-CAM-MB, with old and new firmware and with two
+different supplies, so it is not the firmware or the supply.
+
+**Cause:** the ESP32's enable line (EN, the RST button) rises before the 3.3 V rail is stable, so
+the chip misses its power-on reset. This is a known weakness of these boards (the RC delay on EN is
+too short for the slow 3.3 V regulator start).
+
+**What to do: press RST once after every plug-in.** This is the standard start-up for the Lite:
+plug in the USB, then push a straightened paper clip down the angled hole marked **RST** on the
+vent wall (next to the IO0 hole) until it clicks; the hotspot appears about 10 s later (see
+[`case/README.md`](case/README.md)). After a power cut the camera stays off until someone presses
+RST, so check it after any outage.
+
+(A 10 µF ceramic capacitor soldered across the RST button pads, EN to GND, can make a board start
+by itself. It is optional and not needed.)
+
 ## Known limits
 
 * Image quality is that of a 2 MP OV2640: fine for growth monitoring, not for fine measurements
   or colour work. There is no RAW, no autofocus and no averaging.
 * Exposure and gain values are not available in the Pi's units, so those CSV columns are blank.
 * No clock battery: after a power cut timestamps are estimated until a phone sets the clock.
+* Many boards don't start by themselves after a power cut: press RST once after power returns (see *Troubleshooting*).
 * 2.4 GHz Wi-Fi only; the web page has no login beyond the hotspot password (as on the Pi).
 * FAT32 only (cards up to 32 GB as formatted; larger cards need reformatting to FAT32).
 * One smooth live viewer at a time; downloading whole days over Wi-Fi is slow.

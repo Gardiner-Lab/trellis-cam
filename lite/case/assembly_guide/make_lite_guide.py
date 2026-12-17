@@ -8,7 +8,7 @@ helpers it imports (callout figures, symbols, warnings, logo, Edge PDF, pdftoppm
 
 1. Reads lite/case/trellis_lite_case.scad, strips its OUTPUT block and echoes every number the
    guide uses (insert holes, shoulders, bosses, screw lengths, openings ...).  Nothing typed in.
-2. Imports the committed print STLs (lite_body/cap/hood/stem/door/plug/window.stl and the coupon),
+2. Imports the committed print STLs (lite_body/cap/stem.stl and the coupon),
    turns them back into the in-use orientation (lite_lib.scad) and renders the views with
    OpenSCAD.  Each label point is rendered alone with the same camera, so callouts sit on the holes.
 3. Writes Trellis_CAM_Lite_Assembly_Guide.html (+ img/) and prints it to PDF with headless Edge.
@@ -47,7 +47,7 @@ import make_assembly_pdf as base  # noqa: E402  (figure, sym_icon, warn, logo_in
 mv = base.mv
 OPENSCAD = base.OPENSCAD
 
-ORDER = ["body", "cap", "hood", "stem", "door", "plug", "window", "inlay"]
+ORDER = ["body", "cap", "stem"]
 STLS = sorted((p.name for p in CASE_DIR.glob("lite_*.stl")),
               key=lambda n: (ORDER.index(n[6:-4]) if n[6:-4] in ORDER else len(ORDER), n))
 COUPON_STL = "test_coupon_lite.stl"
@@ -66,15 +66,16 @@ base.KEY, base.IMG, base.CACHE, base.OUT_HTML, base.OUT_PDF = KEY, IMG, CACHE, O
 
 ECHO_VARS = ["cam_l", "cam_w", "cam_t", "H", "cap_t", "top_t", "wall", "shoulders", "sh_r", "stem_bosses", "stem_x",
              "m3_insert_d", "m3_insert_depth", "m3_insert_len", "m3_clear_d", "screw_cap_l", "screw_stem_l",
-             "plate_t", "socket_d", "boss_h", "win_d", "win_t", "spig_d", "pocket_dp", "lens_xy", "flash_xy",
+             "plate_t", "socket_d", "boss_h", "boss_or", "hood_d", "lens_xy", "flash_xy", "clip_clr", "clr", "socket_clr",
              "cup_top", "ox0", "oy0", "ox1", "oy1", "yc", "btn_x", "btn_from_end", "z_btn", "usb_z", "sd_c",
              "sd_open", "usb_open", "pin_hole_d", "cable_d", "mount_hole_d", "mount_hole_h", "mount_prongs",
              "prong_t", "prong_gap", "prong_r", "prong_tot", "bolt_x", "z_bolt", "z_plt", "z_plb", "leaf_flat",
-             "hood_h", "hood_fit", "z_pf", "z_pb", "z_mbf", "z_mbb", "z_ceil", "holder", "holder_h", "collar_h",
+             "bore_r", "z_join", "z_pf", "z_pb", "z_mbf", "z_mbb", "z_ceil", "holder", "holder_h", "collar_h",
              "lens_d", "z_seat", "z_tip", "mod_h", "sd_h", "tape", "posts", "ant_min", "ant_keep", "hood_rin_top",
              "hood_rin_mouth", "mb_x0", "mb_x1", "mb_l", "usb_protr", "cav", "tol", "lip_h", "boss_r", "fpc_conn",
              "male_spacer", "hdr_h", "mb_t", "mb_gap", "sd_y", "card_w", "cam_overall", "lens_fov", "ant_l",
-             "pin_x0", "pin_y", "logo_c", "branding", "inlay_clearance", "inlay_efoot", "branding_depth", "outer_l", "outer_w_sd", "outer_w_usb", "stem_above", "bolt_above"]
+             "pin_x0", "pin_y", "logo_c", "branding", "branding_depth", "outer_l", "outer_w", "stem_above", "bolt_above", "sd_flare",
+             "cam_rst_pos", "cam_rst_wall", "rst_out", "rst_len", "rst_a", "rst_hole_d"]
 
 
 def sha(data: bytes, n=12) -> str:
@@ -93,9 +94,6 @@ def prepare():
            + mv.absolutise_includes(mv.strip_output(src), CASE_DIR))
     (CACHE / "lite_case_lib.scad").write_text(lib, encoding="utf-8")
     derived = [
-        "outer_l = ox1 - (shoulders[0][0] - sh_r);",
-        "outer_w_sd = (shoulders[1][1] + sh_r) - (shoulders[0][1] - sh_r);",
-        "outer_w_usb = oy1 - oy0;",
         "stem_above = z_bolt + prong_r - H;",
         "bolt_above = z_bolt - H;",
     ]
@@ -134,23 +132,23 @@ def points(G):
     P = {}
     sh, sb = G["shoulders"], G["stem_bosses"]
     cap_t, H, yc = G["cap_t"], G["H"], G["yc"]
-    for i in range(2):
+    for i in range(len(sh)):
         P[f"A{i + 1}"] = [sh[i][0], sh[i][1], cap_t]                         # insert hole mouth (body underside)
         P[f"A{i + 1}s"] = [sh[i][0], sh[i][1], 0.0]                          # cap screw head
+    for i in range(2):
         P[f"B{i + 1}"] = [sb[i][0], sb[i][1], H + G["boss_h"]]               # boss top
         P[f"B{i + 1}s"] = [sb[i][0], sb[i][1], G["z_plt"]]                   # stem screw head
     lx, ly = G["lens_xy"]
     fx, fy = G["flash_xy"]
     P["lens"] = [lx, ly, G["z_tip"]]
-    P["pocket"] = [lx + G["win_d"] / 2 - 1.0, ly, 0.0]
-    P["flash_hole"] = [fx, fy, 0.0]
+    P["hood"] = [lx + G["hood_rin_mouth"] - 1.0, ly, 0.0]                # rim of the sunk hood (cap face)
+    P["baffle"] = [fx, fy, G["cap_t"]]                                      # flash-LED baffle (solid plate under it)
     P["usb"] = [G["ox1"], yc, G["usb_z"]]
     P["sd_slot"] = [G["ox0"], G["sd_c"][0], G["sd_c"][1]]
     P["io0"] = [G["btn_x"], G["oy0"], G["z_btn"]]
     P["rst"] = [G["btn_x"], G["oy1"], G["z_btn"]]
+    P["cam_rst"] = list(G["rst_out"])                                       # CAM RST channel, outer hole
     P["clip"] = [G["ox1"] + 5.5 + G["cable_d"] / 2 + 1.6, yc, G["cap_t"] + 8]
-    P["hook"] = [G["cav"][2] - 1.0, yc, G["cap_t"] + 1.0]
-    P["groove"] = [G["cav"][2] + 0.5, yc, G["cap_t"] + 0.7]
     P["sd_end"] = [G["ox0"], yc, G["H"] / 2]
     P["usb_end"] = [G["ox1"], yc, G["H"] / 2]
     P["mount"] = [G["bolt_x"], yc, G["z_bolt"] + G["prong_r"]]
@@ -162,6 +160,7 @@ def points(G):
     P["b_fpc"] = [G["fpc_conn"][0] + 2, (G["fpc_conn"][2] + G["fpc_conn"][3]) / 2, G["z_pf"] - 1.2]
     P["b_ribbon"] = [(lx + G["fpc_conn"][0]) / 2 + 2, ly, G["z_seat"] + G["holder_h"] + 0.2]
     P["b_io0"] = [G["btn_x"], -1.0, G["z_mbf"] - 1.8]
+    P["b_camrst"] = [G["cam_rst_pos"][0], G["cam_rst_pos"][1], G["z_pb"] + 1.5]
     P["b_rst"] = [G["btn_x"], G["cam_w"] + 1.0, G["z_mbf"] - 1.8]
     P["b_ant"] = [G["cam_l"] - 3, G["cam_w"] / 2, G["z_pb"] + 0.8]
     P["b_flash"] = [fx, fy, G["z_pf"] - 1.0]
@@ -169,65 +168,23 @@ def points(G):
     return P
 
 
-def coupon_offsets(G):
-    """First translate([...]) of each placement line in test_coupon_lite.scad, evaluated with the echoed values."""
-    src = (CASE_DIR / "test_coupon_lite.scad").read_text(encoding="utf-8")
-    ns = {k: v for k, v in G.items() if isinstance(v, (int, float, list))}
-    out = {}
-    lines = src.splitlines()
-    for i, line in enumerate(lines):
-        st = line.lstrip()
-        if not st.startswith("translate(["):
-            continue
-        depth, j = 0, st.index("[")
-        for k in range(j, len(st)):
-            depth += {"[": 1, "]": -1}.get(st[k], 0)
-            if depth == 0:
-                break
-        vec = st[j + 1:k]
-        both = line + (lines[i + 1] if i + 1 < len(lines) and not lines[i + 1].lstrip().startswith("translate") else "")
-        for tag in ("hood()", "door()", "plug()", "piece(lg_box)", "inlay()", "cap()"):
-            if tag in both and tag not in out:
-                try:
-                    out[tag] = [float(eval(e, {"__builtins__": {}}, ns)) for e in re.split(r",(?![^\[]*\])", vec)]
-                except Exception:      # noqa: BLE001  (an expression we can't evaluate: leave the label out)
-                    pass
-    if "piece(lg_box)" not in out and "translate([-logo_c[0] + 70" in src:
-        out["piece(lg_box)"] = [70 - G["logo_c"][0], 10 - G["oy1"], -G["cap_t"]]
-    return out
-
-
 def coupon_points(G):
     """Label points on test_coupon_lite.stl (positions as placed in test_coupon_lite.scad)."""
     lx, ly = G["lens_xy"]
     sb = G["stem_bosses"][0]
-    off = coupon_offsets(G)
-    P = {
+    sh = G["shoulders"]
+    c2_top = G["sd_c"][1] + 4.6 + 3.8                 # as in test_coupon_lite.scad
+    c3_z0 = G["z_btn"] - 7.3
+    return {
         "c1": [lx, ly, G["z_seat"]],
         "c1post": [1.5, 1.5, G["z_pf"]],
-        "c2": [-3.8, 45 + G["shoulders"][1][1], 14.5 - G["cap_t"]],
-        "c2sd": [-1.5, 45 + G["sd_c"][0], 14.5 - G["cap_t"]],
-        "c3": [G["btn_x"], -2, G["z_btn"] - 14],
-        "c3usb": [48, G["yc"], G["usb_z"] - 14 + 3],
+        "c2": [sh[1][0], 45 + sh[1][1], 0.5 * (c2_top - G["cap_t"])],
+        "c2sd": [G["ox0"], 45 + G["sd_c"][0], G["sd_c"][1] - G["cap_t"]],
+        "c3": [G["btn_x"], G["oy0"], G["z_btn"] - c3_z0],
+        "c3rst": [G["rst_out"][0], G["rst_out"][1], G["rst_out"][2] - c3_z0],
+        "c3usb": [G["ox1"], G["yc"], G["usb_z"] - c3_z0 + 3],
         "c4": [sb[0] + 25, sb[1] + 31, G["H"] + G["boss_h"] - G["z_ceil"]],
     }
-    if "hood()" in off:
-        o = off["hood()"]
-        P["c5h"] = [o[0], o[1], G["hood_h"]]
-    if "door()" in off:
-        o = off["door()"]
-        P["c5d"] = [o[0] - G["sd_c"][1], o[1] + G["sd_c"][0], 1.4]
-    if "plug()" in off:
-        o = off["plug()"]
-        P["c5p"] = [o[0], o[1], 1.0]
-    lc = G["logo_c"]
-    if "piece(lg_box)" in off:          # piece 6: lower half of the logo deboss, upright
-        o = off["piece(lg_box)"]
-        P["c6"] = [lc[0] + o[0], G["oy1"] + o[1], (G["cap_t"] + lc[1] + 1) / 2 + o[2]]
-    if "inlay()" in off:                # piece 6: inlay pieces, face down
-        o = off["inlay()"]
-        P["c6i"] = [lc[0] + o[0], o[1] + (G["cap_t"] + lc[1]) / 2, 0.3]
-    return P
 
 
 def cable_path(G):
@@ -252,11 +209,10 @@ def print_table():
 
 
 def readme_facts():
-    """Small facts quoted from lite/case/README.md (coupon time, inlay piece count)."""
+    """Small facts quoted from lite/case/README.md (coupon time)."""
     txt = (CASE_DIR / "README.md").read_text(encoding="utf-8")
     m = re.search(r"coupon takes (.+?)\.(?:\s|$)", txt)
-    n = re.search(r"inlay is (\d+) loose pieces", txt)
-    return dict(coupon_time=m.group(1).replace(" and ", ", ") if m else "", inlay_pieces=int(n.group(1)) if n else None)
+    return dict(coupon_time=m.group(1).replace(" and ", ", ") if m else "")
 
 
 def views(G):
@@ -266,74 +222,66 @@ def views(G):
     hi = "#cfc9c0"          # greyed case
     body_c, cap_c, stem_c = "#9cbf95", "#7fae86", "#86b07e"
     cxm = (G["ox0"] + G["ox1"]) / 2       # case centre X
+    nA = len(G["shoulders"])
+    A = [f"A{i + 1}" for i in range(nA)]
     # flipped frame: (x, y, z) -> (-x, y, -z)
     flip_pt = lambda p: [-p[0], p[1], -p[2]]
     cable = json.dumps(cable_path(G))
     V = [
         # ---------------- cover ----------------
-        View("cover", f'L_body("{body_c}"); L_cap("{cap_c}"); L_hood("{cap_c}"); L_stem("{stem_c}"); L_door("{cap_c}");'
+        View("cover", f'L_body("{body_c}"); L_cap("{cap_c}"); L_stem("{stem_c}");'
                       f'usb_plug(); usb_cable({cable});',
              [cxm + 6, yc, 12, 66, 0, 145, 300], size=(1400, 1400)),
-        View("cover_below", f'L_body("{body_c}"); L_cap("{cap_c}"); L_hood("{cap_c}"); L_stem("{stem_c}"); L_door("{cap_c}");',
+        View("cover_below", f'L_body("{body_c}"); L_cap("{cap_c}"); L_stem("{stem_c}");',
              [cxm, yc, 8, 125, 0, 40, 250], size=(1200, 1100)),
-        View("cover_x", f'L_body("{body_c}", 0.35); translate([0,0,-16]) {{ L_cap("{cap_c}"); translate([0,0,-6]) L_plug("#4f7a4f"); }}'
-                        f'translate([0,0,-30]) L_window(); translate([0,0,-38]) L_hood("{cap_c}"); translate([0,0,-8]) L_boards();'
-                        f'translate([0,0,16]) L_stem("{stem_c}"); translate([-14,0,0]) L_door("{cap_c}");',
-             [cxm, yc, 4, 70, 0, 218, 360], size=(1100, 1500)),
+        View("cover_x", f'L_body("{body_c}", 0.35); translate([0,0,-26]) L_cap("{cap_c}"); translate([0,0,-10]) L_boards();'
+                        f'translate([0,0,16]) L_stem("{stem_c}");',
+             [cxm, yc, 4, 70, 0, 218, 340], size=(1100, 1500)),
         # ---------------- insert map ----------------
-        View("map_A", f'L_body("{hi}"); inserts_LA();', [-cxm, yc, -12, 38, 0, 200, 165],
-             T=FLIP, marks={n: flip_pt(P[n]) for n in ("A1", "A2", "sd_slot", "usb")}),
+        View("map_A", f'L_body("{hi}"); inserts_LA();', [-cxm, yc, -12, 38, 0, 200, 175],
+             T=FLIP, marks={n: flip_pt(P[n]) for n in A + ["sd_slot", "usb"]}),
         View("map_B", f'L_body("{hi}"); inserts_LB();', [cxm, yc, 18, 40, 0, 200, 185],
              marks=pick("B1", "B2", "sd_end", "usb")),
         View("ins_A", f'L_body("{hi}"); inserts_LA(9); '
-                      + "".join(f'arrow_to([{P[a][0]},{P[a][1]},{P[a][2] - 16.5}], "+z", 9, C_A);' for a in ("A1", "A2")),
-             [-cxm + 4, yc, -8, 58, 0, 230, 230], T=FLIP, marks={n: flip_pt(P[n]) for n in ("A1", "A2")}),
+                      + "".join(f'arrow_to([{P[a][0]},{P[a][1]},{P[a][2] - 16.5}], "+z", 9, C_A);' for a in A),
+             [-cxm + 4, yc, -8, 58, 0, 230, 240], T=FLIP, marks={n: flip_pt(P[n]) for n in A}),
         View("ins_B", f'L_body("{hi}"); inserts_LB(9); '
                       + "".join(f'arrow_to([{P[b][0]},{P[b][1]},{P[b][2] + 16.5}], "-z", 9, C_B);' for b in ("B1", "B2")),
              [cxm - 6, yc, 30, 62, 0, 210, 220], marks=pick("B1", "B2")),
         # ---------------- fit test ----------------
-        View("coupon", 'L_coupon("#b9cfe0");', [34, 42, 4, 40, 0, 12, 300], size=(1600, 1500), marks=coupon_points(G)),
+        View("coupon", 'L_coupon("#b9cfe0");', [32, 36, 4, 40, 0, 12, 265], size=(1600, 1500), marks=coupon_points(G)),
         # ---------------- steps ----------------
         View("s_boards", 'L_boards();', [20, yc, 16, 115, 0, 330, 200], size=(1400, 1100),
              marks=pick("b_usb", "b_card", "b_lens", "b_fpc", "b_ribbon", "b_io0", "b_rst", "b_flash")),
-        View("s_window", f'L_cap("{hi}"); translate([0,0,-8]) L_window();', [-cxm, yc, -4, 45, 0, 200, 170],
-             T=FLIP, marks={"pocket": flip_pt(P["pocket"]), "win": flip_pt([G["lens_xy"][0] + G["win_d"] / 2 - 0.5, G["lens_xy"][1], -7])}),
-        View("s_plug", f'L_cap("{hi}"); L_window(); translate([0,0,-12]) L_plug("#4f7a4f");', [-cxm, yc, -4, 45, 0, 200, 170],
-             T=FLIP, marks={"flash_hole": flip_pt(P["flash_hole"]), "plug": flip_pt([G["flash_xy"][0] + 3, G["flash_xy"][1], -13.2])}),
-        View("s_stack", f'L_body("{hi}"); translate([0,0,-30]) L_boards();', [-cxm, yc, -16, 52, 0, 215, 290],
+        View("s_stack", f'L_body("{hi}"); translate([0,0,-30]) L_boards();', [-cxm, yc, -16, 52, 0, 215, 300],
              size=(1300, 1300), T=FLIP,
              marks={n: flip_pt(P[n]) for n in ("usb", "sd_slot", "io0")} | {
                  "s_lens": flip_pt([G["lens_xy"][0], G["lens_xy"][1], G["z_tip"] - 30]),
                  "s_usb": flip_pt([G["mb_x1"], yc, G["z_mbf"] - 31.4]),
                  "s_card": flip_pt([-0.2, G["sd_c"][0], G["sd_c"][1] - 30])}),
-        View("s_cap", f'L_body("{hi}"); L_boards(); translate([0,0,-4]) cap_hinged(22) L_cap("{cap_c}"); screws_LA(22, C_SCREW);',
-             [-cxm, yc, -8, 50, 0, 215, 250], size=(1300, 1200), T=FLIP,
-             marks={n: flip_pt(P[n]) for n in ("hook", "A1", "A2")} | {
-                 f"A{i + 1}s": flip_pt([P[f"A{i + 1}"][0], P[f"A{i + 1}"][1], -22 - 1.65]) for i in range(2)}),
-        View("s_hood", f'L_body("{hi}"); L_cap("{hi}"); L_window(); L_plug("{hi}"); translate([0,0,-12]) L_hood("{cap_c}");',
-             [-cxm, yc, -2, 45, 0, 200, 170], T=FLIP,
-             marks={"pocket": flip_pt(P["pocket"]), "hood": flip_pt([G["lens_xy"][0] + G["boss_r"] + 1, G["lens_xy"][1], -14])}),
-        View("s_door", f'L_body("{hi}"); L_cap("{hi}"); L_hood("{hi}"); translate([-14,0,0]) L_door("{cap_c}");',
-             [cxm - 10, yc, 12, 68, 0, 300, 170],
-             marks={"sd_slot": P["sd_slot"], "door": [G["ox0"] - 15.4, G["sd_c"][0], G["sd_c"][1] - G["sd_open"][1] / 2 - 3.5]}),
-        View("s_stem", f'L_body("{hi}"); L_cap("{hi}"); L_hood("{hi}"); L_door("{hi}"); translate([0,0,16]) {{ L_stem("{stem_c}"); screws_LB(10, C_SCREW); }}'
+        View("s_cap", f'L_body("{hi}"); L_boards(); translate([0,0,-14]) L_cap("{cap_c}"); screws_LA(26, C_SCREW);',
+             [-cxm, yc, -13, 50, 0, 215, 300], size=(1300, 1200), T=FLIP,
+             marks={n: flip_pt(P[n]) for n in A} | {
+                 f"{a}s": flip_pt([P[a][0], P[a][1], -26 - 1.65]) for a in A} | {
+                 "hood": flip_pt([P["hood"][0], P["hood"][1], -14])}),
+        View("s_sd", f'L_body("{hi}"); L_cap("{hi}"); L_card(0);',
+             [G["ox0"] + 4, yc, G["sd_c"][1], 80, 0, 245, 130],
+             marks={"sd_slot": P["sd_slot"], "brow": [G["ox0"] - 1.0, G["sd_c"][0] + 4, G["sd_c"][1] + 4.6 + 1.8]}),
+        View("s_stem", f'L_body("{hi}"); L_cap("{hi}"); translate([0,0,16]) {{ L_stem("{stem_c}"); screws_LB(10, C_SCREW); }}'
                        + "".join(f'arrow_to([{P[b][0]},{P[b][1]},{P[b][2] + 3}], "-z", 7, C_B);' for b in ("B1", "B2")),
-             [cxm - 4, yc, 30, 64, 0, 210, 290], size=(1300, 1300),
+             [cxm - 4, yc, 32, 64, 0, 210, 300], size=(1300, 1300),
              marks=pick("B1", "B2") | {f"B{i + 1}s": [P[f"B{i + 1}s"][0], P[f"B{i + 1}s"][1], P[f"B{i + 1}s"][2] + 26] for i in range(2)}),
-        View("s_mount", f'L_body("{hi}"); L_cap("{hi}"); L_hood("{hi}"); L_door("{hi}"); L_stem("{stem_c}"); m5_thumb(8);',
-             [G["bolt_x"], yc, 26, 66, 0, 300, 260], size=(1300, 1300), marks=pick("mount", "bolt")),
-        View("s_cable", f'L_body("{hi}"); L_cap("{hi}"); L_hood("{hi}"); L_door("{hi}"); L_stem("{hi}"); usb_plug(); usb_cable({cable});',
-             [cxm + 14, yc, 4, 78, 0, 50, 320], size=(1300, 1300),
+        View("s_mount", f'L_body("{hi}"); L_cap("{hi}"); L_stem("{stem_c}"); m5_thumb(8);',
+             [G["bolt_x"], yc, 28, 66, 0, 300, 270], size=(1300, 1300), marks=pick("mount", "bolt")),
+        View("s_cable", f'L_body("{hi}"); L_cap("{hi}"); L_stem("{hi}"); usb_plug(); usb_cable({cable});',
+             [cxm + 14, yc, 6, 78, 0, 50, 330], size=(1300, 1300),
              marks=pick("clip", "usb") | {"loop": [G["ox1"] + 5.5 + 14, yc, -34 - 1.8], "plug": [G["ox1"] + 8, yc - 5.25, G["usb_z"] + 3.5]}),
-        View("s_focus", f'L_body("{hi}"); L_boards(); translate([0,0,-24]) {{ L_cap("{cap_c}"); L_window(); L_hood("{cap_c}"); }}',
-             [-cxm, yc, -10, 48, 0, 200, 260], size=(1300, 1300), T=FLIP,
+        View("s_focus", f'L_body("{hi}"); L_boards(); translate([0,0,-24]) L_cap("{cap_c}");',
+             [-cxm, yc, -10, 48, 0, 200, 270], size=(1300, 1300), T=FLIP,
              marks={"lens": flip_pt(P["lens"]), "capoff": flip_pt([G["ox0"] + 4, G["shoulders"][0][1], -24 + 0.0]),
                     "holder": flip_pt([G["lens_xy"][0] - G["holder"] / 2, G["lens_xy"][1] + G["holder"] / 2, G["z_seat"] + 1])}),
-        View("s_inlay", f'L_body("{hi}"); L_cap("{hi}"); L_hood("{hi}"); translate([0,8,0]) color("#2f8f46") inlay();',
-             [cxm, yc, 14, 80, 0, 160, 200], size=(1300, 1100),
-             marks={"inlay": [G["logo_c"][0], G["oy1"] + 8, G["logo_c"][1] + 6], "deboss": [G["logo_c"][0] + 6, G["oy1"], G["logo_c"][1]]}),
-        View("s_io0", f'L_body("{hi}"); L_cap("{hi}"); L_hood("{hi}"); L_door("{hi}"); L_stem("{hi}"); usb_plug();',
-             [cxm + 4, yc, 20, 78, 0, 340, 250], size=(1300, 1100), marks=pick("io0", "usb", "sd_slot")),
+        View("s_io0", f'L_body("{hi}"); L_cap("{hi}"); L_stem("{hi}"); usb_plug();',
+             [cxm + 4, yc, 22, 78, 0, 340, 260], size=(1300, 1100), marks=pick("io0", "usb", "sd_slot", "cam_rst")),
     ]
     return V
 

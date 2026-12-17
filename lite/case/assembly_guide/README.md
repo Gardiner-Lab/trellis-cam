@@ -1,24 +1,24 @@
 # Trellis-CAM Lite assembly guide (printable PDF)
 
-**[`Trellis_CAM_Lite_Assembly_Guide.pdf`](Trellis_CAM_Lite_Assembly_Guide.pdf)** is a 13-page A4 guide for the
-Lite case in [`lite/case/`](../README.md): ESP32-CAM (AI-Thinker) on an ESP32-CAM-MB in `lite_body/cap/hood/stem/door/plug.stl`
-(+ window template, optional inlay). It works in colour or black and white.
+**[`Trellis_CAM_Lite_Assembly_Guide.pdf`](Trellis_CAM_Lite_Assembly_Guide.pdf)** is a 12-page A4 guide for the
+Lite case in [`lite/case/`](../README.md): ESP32-CAM (AI-Thinker) on an ESP32-CAM-MB in three printed pieces,
+`lite_body/cap/stem.stl`, joined only by M3 screws into heat-set inserts. It works in colour or black and white.
 
 | Page | Content |
 |---|---|
 | 1 | Cover: STL files, outer size, fixings, date and git version |
 | 2 | Bill of materials (with print time / filament), the insert & screw key, tools, "print the coupon first" |
-| 3 | Heat-insert map: A1, A2 (SD-end shoulders, from below) and B1, B2 (top bosses, from above), table of holes |
+| 3 | Heat-insert map: A1–A4 (corner shoulders, from below) and B1, B2 (top bosses, from above), table of holes |
 | 4 | How to hold the body while pressing (arrows), insert cross-section |
-| 5 | Fit test with `test_coupon_lite.stl`, and the four caliper measurements if it doesn't fit |
-| 6–9 | Steps 1–11: boards + ribbon, test boot, window, flash plug, stack into body, cap, hood, SD door, stem, GoPro + M5, cable clip + drip loop |
-| 10 | Focusing the lens with the wizard's sharpness meter |
-| 11 | Flashing with the case closed (IO0 pin hole, replug = reset), first boot, naming (`set id`), phone setup |
-| 12 | Optional logo inlay (13 pieces, tweezers + thin CA), final checks |
-| 13 | Screw & insert cheat sheet (print on its own) |
+| 5 | Fit test with `test_coupon_lite.stl`, and the five caliper measurements (incl. the CAM RST button) if it doesn't fit |
+| 6–8 | Steps 1–8: boards + ribbon, test boot, stack into body, cap (4 × M3), microSD through the open slot, stem, GoPro + M5, cable clip + drip loop |
+| 9 | Focusing the lens with the wizard's sharpness meter |
+| 10 | Flashing and reset with the case closed (IO0 pin hole, CAM RST through the angled channel), first boot, naming (`set id`), phone setup |
+| 11 | Final checks |
+| 12 | Screw & insert cheat sheet (print on its own) |
 
 Key used in every drawing: **A = blue circle** (cap inserts), **B = orange square** (stem inserts), **M5 = green
-triangle**. All four inserts are ruthex M3 × 5.7; the letter says where they go and which way they are pressed.
+triangle**. All six inserts are ruthex M3 × 5.7; the letter says where they go and which way they are pressed.
 
 ## Rebuild
 

@@ -5,6 +5,14 @@
 //  M5), ruthex M3 x 5.7 inserts, A2 screws, PETG, bio leaf vents/veins.
 //  OpenSCAD 2021.01+.  Units: mm.
 // ---------------------------------------------------------------------
+//  THREE PRINTED PIECES, ALL JOINTS SCREWED (rev. 2, after a print test)
+//   The first version had a push-in hood, an SD door, a flash-LED plug and
+//   a hooked cap.  On a real printer the hood and the plug did not fit and
+//   the door was loose: friction fits depend on the printer's tolerance.
+//   This version has no snap, press or friction fit and no small loose
+//   part.  Every joint is an M3 screw into a ruthex heat-set insert, and
+//   every sliding clearance is >= 0.35 mm per side (boards 0.5 mm).
+//
 //  ARCHITECTURE
 //   * The lens looks DOWN.  The OV2640 lens is perpendicular to the
 //     ESP32-CAM board, so the board stack lies horizontal: ESP32-CAM
@@ -12,24 +20,23 @@
 //     component side down, plugged onto the CAM's pins).
 //   * "body" = an upturned cup (top + four walls, open bottom).  It holds
 //     the stack laterally (walls), stops the MB from above (edge ledges and
-//     a cross rib), and carries the USB, SD, IO0/RST and cable features,
-//     the side vents and the two top bosses for the stem.  Prints UPRIGHT
-//     (open bottom on the bed): no supports, one ~25 mm internal bridge
-//     (the ceiling).
-//   * "cap"  = the floor / lens face.  Carries the camera seat + square
-//     clip (collar) so the module cannot tilt, the lens bore and the window
-//     pocket, the three posts that lift the ESP32-CAM board, the
-//     flash-LED cup and the leaflet intake/drain vents.  Hooks into the
-//     body at the USB end and is held by 2 x M3 at the SD end.  Remove it
-//     to focus the lens.  Prints face down.
-//   * "hood" = anti-glare petal hood; its spigot pushes into the window
-//     pocket and clamps the window disc (no glue).  Prints mouth down.
+//     a cross rib), and carries the USB opening, the OPEN microSD slot under
+//     a drip brow, the IO0/RST pin holes, the cable clip, the side vents and
+//     the two top bosses for the stem.  Four shoulder lobes (one per corner)
+//     carry the cap inserts A1-A4.  Prints UPRIGHT (open bottom on the bed):
+//     no supports, one ~25 mm internal bridge (the ceiling).
+//   * "cap"  = the floor / lens face, with the anti-glare HOOD SUNK INTO IT:
+//     the lens sits at the top of a field-of-view cone in a thick lens boss,
+//     7.5 mm above the flat cap face (the old push-in hood reached the same
+//     depth).  It also carries the camera seat + square clip, the three posts
+//     that lift the ESP32-CAM board, a closed baffle box round the flash LED
+//     (no hole: the LED is blocked by solid plastic) and the leaflet
+//     intake/drain vents.  Held by 4 x M3 into A1-A4.  Remove it to focus
+//     the lens.  Prints face down, flat, no supports or bridges.
 //   * "stem" = leaf-shaped saddle with the GoPro fingers, 2 x M3 into the
-//     body's top bosses.  Printed on its end so every finger layer runs
-//     root to tip (as the Pi lid's back fingers).  The case hangs plumb
+//     body's top bosses (B1, B2).  Printed on its end so every finger layer
+//     runs root to tip (as the Pi lid's back fingers).  The case hangs plumb
 //     under the bolt.
-//   * "door" = SD-slot plug, "plug" = flash-LED plug / light pipe,
-//     "window" = 15 x 1 mm disc template, "inlay" = optional logo inlay.
 //
 //  Coordinates (in use): X along the boards, 0 = the ESP32-CAM's SD/pin
 //  end edge, + toward the antenna / USB end.  Y across, 0 = the CAM's
@@ -39,7 +46,7 @@
 // =====================================================================
 
 /* [Output] */
-part = "assembly";      // [assembly, exploded, section, body, cap, hood, stem, door, plug, window, inlay]
+part = "assembly";      // [assembly, exploded, section, body, cap, stem]
 print_orient = true;    // single parts: turn into print orientation
 explode = 0;            // assembly: spread the parts by this much (exploded uses 18 if 0)
 cutaway = false;        // assembly: cut at the lens plane (Y = lens Y) to see inside
@@ -90,25 +97,19 @@ btn_from_end = 7.0;     // [P] IO0 / RST side-push buttons: centre from the USB 
 btn_protr = 1.0;        // [P] button body past the MB long edge
 btn_h = 3.5;            // [A] button body below the MB component face
 
-/* [Lens window and hood] */
-win_d = 15;             // window disc (same 15 x 1 mm disc as the Pi case)
-win_t = 1.0;
-spig_d = 1.0;           // hood spigot depth in the window pocket
-hood_h = 4.5;           // hood length below the cap
-hood_fit = 0.1;         // hood spigot clearance per side (friction fit)
-hood_fl_r = 11.6;       // calyx flange at the mouth (prints on the bed: ~2.4 cm2 contact, no brim)
-hood_fl_t = 1.0;        // flange thickness
-hood_lobe_r = 2.4;      // six sepal lobes on the flange rim (drip points)
+/* [Lens and sunk hood] */
+hood_d = 7.5;           // cap face (= hood mouth) -> lens tip.  The hood is a cone in the cap, not a part.
 cam_preload = 0.2;      // board posts push the module 0.2 into its foam tape
 
 /* [Shell & fit] */
 wall = 2.4;             // side walls (>= 2.0 left under the top roll)
 top_t = 2.2;            // top
 cap_t = 2.0;            // cap plate
-clr = 0.4;              // board -> wall clearance
-tol = 0.25;             // cap lip -> body clearance per side
+clr = 0.5;              // board -> wall clearance per side (the stack slides in)
+tol = 0.4;              // cap lip -> body clearance per side
+clip_clr = 0.35;        // camera holder -> square clip clearance per side (drop-in, not a press fit)
 lip_h = 2.0;  lip_t = 1.2;
-pod_r = 3.0;            // outer vertical corner radius (USB end)
+pod_r = 3.0;            // outer vertical corner radius
 roll_k = 1.6;  roll_d = 4.0;   // top-edge roll: inset at the top, height
 fil = 3.0;              // fillet between the shoulders and the walls
 mb_gap = 0.5;           // MB back -> stop ledges (gravity holds the stack on the posts)
@@ -120,25 +121,41 @@ mount_prongs = 2;
 prong_end_fillet = 2;  prong_fillet = 1.2;
 bolt_x = 20;            // bolt over the centre of mass
 boss_h = 5.3;           // stem bosses above the top
+boss_or = 4.2;          // stem boss radius
 plate_t = 4.5;  socket_d = 1.5;
+socket_clr = 0.4;       // stem socket over the boss, per side
 st_collar_t = 3.0;      // stem: petiole collar = the print foot (stem prints on end, fingers root -> tip)
 st_collar_w = 30;       //   collar width across (Y)
 st_collar_up = 3.0;     //   collar top above the plate top (= the finger gusset height there)
 
 /* [Access] */
 cable_d = 3.6;          // USB cable diameter for the clip (3..4.5)
-pin_hole_d = 1.8;       // IO0 / RST pin holes
+pin_hole_d = 1.8;       // IO0 / MB-RST pin holes
+// ESP32-CAM's OWN reset button (the one that works; the MB's RST is dead on Tinytronics shields).
+// EVERYDAY USE: many ESP32-CAM boards don't start at power-up until RST is pressed (EN rises before
+// 3.3 V is stable), so this hole is pressed after every plug-in: it is labelled and drip-browed.
+// It is a top-push switch on the BACK of the ESP32-CAM (the side facing the MB), sandwiched between
+// the boards.  A straight paper clip reaches it through an angled channel that enters a wall past the
+// end of the header row and runs down, diagonally and under the MB, onto the button top.
+// Position: the user found it on the real board "right by the 5V pin" = next to the last pin of the
+// 5V/GND row (the Y = pin_y row, IO0 side), at the end of that row toward the USB/antenna end, just
+// inboard of it.  The exact centre is NOT in any datasheet: measure it (README "Please measure"
+// item 5) and set cam_rst_pos.  The fit-test coupon (piece 3) has the channel to check it.
+cam_rst_pos = [pin_x0 + (pin_n - 1)*pin_p, pin_y + 3.7];  // [user, real board; centre A] = [22.1, 5.8]: [x from the SD-end edge, y from the IO0 edge]
+cam_rst_h = 1.5;        // [A] button top above the CAM back face
+cam_rst_wall = "io0";   // wall the channel enters: "io0", "rst" (long walls) or "sd" (SD-end wall)
+rst_entry = 28.5;       // where the channel axis leaves the inner face of that wall: x for io0/rst, y for sd
+rst_a = 35;             // channel descent below horizontal (steeper presses harder, shallower clears the MB)
+rst_hole_d = 1.8;       // channel diameter (paper clip / SIM tool, as the IO0 hole)
+rst_label = true;       // debossed "RST" next to the hole (it is pressed after every power-up)
+rst_label_h = 2.6;      // letter height
+sd_flare = 1.0;         // SD slot: 45 deg flare round the outer edge (fingernail / pen tip access)
 
 /* [Branding] */
 branding = true;
-branding_logo_h = 22;   // the most the RST wall's flat band (22.8 mm) takes; the shared logo is drawn for >= 28,
-                        // so below it is cleaned up for a 0.4 nozzle (see logo2d_* below)
-branding_depth = 0.6;   // deboss depth = inlay thickness (3 layers at 0.2)
+branding_logo_h = 22;   // the shared logo is drawn for >= 28; below it is cleaned up for a 0.4 nozzle (see logo2d_* below)
+branding_depth = 0.6;   // deboss depth (3 layers at 0.2)
 logo_gap_min = 0.5;     // min plastic between deboss grooves (the 22 mm logo's gaps are 0.47 -> thinned 0.02/side)
-inlay_clearance = 0.15; // inlay smaller than the deboss pocket, per side, on every outline
-inlay_min = 0.45;       // inlay features thinner than this are left out (they stay as plain deboss grooves)
-inlay_efoot = 0.25;     // elephant-foot inset of the inlay's first (bed = visible) layer, per side
-inlay_efoot_h = 0.2;    // ... over this height (one layer)
 
 /* [Hidden] */
 use <../../hardware/case/branding/branding.scad>
@@ -149,20 +166,17 @@ eps = 0.01;
 // ---- fasteners (fastener standard of hardware/case/README.md) ----
 m3_insert_d = 4.0;  m3_insert_depth = 6.7;   // ruthex RX-M3x5.7
 m3_insert_len = 5.7;
-m3_clear_d = 3.4;
-screw_cap_l = 8;        // A: M3 x 8 button head, cap -> shoulders
-screw_stem_l = 8;       // B: M3 x 8 button head, stem -> top bosses
+m3_clear_d = 3.6;       // generous: the screws only have to pass
+screw_cap_l = 8;        // A: M3 x 8 button head, cap -> shoulders (4x)
+screw_stem_l = 8;       // B: M3 x 8 button head, stem -> top bosses (2x)
 ant_keep = 5;           // no metal closer than this to the PCB antenna
 
 // =====================================================================
 //  DERIVED LAYOUT
 // =====================================================================
-pocket_dp = win_t + spig_d;                  // window pocket from the cap face
-ledge = 0.6;
 barrel = mod_h - holder_h;
-bore_dp = barrel + 0.4;
-z_seat = pocket_dp + ledge + bore_dp;        // holder base rests here
-z_tip = z_seat - barrel;                     // lens tip
+z_tip = hood_d;                              // lens tip
+z_seat = z_tip + barrel;                     // holder base rests here (top of the lens boss)
 z_pf = z_seat + holder_h + tape + sd_h - cam_preload;   // CAM camera-side face (post tops)
 z_pb = z_pf + cam_t;                         // CAM back face
 z_mbf = z_pb + male_spacer + hdr_h;          // MB component face (faces down)
@@ -171,26 +185,29 @@ z_ceil = z_mbb + mb_tail + 0.45;
 H = z_ceil + top_t;
 
 mb_x1 = mb_x0 + mb_l;
-cav = [-clr, -clr, mb_x1 + usb_protr + 0.3, cam_w + clr];   // [x0, y0, x1, y1]
+cav = [-clr, -clr, mb_x1 + usb_protr + 0.4, cam_w + clr];   // [x0, y0, x1, y1]
 ox0 = cav[0] - wall;  oy0 = cav[1] - wall;  ox1 = cav[2] + wall;  oy1 = cav[3] + wall;
 yc = cam_w/2;
 
-// SD-end shoulders (cap inserts): clear of the CAM's square corner by >= 1.8 mm
+// four shoulder lobes (cap inserts A1..A4), each >= 1.8 mm clear of the cavity corner
 sh_r = m3_insert_d/2 + 1.8;
-shoulders = [[-3.8, -2.2], [-3.8, cam_w + 2.2]];
+sh_dx = 3.4;  sh_dy = 1.8;
+shoulders = [[cav[0] - sh_dx, cav[1] - sh_dy], [cav[0] - sh_dx, cav[3] + sh_dy],     // A1 SD/IO0, A2 SD/logo
+             [cav[2] + sh_dx, cav[1] - sh_dy], [cav[2] + sh_dx, cav[3] + sh_dy]];    // A3 USB/IO0, A4 USB/logo
 
 btn_x = mb_x1 - btn_from_end;
 z_btn = z_mbf - btn_h/2;
 usb_z = z_mbf - usb_hw[1]/2;
 sd_c = [ (sd_y[0] + sd_y[1])/2, z_pf - sd_h/2 ];   // [y, z] of the card mouth
-sd_open = [card_w + 3, 3.8];
+sd_open = [card_w + 3, 4.5];
 usb_open = [12.5, 8.5];
 
 boss_r = 9.5;                                // cap lens boss
 collar_h = min(2.0, holder_h - 1.0);  collar_w = 1.2;
+clip_in = holder + 2*clip_clr;               // square clip opening
 posts = [[0.2, 0.2, 2.8, 2.8], [0.2, cam_w - 2.8, 2.8, cam_w - 0.2],
          [cam_l - 3.5, 3.0, cam_l - 0.3, cam_w - 3.0]];     // [x0, y0, x1, y1], tops at z_pf
-cup_in = 4.6;  cup_w = 0.9;
+cup_in = 4.6;  cup_w = 1.2;                  // flash-LED baffle box (inside, wall)
 cup_top = z_pf - 0.9;
 
 // stem
@@ -199,17 +216,43 @@ stem_bosses = [[stem_x, yc - 10], [stem_x, yc + 10]];
 z_plb = H + boss_h - socket_d;               // plate bottom
 z_plt = z_plb + plate_t;                     // plate top = finger base
 z_bolt = z_plt + mount_hole_h;
-st_collar_z0 = H + 0.4;                         // collar bottom: 0.4 above the body top
+st_collar_z0 = H + 0.4;                      // collar bottom: 0.4 above the body top
 
-// hood / field of view
+// sunk hood / field of view: cone from the cap face up to the lens bore
 cone_a = lens_fov/2 + 5;
 function fov_r(z) = pupil_r + (z_tip - z)*tan(cone_a) + 0.3;
-hood_rin_top = fov_r(spig_d);
-hood_rin_mouth = fov_r(-hood_h);
-hood_ro = boss_r + 1.0;
+bore_r = lens_d/2 + 0.3;                     // lens barrel bore
+z_join = z_tip - (bore_r - pupil_r - 0.3)/tan(cone_a);   // cone meets the bore here
+hood_rin_mouth = fov_r(0);
+hood_rin_top = bore_r;
+
+// CAM RST channel: straight axis from the button top outward and up through cam_rst_wall
+rst_T = [cam_rst_pos[0], cam_rst_pos[1], z_pb + cam_rst_h];          // button top (paper-clip tip)
+rst_E = cam_rst_wall == "io0" ? [rst_entry, cav[1]] : cam_rst_wall == "rst" ? [rst_entry, cav[3]] : [cav[0], rst_entry];   // inner face
+rst_n = cam_rst_wall == "io0" ? [0, 1] : cam_rst_wall == "rst" ? [0, -1] : [1, 0];   // inward wall normal
+rst_h = [rst_T[0] - rst_E[0], rst_T[1] - rst_E[1]];                 // horizontal, wall -> button
+rst_L = norm(rst_h);  rst_uh = rst_h / rst_L;
+rst_Lw = wall / (rst_uh * rst_n);                                    // horizontal run through the wall
+function rst_at(d) = [rst_T[0] - d*rst_uh[0], rst_T[1] - d*rst_uh[1], rst_T[2] + d*tan(rst_a)];   // axis point d (horizontal) out from the button
+rst_in = rst_at(rst_L);              // axis leaves the inner wall face
+rst_out = rst_at(rst_L + rst_Lw);    // ... and the outer face (the hole you put the paper clip in)
+rst_v = [-rst_uh[0]*cos(rst_a), -rst_uh[1]*cos(rst_a), sin(rst_a)];  // unit axis, outward and up
+rst_len = (rst_L + rst_Lw)/cos(rst_a);                               // paper clip from the outer face to the button
+// header rows (male spacer + MB female header, full height between the boards) as [x0, y0, x1, y1]
+hdr_boxes = [for (y = [pin_y, cam_w - pin_y]) [pin_x0 - 1.27, y - 1.27, pin_x0 + (pin_n - 0.5)*pin_p, y + 1.27]];
+rst_clip_hdr = min([for (k = [0:40]) let(p = rst_at(rst_L*k/40)) for (b = hdr_boxes) rdist([p[0], p[1]], b)]);   // clip axis -> headers
+rst_clip_mb = max([for (k = [0:40]) let(p = rst_at(rst_L*k/40)) if (p[0] >= mb_x0 && p[0] <= mb_x1) p[2]]);       // highest clip point under the MB
+rst_wall_x = [min(rst_in[0], rst_out[0]) - rst_hole_d/2, max(rst_in[0], rst_out[0]) + rst_hole_d/2];           // channel's x span in the wall
+rst_label_c = [rst_out[0] - 3.3, rst_out[2] - rst_hole_d/2 - 1.2 - rst_label_h/2];   // label centre [along the wall, z]: under the hole
+rst_label_w = 2.25*rst_label_h;                                                          // approx. width of "RST" (bold)
+rst_zone_x0 = min(rst_wall_x[0], rst_label_c[0] - rst_label_w/2) - 1.5;                 // vents / grooves stop here
 
 // antenna zone (back side of the CAM, +X end)
 ant_box = [cam_l - ant_l, 0, z_pb - 1.0, cam_l, cam_w, z_pb + 1.5];
+
+// outer size (for the docs)
+outer_l = max(ox1, shoulders[2][0] + sh_r) - (shoulders[0][0] - sh_r);
+outer_w = (shoulders[1][1] + sh_r) - (shoulders[0][1] - sh_r);
 
 // =====================================================================
 //  CHECKS
@@ -229,28 +272,41 @@ assert(screw_stem_l - (plate_t - socket_d) <= m3_insert_depth - 0.3 && screw_ste
        "stem screw length vs insert hole");
 assert(H + boss_h - m3_insert_depth >= z_ceil + 0.8, "stem insert hole breaks into the cavity");
 assert(sh_r - m3_insert_d/2 >= 1.8 - 1e-6, "< 4 perimeters around the cap inserts");
-assert(min([for (s = shoulders) norm([s[0] - cav[0], s[1] - (s[1] < 0 ? cav[1] : cav[3])]) - m3_insert_d/2]) >= 1.8 - 1e-6,
+assert(min([for (s = shoulders) norm([s[0] - (s[0] < cav[0] ? cav[0] : cav[2]), s[1] - (s[1] < 0 ? cav[1] : cav[3])]) - m3_insert_d/2]) >= 1.8 - 1e-6,
        "cap insert too close to the cavity corner");
 assert(wall - roll_k*pow(1 - (H - z_ceil)/roll_d, 2) >= 2.0, "top roll leaves < 2 mm of wall at the ceiling");
-assert(hood_rin_top <= win_d/2 - 0.6, "hood spigot does not clamp the window rim (FOV too wide)");
-assert(lens_d/2 + 0.3 >= fov_r(pocket_dp), "lens bore vignettes");
-assert(z_tip - pocket_dp >= 0.5, "lens tip touches the window");
+assert(z_join > cap_t && z_join < z_tip, "hood cone does not meet the lens bore inside the boss");
+assert(boss_r - fov_r(cap_t) >= 1.6, "lens boss wall round the hood cone < 1.6 mm");
+assert(lens_xy[0] - hood_rin_mouth - ox0 >= 2, "hood mouth too close to the SD-end edge of the cap");
+assert(cone_a <= 45, "hood cone overhang > 45 deg from vertical (cap prints face down)");
 assert(0.9 < pin_y - 0.85, "MB ledge reaches the header tails");
 assert(collar_h >= 1.5, "collar too low to stop tilt");
-assert(cup_top < z_pf - 0.6, "flash cup hits the PCB");
+assert(cup_top < z_pf - 0.6, "flash baffle hits the PCB");
 assert(st_collar_z0 > H, "stem collar hits the body top");
 assert(logo_dims[1] <= H - roll_d - cap_t, "logo taller than the RST wall's flat band");
 assert(branding_depth <= wall - 1.6, "logo deboss leaves < 1.6 mm of wall");
-assert(inlay_efoot_h < branding_depth, "inlay elephant-foot layer thicker than the inlay");
+assert(sd_c[1] + sd_open[1]/2 + sd_flare < sd_c[1] + 4.6, "SD slot flare runs into its drip brow");
+assert(cam_rst_wall == "sd" || cam_rst_wall == "io0" || cam_rst_wall == "rst", "cam_rst_wall must be sd, io0 or rst");
+assert(rst_uh * rst_n > 0.3, "CAM RST channel too oblique to its wall (or the button is on the wrong side)");
+assert(rst_clip_hdr >= 0.5 + 0.3, str("CAM RST paper clip axis passes ", rst_clip_hdr, " mm from a header row (min 0.8 = clip radius + 0.3): move rst_entry"));
+assert(rst_clip_mb <= z_mbf - 1.0, "CAM RST channel hits the MB: lower rst_a or move rst_entry");
+assert(cam_rst_wall == "sd" || rst_wall_x[1] <= btn_x - 2.6 - 0.5 || rst_wall_x[0] >= btn_x + 2.6 + 0.5, "CAM RST hole runs into the MB button slot");   // (its countersink may cut the end of the button node: fine)
+assert(rst_out[2] + rst_hole_d/2/cos(rst_a) + 0.8 <= H - roll_d, "CAM RST hole reaches the top roll");
+assert(rst_out[2] + rst_hole_d/2 + 0.3 + 1.6 <= H - roll_d + 0.3, "CAM RST drip brow runs into the top roll");
+assert(!rst_label || cam_rst_wall == "sd" || rst_label_c[0] + rst_label_w/2 <= btn_x - 4.5 - 0.3, "RST label runs into the IO0 button node");
+assert(cam_rst_wall != "sd" || rst_out[2] - rst_hole_d/2/cos(rst_a) - 0.8 >= sd_c[1] + 4.6 + 2*1.8, "CAM RST hole runs into the SD brow");
+assert(cam_rst_wall != "rst" || !branding || rst_wall_x[0] >= logo_c[0] + logo_dims[0]/2 + 1, "CAM RST hole runs into the logo");
+assert(clr >= 0.4 && tol >= 0.35 && clip_clr >= 0.3 && socket_clr >= 0.3, "a sliding fit is below 0.3-0.4 mm per side");
 // [S] Tinytronics: ESP32-CAM 12 mm thick incl. headers (front pin tails -> back pin tips), without camera
 cam_overall = tail_front + cam_t + male_spacer + male_pin;
 assert(abs(cam_overall - 12) <= 0.5, str("CAM header stack ", cam_overall, " mm disagrees with the seller's 12 mm"));
 assert(male_pin <= hdr_h - 0.5, "male pins would bottom out in the MB's female headers");
-echo(str("LITE CASE: outer ", ox1 - (shoulders[0][0] - sh_r), " x ", (shoulders[1][1] + sh_r) - (shoulders[0][1] - sh_r),
-         " (SD end) / ", oy1 - oy0, " (USB end) x ", H, " mm (+ hood ", hood_h, " below, stem/mount ",
+echo(str("LITE CASE: outer ", outer_l, " x ", outer_w, " x ", H, " mm (flat lens face, hood sunk into the cap; stem/mount ",
          z_bolt + prong_r - H, " above); PCB antenna to nearest added metal ", ant_min, " mm"));
 echo(str("LITE CASE: CAM incl. headers ", cam_overall, " mm (seller: 12); z of CAM camera face ", z_pf, ", MB back ", z_mbb, ", ceiling ", z_ceil,
-         "; lens tip ", z_tip, " (window top ", pocket_dp, "); hood bore ", hood_rin_top, " -> ", hood_rin_mouth));
+         "; lens tip ", z_tip, "; hood cone mouth r ", hood_rin_mouth, " -> bore r ", bore_r, " at z ", z_join));
+echo(str("LITE CASE: CAM RST channel through the ", cam_rst_wall, " wall, ", rst_a, " deg down: outer hole at ", rst_out,
+         ", button top ", rst_T, " (", rst_len, " mm of paper clip from the outer face; clip clears the headers by ", rst_clip_hdr - 0.5, " mm)"));
 echo(str("LITE CASE: plastic over the antenna: top ", top_t, " mm (", z_ceil - ant_box[5], " mm air), walls ", wall, " mm"));
 
 // =====================================================================
@@ -259,7 +315,7 @@ echo(str("LITE CASE: plastic over the antenna: top ", top_t, " mm (", z_ceil - a
 module rrect(x0, y0, x1, y1, r) hull() for (x = [x0 + r, x1 - r], y = [y0 + r, y1 - r]) translate([x, y]) circle(r = r);
 function rdist(p, b) = let(dx = max(b[0] - p[0], 0, p[0] - b[2]), dy = max(b[1] - p[1], 0, p[1] - b[3])) sqrt(dx*dx + dy*dy);
 
-// plan outline: rounded box + two SD-end shoulders, concave corners filleted
+// plan outline: rounded box + four corner shoulders, concave corners filleted
 module plan2d() offset(r = -fil) offset(r = fil) union() {
     rrect(ox0, oy0, ox1, oy1, pod_r);
     for (s = shoulders) translate(s) circle(r = sh_r, $fn = 40);
@@ -311,13 +367,15 @@ module seg2d(p, q, rp, rq) hull() {
 }
 // vent zone on the IO0 (Y-) wall [x0, z0, x1, z1]: from just above the cap lip up to the MB
 // (inner end of every channel stays under the MB ledges and clear of the IO0 slot)
-vzones = [[2, 3.0, btn_x - 5.5, z_mbb + mb_gap - 0.1 - vent_s]];
+vzones = [[2, cap_t + lip_h + 1.0, cam_rst_wall == "io0" ? min(btn_x - 5.5, rst_zone_x0) : btn_x - 5.5, z_mbb + mb_gap - 0.1 - vent_s]];   // (stops short of the CAM RST channel)
 vsegs_l = lvsegs(vzones);
 logo_dims = trellis_badge_dims(branding_logo_h, 6, "row", false);
 logo_c = [15, (cap_t + H - roll_d)/2];        // [x, z] on the RST (Y+) wall
 module wall_ko2d(right) {
-    translate([-30, -10]) square([32, 60]);                           // shoulders
-    translate([btn_x - 5.5, -10]) square([11, 60]);                    // button node
+    translate([-30, -10]) square([32, 80]);                           // shoulders
+    translate([btn_x - 5.5, -10]) square([11, 80]);                    // button node
+    if (right == (cam_rst_wall == "rst") && cam_rst_wall != "sd")      // CAM RST hole
+        translate([rst_zone_x0, rst_label_c[1] - rst_label_h]) square([rst_wall_x[1] - rst_zone_x0 + 1, 40]);
     if (right && branding) translate([logo_c[0] - logo_dims[0]/2 - 2, logo_c[1] - logo_dims[1]/2 - 2])
         square([logo_dims[0] + 4, logo_dims[1] + 4]);
 }
@@ -326,6 +384,7 @@ module grooves2d(right) difference() {
         for (k = [0:len(v[1]) - 2]) let(p = v[1][k], q = v[1][k+1], f = v[0] == 0 ? 0.45 : 0.2)
             seg2d(p, q, p[2]*f, q[2]*f);
     wall_ko2d(right);
+    translate([-50, -50]) square([200, 50 + cap_t + 0.6]);              // keep the grooves off the bottom edge
 }
 // 2D [x, z] pattern -> cutter through the Y- wall (right: mirrored about y = yc), inner end higher by k/mm
 module ywall_cut(depth, k, right) {
@@ -353,8 +412,9 @@ echo(str("LITE CASE: vents -- side (IO0 wall, 45 deg leaf channels) ", segs_area
 // =====================================================================
 //  BODY
 // =====================================================================
+node_in = 0.3;           // node ellipsoid centre this far inside the wall face (crosses it at an angle: clean union)
 module node(right) {     // outward ridge over a button slot
-    y_out = right ? oy1 : oy0;  s = right ? 1 : -1;
+    s = right ? 1 : -1;  y_out = (right ? oy1 : oy0) - s*node_in;
     hull() {
         translate([btn_x, y_out, cap_t]) scale([4.5, 1.1, 1]) cylinder(r = 1, h = eps, $fn = 32);
         translate([btn_x, y_out, H - roll_d - 2.5]) scale([4.5, 1.1, 2.5]) sphere(r = 1, $fn = 24);
@@ -375,15 +435,42 @@ module cable_clip() {
         translate([cx, yc - cable_d*0.375]) square([ro + 1, cable_d*0.75]);
     }
 }
+// open microSD slot through the SD-end wall, with a 45 deg flare round its outer edge
+module sd_slot() {
+    x_slot(ox0 - 2, cav[0] + 0.5, sd_c[0], sd_c[1], sd_open[0], sd_open[1]);
+    hull() {
+        x_slot(ox0 + sd_flare, ox0 + sd_flare + eps, sd_c[0], sd_c[1], sd_open[0], sd_open[1]);
+        x_slot(ox0 - 1, ox0 + eps, sd_c[0], sd_c[1], sd_open[0] + 2*sd_flare, sd_open[1] + 2*sd_flare, 1.2 + sd_flare);
+    }
+}
+// orient +Z along the channel axis (outward and up)
+module rst_dir() rotate([0, acos(rst_v[2]), atan2(rst_v[1], rst_v[0])]) children();
+// "RST" label (debossed, reads upright with the lens down) and a small drip brow over the hole
+module rst_label_cut() if (rst_label && cam_rst_wall != "sd") {
+    right = cam_rst_wall == "rst";  yw = right ? oy1 : oy0;
+    translate([rst_label_c[0], yw - (right ? 1 : -1)*0.6, rst_label_c[1]]) rotate([90, 0, right ? 180 : 0])   // 0.6 deep, extruded outward
+        linear_extrude(0.6 + 1) text("RST", size = rst_label_h, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
+}
+module rst_brow() if (cam_rst_wall != "sd") {
+    right = cam_rst_wall == "rst";  yw = right ? oy1 : oy0;  sgn = right ? 1 : -1;  w = 6;
+    zb = rst_out[2] + rst_hole_d/2 + 0.3;
+    translate([rst_out[0] - w/2, yw, zb]) rotate([90, 0, 90]) linear_extrude(w)
+        polygon([[-sgn*0.2, 0], [sgn*0.8, 0.8], [-sgn*0.2, 1.6]]);
+}
+module rst_channel() {
+    translate(rst_in) rst_dir() translate([0, 0, -1.5]) cylinder(d = rst_hole_d, h = rst_Lw/cos(rst_a) + 4, $fn = 16);
+    translate(rst_out) rst_dir() translate([0, 0, -1.2]) cylinder(d1 = rst_hole_d - 0.3, d2 = rst_hole_d + 2.6, h = 1.3 + 0.01, $fn = 24);   // starts inside the channel: no coincident ring
+}
 module body() {
     difference() {
         union() {
             shell_solid();
             for (r = [false, true]) node(r);
-            for (b = stem_bosses) translate([b[0], b[1], H - 1]) cylinder(r = 4.2, h = boss_h + 1);
-            brow(ox0, -1, sd_c[0], sd_open[0] + 4, sd_c[1] + 4.6);          // over the SD door head
+            for (b = stem_bosses) translate([b[0], b[1], H - 1]) cylinder(r = boss_or, h = boss_h + 1);
+            brow(ox0, -1, sd_c[0], sd_open[0] + 2*sd_flare + 4, sd_c[1] + 4.6);   // over the open SD slot
             brow(ox1, 1, yc, usb_open[0] + 4, usb_z + usb_open[1]/2 + 0.3, 1.1, 1.8);   // embedded: the top roll starts here  // over the USB plug
             cable_clip();
+            rst_brow();
         }
         // cavity
         translate([cav[0], cav[1], cap_t - 1]) cube([cav[2] - cav[0], cav[3] - cav[1], z_ceil - cap_t + 1]);
@@ -391,20 +478,20 @@ module body() {
         // [S] MB RST is dead on Tinytronics shields; the CAM's own RST faces the MB between the boards
         // and cannot be reached from a wall -> reset = USB power cycle (see README).
         for (r = [false, true]) {
-            y0 = r ? cav[3] - eps : cav[1] - btn_protr - 0.3;
-            translate([btn_x - 2.6, y0, cap_t - 1]) cube([5.2, btn_protr + 0.3 + eps, z_btn + 2.5 - cap_t + 1]);
+            y0 = r ? cav[3] - eps : cav[1] - btn_protr - 0.4;
+            translate([btn_x - 2.6, y0, cap_t - 1]) cube([5.2, btn_protr + 0.4 + eps, z_btn + 2.5 - cap_t + 1]);
             translate([btn_x, r ? cav[3] : cav[1], z_btn]) rotate([r ? -90 : 90, 0, 0]) {
                 cylinder(d = pin_hole_d, h = 10, $fn = 16);
-                translate([0, 0, wall + 1.1 - 1.2]) cylinder(d1 = pin_hole_d, d2 = 4.5, h = 1.6, $fn = 24);
+                translate([0, 0, wall + 1.1 - node_in - 1.2]) cylinder(d1 = pin_hole_d, d2 = 4.5, h = 1.6, $fn = 24);
             }
         }
-        // SD slot (door), USB opening
-        x_slot(ox0 - 2, cav[0] + 0.5, sd_c[0], sd_c[1], sd_open[0], sd_open[1]);
+        // CAM RST channel (angled, paper clip) with a countersink at the outer face, and its label
+        rst_channel();
+        rst_label_cut();
+        // open SD slot, USB opening
+        sd_slot();
         x_slot(cav[2] - 0.5, ox1 + 2, yc, usb_z, usb_open[0], usb_open[1], 2.0);
-        // cap hook groove in the USB-end wall (45 deg roof: prints without support)
-        translate([0, yc + 9.5, 0]) rotate([90, 0, 0]) linear_extrude(19)
-            polygon([[cav[2] - eps, cap_t + 0.3], [cav[2] + 1.0, cap_t + 0.3], [cav[2] + 1.0, cap_t + 1.1], [cav[2] - eps, cap_t + 2.1]]);
-        // inserts: A = cap (shoulders, from below), B = stem (top bosses, from above)
+        // inserts: A1-A4 = cap (four shoulders, from below), B1, B2 = stem (top bosses, from above)
         for (s = shoulders) translate([s[0], s[1], cap_t - eps]) cylinder(d = m3_insert_d, h = m3_insert_depth + eps);
         for (b = stem_bosses) translate([b[0], b[1], H + boss_h - m3_insert_depth]) cylinder(d = m3_insert_d, h = m3_insert_depth + 1);
         // leaf vents (IO0 wall) and vein texture (both walls)
@@ -425,17 +512,21 @@ module body_g() if (body_stl != "") translate([0, 0, cap_t]) import(body_stl); e
 // logo, 2D: the shared mark drawn at 28 (no warning) and scaled; grooves thinned so gaps >= logo_gap_min
 module logo2d_raw() scale(branding_logo_h/28) trellis_badge_2d(28, 6, "row", false);
 module logo2d_pocket() offset(delta = -max(0, (logo_gap_min - 0.6*branding_logo_h/28)/2)) logo2d_raw();
-module logo2d_inlay() offset(r = inlay_min/2) offset(r = -inlay_min/2) offset(delta = -inlay_clearance) logo2d_pocket();
-module logo2d_inlay_thin() difference() { logo2d_inlay(); offset(r = inlay_min/2 + inlay_efoot) offset(r = -(inlay_min/2 + inlay_efoot)) logo2d_inlay(); }
-module logo2d_inlay_first() union() { offset(delta = -inlay_efoot) logo2d_inlay(); offset(delta = -0.05) logo2d_inlay_thin(); }
 module logo_place() translate([logo_c[0], oy1, logo_c[1]]) multmatrix([[-1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]]) children();
 
 // =====================================================================
-//  CAP
+//  CAP  (lens face with the sunk hood; 4 x M3 into A1-A4)
 // =====================================================================
 module lip2d(g) difference() {
     translate([cav[0] + tol - g, cav[1] + tol - g]) square([cav[2] - cav[0] - 2*tol + 2*g, cav[3] - cav[1] - 2*tol + 2*g]);
     translate([cav[0] + tol + lip_t, cav[1] + tol + lip_t]) square([cav[2] - cav[0] - 2*tol - 2*lip_t, cav[3] - cav[1] - 2*tol - 2*lip_t]);
+}
+// hood: field-of-view cone (+5 deg margin) from the cap face up to the lens bore, then the bore
+module hood_void() translate([lens_xy[0], lens_xy[1], 0]) {
+    translate([0, 0, -1]) cylinder(r1 = fov_r(-1), r2 = bore_r, h = z_join + 1, $fn = 72);
+    translate([0, 0, z_join - eps]) cylinder(r = bore_r, h = z_seat - z_join + 1, $fn = 48);
+    // 0.4 mm 45 deg chamfer at the mouth (elephant foot, clean edge)
+    translate([0, 0, -eps]) cylinder(r1 = hood_rin_mouth + 0.4, r2 = hood_rin_mouth - 0.4*tan(cone_a) - 0.1, h = 0.4 + eps, $fn = 72);
 }
 module cap() {
     difference() {
@@ -444,64 +535,36 @@ module cap() {
             linear_extrude(0.2) offset(delta = -0.3) plan2d();
             translate([0, 0, 0.2]) linear_extrude(0.2) offset(delta = -0.15) plan2d();
             translate([0, 0, 0.4]) linear_extrude(cap_t - 0.4) plan2d();
-            // lip inside the body walls + hook at the USB end
+            // lip inside the body walls (all round, 0.4 clear of the walls)
             translate([0, 0, cap_t - eps]) linear_extrude(lip_h + eps) lip2d(0);
-            xl = cav[2] - tol - lip_t + 0.2;
-            translate([0, yc + 8.5, 0]) rotate([90, 0, 0]) linear_extrude(17)
-                polygon([[xl, cap_t + 0.4], [cav[2] + 0.8, cap_t + 0.4], [cav[2] + 0.8, cap_t + 0.9], [xl, cap_t + lip_h]]);
-            // lens boss + square clip (collar) with a lead-in
+            // lens boss (holds the sunk hood) + square clip (collar) with a lead-in
             translate([lens_xy[0], lens_xy[1], 0]) cylinder(r = boss_r, h = z_seat, $fn = 64);
             translate([lens_xy[0], lens_xy[1], z_seat - eps]) difference() {
-                translate([-holder/2 - 0.15 - collar_w, -holder/2 - 0.15 - collar_w, 0])
-                    cube([holder + 0.3 + 2*collar_w, holder + 0.3 + 2*collar_w, collar_h + eps]);
-                translate([0, 0, -1]) linear_extrude(collar_h + 2) square(holder + 0.3, center = true);
-                translate([0, 0, collar_h - 0.6]) linear_extrude(0.6 + eps, scale = (holder + 1.5)/(holder + 0.3))
-                    square(holder + 0.3, center = true);
+                translate([-clip_in/2 - collar_w, -clip_in/2 - collar_w, 0])
+                    cube([clip_in + 2*collar_w, clip_in + 2*collar_w, collar_h + eps]);
+                translate([0, 0, -1]) linear_extrude(collar_h + 2) square(clip_in, center = true);
+                translate([0, 0, collar_h - 0.6]) linear_extrude(0.6 + eps, scale = (clip_in + 1.2)/clip_in)
+                    square(clip_in, center = true);
             }
-            // board posts (tops = the CAM's camera-side face) with flared feet
+            // board posts (tops = the CAM's camera-side face) with tapered feet (they are 13.5 mm tall)
             intersection() {
                 for (b = posts) hull() {
                     translate([b[0], b[1], cap_t - eps]) cube([b[2] - b[0], b[3] - b[1], z_pf - cap_t + eps]);
-                    translate([b[0] - 1, b[1] - 1, cap_t - eps]) cube([b[2] - b[0] + 2, b[3] - b[1] + 2, 1]);
+                    translate([b[0] - 1.6, b[1] - 1.6, cap_t - eps]) cube([b[2] - b[0] + 3.2, b[3] - b[1] + 3.2, 1]);
                 }
-                translate([cav[0] + tol, cav[1] + tol, 0]) cube([cav[2] - cav[0] - 2*tol, cav[3] - cav[1] - 2*tol, 50]);
+                translate([cav[0] + tol + 0.05, cav[1] + tol + 0.05, 0]) cube([cav[2] - cav[0] - 2*tol - 0.1, cav[3] - cav[1] - 2*tol - 0.1, 50]);
             }
-            // flash-LED cup (the body wall closes its +Y side)
+            // flash-LED baffle: a box round the LED on the solid plate (no hole), the body wall closes its +Y side
             translate([0, 0, cap_t - eps]) linear_extrude(cup_top - cap_t + eps) difference() {
                 translate([cup_box[0], cup_box[1]]) square([cup_box[2] - cup_box[0], cup_box[3] - cup_box[1]]);
                 translate([flash_xy[0] - cup_in/2, flash_xy[1] - cup_in/2]) square([cup_in, cup_in + 10]);
             }
         }
-        // window pocket (hood spigot + window), lens bore through ledge and boss
-        translate([lens_xy[0], lens_xy[1], -1]) cylinder(d = win_d + 0.4, h = pocket_dp + 1, $fn = 64);
-        translate([lens_xy[0], lens_xy[1], -eps]) cylinder(d1 = win_d + 1.2, d2 = win_d + 0.4, h = 0.4, $fn = 64);
-        translate([lens_xy[0], lens_xy[1], pocket_dp - eps]) cylinder(d = lens_d + 0.6, h = z_seat, $fn = 48);
-        // cap screws (A), light-pipe hole, leaflet vents
+        hood_void();
+        // cap screws (A1-A4), leaflet vents
         for (s = shoulders) translate([s[0], s[1], -1]) cylinder(d = m3_clear_d, h = cap_t + 2);
-        translate([flash_xy[0], flash_xy[1], -1]) cylinder(d = 3.0, h = z_pf, $fn = 24);
         translate([0, 0, -1]) linear_extrude(cap_t + 2) for (g = cap_segs) seg2d(g[0], g[1], g[2], g[3]);
     }
-}
-
-// =====================================================================
-//  HOOD  (petal / calyx anti-glare hood; spigot clamps the window)
-// =====================================================================
-module calyx2d() offset(r = -0.8) offset(r = 0.8) union() {
-    circle(r = hood_fl_r, $fn = 96);
-    for (i = [0:5]) rotate(i*60 + 30) translate([hood_fl_r, 0]) circle(r = hood_lobe_r, $fn = 32);
-}
-module hood() translate([lens_xy[0], lens_xy[1], 0]) difference() {
-    union() {
-        cylinder(d = win_d + 0.4 - 2*hood_fit, h = spig_d - 0.05, $fn = 64);
-        translate([0, 0, -hood_h]) cylinder(r1 = hood_ro - 0.6, r2 = hood_ro, h = hood_h, $fn = 72);
-        // calyx: flat lobed flange at the mouth (bed face) + 45 deg fillet up to the hood wall
-        translate([0, 0, -hood_h]) linear_extrude(hood_fl_t) calyx2d();
-        translate([0, 0, -hood_h + hood_fl_t - 0.05]) cylinder(r1 = hood_fl_r - 0.3, r2 = hood_ro - 0.65, h = hood_fl_r - hood_ro + 0.35, $fn = 90);
-    }
-    // field-of-view cone (+5 deg margin)
-    translate([0, 0, -hood_h - eps]) cylinder(r1 = hood_rin_mouth, r2 = hood_rin_top, h = hood_h + spig_d + 2*eps, $fn = 64);
-    // sepal grooves between the lobes, above the fillet
-    for (i = [0:5]) rotate(i*60) translate([hood_ro + 0.15, 0, -hood_h + hood_fl_t + hood_fl_r - hood_ro + 0.6]) cylinder(r = 0.5, h = hood_h, $fn = 12);
 }
 
 // =====================================================================
@@ -550,45 +613,15 @@ module stem() {
                 finger_place(yc - 20) linear_extrude(40) finger_2d();
             }
         }
-        // sockets over the body bosses, screw holes (teardrops point to +X = up in print)
+        // sockets over the body bosses (0.4 clear per side), screw holes (teardrops point to +X = up in print)
         for (b = stem_bosses) {
-            translate([b[0], b[1], z_plb - eps]) teardrop_z(8.8, socket_d + eps);
+            translate([b[0], b[1], z_plb - eps]) teardrop_z(2*(boss_or + socket_clr), socket_d + eps);
             translate([b[0], b[1], z_plb - 1]) teardrop_z(m3_clear_d, plate_t + 2);
         }
         // leaf veins (0.4 mm grooves) leaving the midrib (fingers) toward the margin
         for (s = [-1, 1], t = [-10, -2, 6]) translate([stem_x + t, yc + s*6.2, z_plt - 0.4])
             rotate(s*35) translate([0, -0.35, 0]) cube([9 - abs(t)*0.25, 0.7, 1]);
     }
-}
-
-// =====================================================================
-//  SMALL PARTS
-// =====================================================================
-module door() {   // SD-slot plug: pull the tab, push the card with a fingernail
-    w = sd_open[0] - 0.3;  h = sd_open[1] - 0.3;
-    x_slot(ox0 - eps, cav[0] - 0.05, sd_c[0], sd_c[1], w, h, 1.05);
-    for (dz = [-1, 1]) translate([ox0 + 0.6, sd_c[0] - (w - 4)/2, sd_c[1] + dz*h/2 - 0.15]) cube([1.2, w - 4, 0.3]);  // friction beads
-    zt = sd_c[1] - h/2 - 3.5;
-    difference() {
-        hull() {
-            x_slot(ox0 - 1.4, ox0 + eps, sd_c[0], sd_c[1], w + 4, h + 3.6, 2.0);
-            translate([ox0 - 1.4, sd_c[0], zt]) rotate([0, 90, 0]) cylinder(r = 2.6, h = 1.4 + eps, $fn = 32);
-        }
-        translate([ox0 - 2, sd_c[0], zt]) rotate([0, 90, 0]) cylinder(d = 2.4, h = 3, $fn = 20);   // pull hole
-    }
-}
-module plug() {   // flash-LED plug (opaque) or light pipe (clear PETG)
-    translate([flash_xy[0], flash_xy[1], 0]) {
-        translate([0, 0, -1.2]) cylinder(d = 6, h = 1.2, $fn = 32);
-        cylinder(d = 2.85, h = cup_top - 0.4, $fn = 20);
-    }
-}
-module window_disc() translate([lens_xy[0], lens_xy[1], pocket_dp - win_t]) cylinder(d = win_d, h = win_t, $fn = 96);
-// inlay: the pocket shrunk by inlay_clearance, features < inlay_min dropped; first (bed = visible) layer
-// inset by inlay_efoot against elephant foot (thin features only 0.05, so nothing floats on layer 2)
-module inlay() if (branding) logo_place() {
-    translate([0, 0, -branding_depth]) linear_extrude(branding_depth - inlay_efoot_h + eps) logo2d_inlay();
-    translate([0, 0, -inlay_efoot_h]) linear_extrude(inlay_efoot_h) logo2d_inlay_first();
 }
 
 // =====================================================================
@@ -619,6 +652,7 @@ module boards() {
     bx(mb_x1 - 5.5, yc - usb_hw[0]/2, z_mbf - usb_hw[1], mb_x1 + usb_protr, yc + usb_hw[0]/2, z_mbf, "Silver");
     bx(btn_x - 2, -btn_protr, z_mbf - btn_h, btn_x + 2, 2.5, z_mbf, "White");
     bx(btn_x - 2, mb_w - 2.5, z_mbf - btn_h, btn_x + 2, mb_w + btn_protr, z_mbf, "White");
+    color("White") translate([cam_rst_pos[0] - 1.5, cam_rst_pos[1] - 1.5, z_pb]) cube([3, 3, cam_rst_h]);   // CAM RST button
     // micro-USB plug
     color("Gray") translate([ox1, yc - 5.25, usb_z - 3.5]) cube([16, 10.5, 7]);
     color("Black") translate([ox1 + 16, yc, usb_z]) rotate([0, 90, 0]) cylinder(d = cable_d, h = 12);
@@ -634,16 +668,9 @@ module shell_col(c) color(xray ? concat(c, [0.35]) : c) children();
 module ccut() if (cutaway) intersection() { children(); translate([-50, lens_xy[1], -50]) cube([200, 100, 200]); } else children();
 module assembly(e) {
     ccut() shell_col(c_body) body_g();
-    translate([0, 0, -2*e]) {
-        ccut() shell_col(c_cap) cap();
-        translate([0, 0, -e/3]) color([0.3, 0.5, 0.3]) plug();
-    }
-    translate([0, 0, -2.6*e]) color([0.7, 0.85, 1, 0.6]) window_disc();
-    translate([0, 0, -3.2*e]) ccut() color([0.35, 0.55, 0.35]) hood();
+    translate([0, 0, -2*e]) ccut() shell_col(c_cap) cap();
     translate([0, 0, -1.1*e]) ccut() boards();
     translate([0, 0, 1.2*e]) ccut() shell_col(c_stem) stem();
-    translate([-e, 0, 0]) color([0.4, 0.6, 0.4]) door();
-    if (branding) translate([0, e/2, 0]) color([47, 143, 70]/255) inlay();
 }
 // 2D slice at the lens plane, laid flat in (x, z)
 module sl(c, dz = 0) color(c) translate([0, 0, dz]) linear_extrude(0.1)
@@ -654,29 +681,21 @@ if (part == "assembly") assembly(explode);
 else if (part == "exploded") assembly(explode > 0 ? explode : 18);
 else if (part == "body") { if (print_orient) translate([0, 0, -cap_t]) body(); else body(); }
 else if (part == "cap") cap();
-else if (part == "hood") { if (print_orient) translate([0, 0, hood_h]) hood(); else hood(); }
 else if (part == "stem") { if (print_orient) translate([0, 0, -(stem_x + leaf_flat)]) rotate([0, -90, 0]) stem(); else stem(); }
-else if (part == "door") { if (print_orient) translate([0, 0, -(ox0 - 1.4)]) rotate([0, -90, 0]) door(); else door(); }
-else if (part == "plug") { if (print_orient) translate([0, 0, 1.2]) plug(); else plug(); }
-else if (part == "window") { if (print_orient) translate([0, 0, win_t - pocket_dp]) window_disc(); else window_disc(); }
-else if (part == "inlay") { if (print_orient) rotate([-90, 0, 0]) translate([0, -oy1, 0]) inlay(); else inlay(); }
 else if (part == "section") {
     sl(c_body) body_g();
     sl(c_cap, 0.02) cap();
-    sl([0.35, 0.55, 0.35], 0.02) hood();
     sl(c_stem, 0.02) stem();
-    sl([0.7, 0.85, 1], 0.03) window_disc();
     sl("ForestGreen", 0.05) boards();
     label("Trellis-CAM Lite: section at the lens axis (Y = 13.5), seen from the IO0 side", -8, H + 16, 2);
     label("stem saddle (fingers are either side of this plane)", 0, z_plt + 1.5, 1.4);
-    label("SD door", ox0 - 13, sd_c[1] - 0.6);
+    label("open SD slot", ox0 - 17, sd_c[1] - 0.6);
     label("micro-USB + plug", ox1 + 1, usb_z + 5.5);
     label("MB shield", 14, z_mbb + 0.5, 1.2);
     label("ESP32-CAM", 3, z_pb + 0.4, 1.2);
     label("antenna zone", cam_l - ant_l - 1, z_pb + 2.2, 1.2);
     label("OV2640 in clip", lens_xy[0] + 6.5, z_seat + 0.5, 1.2);
-    label("window", lens_xy[0] + 10, 0.5, 1.2);
-    label("petal hood", lens_xy[0] - 4, -hood_h - 3, 1.6);
-    label("cap: 2 x M3 (A) + hook", 20, -3.5, 1.6);
+    label("hood cone (sunk into the cap)", lens_xy[0] - 14, -3.5, 1.6);
+    label("cap: 4 x M3 (A1-A4)", 30, -3.5, 1.6);
     label("board post", cam_l - 6, z_pf - 4, 1.2);
 }
