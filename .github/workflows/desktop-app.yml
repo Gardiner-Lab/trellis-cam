@@ -1,5 +1,6 @@
 # Builds the Trellis Cam desktop app for macOS, Windows and Linux.
-# Runs by hand (Actions > Desktop app > Run workflow) and on tags named app-v*.
+# Runs by hand (Actions > Desktop app > Run workflow), on tags named app-v*, and on pushes to
+# the desktop-app branch.
 # The builds are PUBLIC builds: no add-ons, no models (desktop/packaging/README.md). The check
 # step fails the job before anything is uploaded if a build contains something private.
 name: Desktop app
@@ -8,6 +9,8 @@ on:
   workflow_dispatch:
   push:
     tags: ["app-v*"]
+    # Until this file is on main, "Run workflow" is not offered: build on pushes to the app's branch.
+    branches: ["desktop-app"]
 
 permissions:
   contents: read
