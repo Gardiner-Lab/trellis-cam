@@ -24,7 +24,8 @@ of this repository. The workflow here never sets those variables.
 
 - The apps are not signed: macOS asks to confirm on first start (right-click, Open), Windows
   shows SmartScreen. Signing needs the lab's Apple and Windows certificates.
-- No app icon yet.
+- The icon is in `icon/`: `trellis-cam.svg` is the drawing, `trellis-cam.png` its 1024 px render, and
+  `python packaging/icon/make_icon.py` (needs Pillow) rebuilds the `.icns` and `.ico` from the PNG.
 - Windows and Linux builds are made by the workflow and have not been tried by hand.
 - Linux needs GTK or Qt for the window (`pywebview[gtk]` or `pywebview[qt]`); without it start
   the app with `--browser`.

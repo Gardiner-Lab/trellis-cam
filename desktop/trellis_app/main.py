@@ -77,6 +77,16 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def window_icon() -> str | None:
+    """The PNG for the window's icon on Linux; macOS and Windows take theirs from the packaged program."""
+    if not sys.platform.startswith("linux"):
+        return None
+    here = Path(getattr(sys, "_MEIPASS", "")) / "icon" if getattr(sys, "frozen", False) \
+        else Path(__file__).resolve().parent.parent / "packaging" / "icon"
+    png = here / "trellis-cam.png"
+    return str(png) if png.is_file() else None
+
+
 class Server:
     """The dashboard for one library folder, served in a background thread."""
 
@@ -140,7 +150,11 @@ class App:
             pass
         self.window = webview.create_window(settings.APP_NAME, self.server.url, width=1440, height=920,
                                             min_size=(900, 600))
-        webview.start()
+        icon = window_icon()
+        try:
+            webview.start(icon=icon) if icon else webview.start()
+        except TypeError:  # an older pywebview without the icon argument
+            webview.start()
 
     def run_browser(self, open_browser: bool = True) -> None:
         print(f"{settings.APP_NAME} {__version__}: library {self.server.app.config['LIBRARY'].root}")

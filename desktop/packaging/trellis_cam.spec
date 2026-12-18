@@ -46,14 +46,18 @@ hook.write_text("import os\nos.environ.setdefault('TRELLIS_BUNDLED_ADDONS', %r)\
     f"name={NAME}\nversion={__version__}\naddons={','.join(addons)}\n", encoding="utf-8")
 datas += [(str(build_dir / "BUILD_INFO.txt"), ".")]
 
+ICONS = Path(SPECPATH) / "icon"                          # made by icon/make_icon.py
+ICON = str(ICONS / {"darwin": "trellis-cam.icns", "win32": "trellis-cam.ico"}.get(sys.platform, "trellis-cam.png"))
+datas += [(str(ICONS / "trellis-cam.png"), "icon")]      # the window's icon on Linux
+
 a = Analysis([str(Path(SPECPATH) / "trellis_cam_app.py")], pathex=[str(DESKTOP)] + addon_paths, datas=datas,
              hiddenimports=hidden, runtime_hooks=[str(hook)],
              excludes=["tkinter", "matplotlib", "IPython", "pytest"], noarchive=False)
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, console=False, upx=False,
-          target_arch=None)
+          target_arch=None, icon=None if sys.platform.startswith("linux") else ICON)
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME, upx=False)
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name=NAME + ".app", bundle_identifier="nl.gardinerlab.trelliscam", version=__version__,
+    app = BUNDLE(coll, name=NAME + ".app", icon=ICON, bundle_identifier="nl.gardinerlab.trelliscam", version=__version__,
                  info_plist={"NSHighResolutionCapable": True, "CFBundleShortVersionString": __version__,
                              "CFBundleDisplayName": NAME})
