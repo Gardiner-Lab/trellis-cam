@@ -110,6 +110,54 @@ class ImporterTest(Base):
         self.assertFalse((self.library / "camA").exists())
 
 
+class OtherCameraTest(Base):
+    """Photos named TIMELAPSE_0001.JPG: imported under names made from their capture time."""
+
+    def card(self, n=3, exif=True):
+        from PIL import Image
+        folder = self.root / "card" / "DCIM" / "TIMELAPSE" / "001_0004"
+        folder.mkdir(parents=True)
+        for i in range(n):
+            im = Image.new("RGB", (32, 24), (10 * i, 120, 60))
+            if exif:
+                e = Image.Exif()
+                e[272] = "AC003"
+                e[306] = f"2026:12:08 15:19:{55 if i < 2 else 56}"   # the first two in the same second
+                im.save(folder / f"TIMELAPSE_{i + 1:04d}.JPG", exif=e)
+            else:
+                im.save(folder / f"TIMELAPSE_{i + 1:04d}.JPG")
+        return folder
+
+    def test_a_chosen_folder_of_another_camera_is_offered_and_renamed(self):
+        folder = self.card()
+        for chosen in (folder, self.root / "card"):
+            found = [s for s in importer.sources(self.library, extra=[chosen]) if s["path"] == str(folder.resolve())]
+            self.assertEqual([(s["name"], s["photos"], s["new_files"], s["rename"]) for s in found],
+                             [("001_0004", 3, 3, True)])
+        job = importer.Importer().start(folder, self.library, wait=True)
+        self.assertEqual((job.status, job.copied, job.renamed, job.undated, job.problems), ("done", 3, 3, 0, []))
+        names = sorted(p.name for p in (self.library / "001_0004").iterdir() if not p.name.startswith("."))
+        self.assertEqual(names, ["AC003_20261208T151955.jpg", "AC003_20261208T151955_2.jpg", "AC003_20261208T151956.jpg"])
+        self.assertEqual(sorted(p.name for p in folder.iterdir()),                    # the originals are untouched
+                         ["TIMELAPSE_0001.JPG", "TIMELAPSE_0002.JPG", "TIMELAPSE_0003.JPG"])
+        again = importer.Importer().start(folder, self.library, wait=True)               # nothing is copied twice
+        self.assertEqual((again.copied, again.skipped), (0, 3))
+        self.assertEqual(importer.describe(folder, self.library)["new_files"], 0)
+        from trellis_dashboard.library import find_datasets
+        self.assertIn("001_0004", [d.name for d in find_datasets(self.library)])          # the dashboard shows it
+
+    def test_a_photo_without_a_capture_time_gets_the_files_date(self):
+        folder = self.card(n=1, exif=False)
+        os.utime(folder / "TIMELAPSE_0001.JPG", (1796742000, 1796742000))
+        job = importer.Importer().start(folder, self.library, wait=True)
+        self.assertEqual((job.copied, job.undated), (1, 1))
+        (name,) = [p.name for p in (self.library / "001_0004").iterdir() if not p.name.startswith(".")]
+        self.assertRegex(name, r"^001-0004_\d{8}T\d{6}\.jpg$")
+
+    def test_trellis_cam_folders_are_not_renamed(self):
+        self.assertFalse(importer.is_foreign(self.camera(self.stick / "camA")))
+
+
 class RoutesTest(Base):
     def app(self, shell: Shell = None):
         app = create_app(self.library, warm=False, addons=["trellis_app.shell"])

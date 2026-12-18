@@ -15,7 +15,7 @@
   .app-source:last-child { border-bottom: 0; }
   .app-source .what { flex: 1; min-width: 0; }
   .app-source .what b { display: block; }
-  .app-source .what span { font-size: 12px; color: var(--text-2, #666); overflow-wrap: anywhere; }
+  .app-source .what span { display: block; font-size: 12px; color: var(--text-2, #666); overflow-wrap: anywhere; }
   .app-bar { height: 8px; border-radius: 99px; background: var(--surface-2, #8882); overflow: hidden; margin: 10px 0 6px; }
   .app-bar i { display: block; height: 100%; width: 0; background: var(--accent, #2a7); transition: width .3s; }
   .app-note { font-size: 12px; color: var(--text-2, #666); }
@@ -42,7 +42,8 @@
     const state = s.new_files === 0 ? "everything is already in the library"
       : `${plural(s.new_files, "new file")} to copy (${fmtBytes(s.new_bytes)})${s.exists ? ", the rest is already in the library" : ""}`;
     return h("div", { class: "app-source" },
-      h("div", { class: "what" }, h("b", null, s.name), h("span", null, `${plural(s.photos, "photo")} ${where} · ${state}`)),
+      h("div", { class: "what" }, h("b", null, s.name), h("span", null, `${plural(s.photos, "photo")} ${where} · ${state}`),
+        s.rename ? h("span", null, "From another camera: the copies are named by the time each photo was taken. The originals are not changed.") : null),
       h("button", { class: s.new_files ? "primary" : "", disabled: s.new_files === 0, onclick: () => start(s) },
         s.new_files ? "Import" : "Up to date"));
   }
@@ -94,7 +95,9 @@
       if (job.status === "running") {
         line = `Copying ${job.name}: ${job.done_files} of ${job.total_files} files (${fmtBytes(job.done_bytes)} of ${fmtBytes(job.total_bytes)})`;
       } else if (job.status === "done") {
-        line = `${job.name}: ${plural(job.copied, "file")} copied, ${job.skipped} already there.`;
+        line = `${job.name}: ${plural(job.copied, "file")} copied, ${job.skipped} already there.`
+          + (job.renamed ? ` ${plural(job.renamed, "photo")} named by capture time.` : "")
+          + (job.undated ? ` ${plural(job.undated, "photo")} had no capture time and got the file's date.` : "");
       } else if (job.status === "cancelled") {
         line = `Stopped: ${plural(job.copied, "file")} copied so far. Import again to copy the rest.`;
       } else {
