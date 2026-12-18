@@ -1,7 +1,5 @@
 # Trellis Cam: animated case assembly video
 
-> **Out of date (2026-12-17).** The video shows the first case design: camera connector edge **up**, cable folded up / down / up from the camera, contacts "toward the Ethernet jack". The case has since been redesigned (camera connector edge **down**, cable entering it from below; see `hardware/case/README.md` *Contacts and cable orientation*), and the video has not been re-rendered. Follow the [assembly guide PDF](../assembly_guide/Trellis_Cam_Assembly_Guide.pdf) and `docs/BUILD.md` §3 instead.
-
 This folder holds a narrated-by-caption animation that shows how to assemble the **Trellis Cam case as printed for the prototype**:
 * Raspberry Pi 5 + Camera Module 3 Wide
 * official 200 mm Standard–Mini cable stored as a Z-fold
@@ -24,22 +22,22 @@ It is rendered straight from the real OpenSCAD model in `hardware/case/`, so it 
 | `render_info.json` | Render record: duration, size, timings, and the hashes of the `.scad` files and STLs used | yes |
 | `cache/`, `frames/` | Generated: stripped model copy, part STLs, logo PNG, rendered frames. Git-ignored via the local `.gitignore`. | no |
 
-## What it shows (21 steps, 3 min 20 s; 1280×720, H.264, 30 fps, 11.9 MB)
+## What it shows (21 steps, 3 min 20 s; 1280×720, H.264, 30 fps; ~12 MB on the first render)
 
 1. Parts (bio body + lid, USB stick, GoPro buckle, strip label and hang tag included).
 2. Inserts: 4 × M2 into the camera bosses, iron ~220 °C, body face down as printed.
 3. Inserts: 4 × M2.5 into the Pi standoffs, ~230 °C, lid on its back (propped clear of the mount fingers).
-4. Inserts: 3 × M3 into the lid blocks, ~230 °C, lid on its top.
+4. Inserts: 3 × M3 into the lid blocks (front GPIO side, mid and back on the USB-C side), ~230 °C, lid on its top.
 5. Optional window.
 6. Heatsink on the SoC.
-7. 22-pin end of the 200 mm cable into the Ethernet-side CAM/DISP port, contacts toward the Ethernet jack.
+7. 22-pin end of the 200 mm cable into the Ethernet-side CAM/DISP port, gold contacts away from the flap.
 8. Pi into the lid, 4 × M2.5 × 6.
 9. RTC battery on its ring.
-10. Camera: 15-pin end in, contacts toward the PCB. The camera slides in from behind with the connector edge up; 4 × M2 × 5.
+10. Camera: 15-pin end pushed up into it, contacts toward the PCB. The camera slides in from behind with the connector edge down (cable from below); 4 × M2 × 5.
 11. **Test before folding** (`rpicam-hello --list-cameras` → `imx708_wide`).
-12. Fold the 200 mm cable into a Z over a ~6 mm round former.
-13. Lower the lid. The bottom fold rolls down, using the model's real geometry.
-14. Re-test with the lid resting on, and check the bottom fold through the leaf-slot floor vents with a torch.
+12. Fold the 200 mm cable into a Z over a ~6 mm round former. Working from the camera: down, bottom fold near the floor, up, top fold, down to the Pi.
+13. Lower the lid. The bottom fold under the camera rolls down, using the model's real geometry.
+14. Re-test with the lid resting on, and check the bottom fold through the leaf-slot floor vents with a torch shining up under it.
 15. 3 × M3 × 8 from underneath.
 16. microSD through the floor slot.
 17. **USB stick** through the lid-top opening into the outer USB 3.0 port; it stands ~13 mm proud.
@@ -121,11 +119,13 @@ Other options:
 
 ## Render time (12-thread desktop, 2 workers)
 
+These numbers are from the first render (first case design). The redesign changes only the geometry, not the frame count, so they should be close.
+
 | Run | Frames rendered | Frame render | Compose + encode | Total |
 |---|---|---|---|---|
 | Prepare (reuse the deliverable STLs, render the side-logo inlay) | – | – | – | ~10 s |
 | `--stills --draft` (3 frames per scene) | 63 | – | – | ~3 min |
-| Final (1280×720, 15 fps rendered, shown at 30 fps) | 1830 | 104 min | 10 min | 114 min |
+| Final (1280×720, 15 fps rendered, shown at 30 fps), first render | 1830 | 104 min | 10 min | 114 min |
 
 Frames take ~3–5 s each per process (the cutaway scenes 10–13 are the slowest). One OpenSCAD process costs ~2–3 s of start-up and evaluation (the bio pattern data is part of it) plus 1–2 s of drawing. OpenSCAD 2021.01's `--animate` crashed on the second frame here, so each frame is its own process. Holds are duplicated frames, not re-rendered.
 
@@ -134,7 +134,8 @@ Frames take ~3–5 s each per process (the cutaway scenes 10–13 are the slowes
 * **Ribbon:**
   * Drawn 0.9 mm thick (the real one is ~0.3 mm) and as a single 16 mm band in the lens-axis plane.
   * The unfolded cable in scenes 10–12 is a Bézier curve, not exactly 200 mm long.
-  * The Z-fold and the lid-closing roll-down use the model's own path (`fold_path(E)`: the bottom fold rises E/2 when the lid is E mm up).
+  * The Z-fold and the lid-closing roll-down use the model's own path (`fold_path(E)`: out of the Pi, bend up, run 1 up, top fold, run 2 down, bottom fold, run 3 up into the camera from below; the top fold rides up with the lid, so the bottom fold rises E/2 when the lid is E mm up).
+  * **The Pi's CAM/DISP flap is drawn on the Ethernet side of the connector.** That way "contacts away from the flap" (Raspberry Pi's rule) puts the gold contacts on the bottom face, which with a same-side cable gives the camera connector edge down, as on the prototype build. The board photo suggests the flap is on the HDMI side; see the contradiction note in [`hardware/case/README.md`](../../hardware/case/README.md#contacts-and-cable-orientation) *Contacts and cable orientation*. Follow the rule (away from the flap), not the drawing.
 * **Placeholders:** the Pi, camera, heatsink (generic 8 mm finned block), RTC cell, GoPro buckle, screws and inserts are simple shapes. The Pi and camera boxes are the case model's own `pbox` / `cam_placeholder`.
 * **USB stick, strip label, hang tag:** plain stand-ins. The stick is a 14.3 × 4.9 × 15.9 mm nub (SanDisk Ultra Fit size) on a short plug in the outer USB 3.0 port, placed with the case model's own port position. The label is a blank 58 × 15 mm strip and the tag a blank 50 × 85 mm card (grey bars and a QR-sized square). No label text is drawn, so no network name or password can appear in the video.
 * **Insert pressing:** shown in the print/pressing orientation from `PRINTING.md` §5. The rest of the video is in the assembled orientation.
@@ -143,4 +144,4 @@ Frames take ~3–5 s each per process (the cutaway scenes 10–13 are the slowes
 * **OpenCSG depth:** translucent shells must be drawn last in each scene. OpenCSG writes depth for them, so anything drawn after a translucent shell, and behind it, would disappear.
 
 * Compose + encode is single-threaded Python (gradient background, overlays, fades). It could be parallelised if it matters.
-* Geometry used for the committed render: `trellis_case.scad` sha256 `5c535adc5946…`, shells from `hardware/case/{body,lid}_wide_fold200_usb_bio.stl`; full list in `render_info.json`.
+* Geometry used for the committed render: shells from `hardware/case/{body,lid}_wide_fold200_usb_bio.stl`. The sha256 hashes of `trellis_case.scad`, the other `.scad` files and the STLs are in `render_info.json`.

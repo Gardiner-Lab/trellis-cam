@@ -517,7 +517,7 @@ rpicam-still -o test.jpg         # takes a photo without errors</pre>
 <div class="two">{warn("<b>Camera not found?</b> Power off, unplug, then re-seat: latches closed and level, cable square, contacts on the right side. Re-test before re-folding.")}
 {warn("<b>Image upside down?</b> This case mounts the camera upright (connector edge down), so photos need no flip (hflip + vflip off by default). Upside down = flips switched on (an old <code>config.yaml</code>): turn both off in Settings.")}</div>
 <p class="small">Sources: <code>hardware/case/README.md</code> (Long-cable variant: Assembly; Hardware list; Assembly), <code>hardware/case/PRINTING.md</code> §5,
-<code>docs/BUILD.md</code> §3. Test IDs: <code>docs/prototype/TEST_PLAN.md</code>. (The assembly video in <code>docs/assembly_video/</code> still shows the old connector-up layout.)</p>"""
+<code>docs/BUILD.md</code> §3. Test IDs: <code>docs/prototype/TEST_PLAN.md</code>.</p>"""
     pages.append(("Final checks", p11, ""))
 
     # ---------------- cheat sheet ----------------

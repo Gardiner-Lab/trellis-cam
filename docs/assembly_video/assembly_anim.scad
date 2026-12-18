@@ -105,8 +105,10 @@ module pi_board() {
     pbox([-0.3, led_by - 0.8, 1.5, led_by + 0.8], 1.2, "Lime");
     // SoC (under the heatsink)
     pbox([22, 20, 37, 35], 1.2, "DimGray");
-    // CAM/DISP flap (dark strip on the HDMI side of the Ethernet-side connector)
-    pbox([mipi_bx[1] - 1.5, mipi_by[0], mipi_bx[1] - 0.6, mipi_by[1]], mipi_h + 0.3, "Black");
+    // CAM/DISP flap: drawn on the Ethernet side of the connector, so that "contacts away from the flap"
+    // (Raspberry Pi's rule) puts them on the -z face, which is what delivers the camera connector edge
+    // DOWN with a same-side cable, as on the prototype (hardware/case/README.md, Contacts and cable orientation)
+    pbox([mipi_bx[1] + 0.6, mipi_by[0], mipi_bx[1] + 1.5, mipi_by[1]], mipi_h + 0.3, "Black");
 }
 module heatsink() {
     a = pmap(hs_b[0], hs_b[3]);  b = pmap(hs_b[2], hs_b[1]);
@@ -199,17 +201,22 @@ module screws_lid(k, off = 26) screws_set([for (s = lid_screws) [s[0], s[1], 0]]
 // ---------------------------------------------------------------- ribbon (2D path in the x-z plane at y = cam_yc)
 rc = fold_r + fpc_t / 2;
 function arc_pts(cx, cz, r, a0, a1, n = 14) = [for (i = [0 : n]) [cx + r * cos(a0 + (a1 - a0) * i / n), cz + r * sin(a0 + (a1 - a0) * i / n)]];
-// Z-fold with the lid E mm above its seat: run 1 is E longer, so the bottom fold rides E/2 higher
-function fold_path(E) = let(x1 = mipi_top + cable_straight_pi, zc = z_conn + E, zb = fold_zb + E / 2)
-    concat([[mipi_top - 3, zc]], arc_pts(x1, zc - cable_r, cable_r, 90, 0),
-           arc_pts(x_run1 + rc, zb, rc, 180, 360), arc_pts(x_run2 + rc, fold_zt, rc, 180, 0),
-           [[x_run3, cam_zt - 3]]);
+// Z-fold as in the case model (ribbon_fold): out of the Pi, bend UP, run 1 up, top fold, run 2 down,
+// bottom fold, run 3 up into the camera connector from below (connector edge DOWN).
+// With the lid E mm above its seat the top fold rides up with it (run 1 unchanged), so the bottom
+// fold rides E/2 higher: lowering the lid rolls it down.
+cam_in = cam_zb + 3;                       // ribbon end, inside the camera connector
+function fold_path(E) = let(x1 = mipi_top + cable_straight_pi, zc = z_conn + E, zt = fold_zt + E, zb = fold_zb + E / 2)
+    concat([[mipi_top - 3, zc]], arc_pts(x1, zc + cable_r, cable_r, 270, 360),
+           arc_pts(x_run1 + rc, zt, rc, 180, 0), arc_pts(x_run2 + rc, zb, rc, 180, 360),
+           [[x_run3, cam_in]]);
 function bez(p0, p1, p2, p3, u) = pow(1 - u, 3) * p0 + 3 * pow(1 - u, 2) * u * p1 + 3 * (1 - u) * u * u * p2 + pow(u, 3) * p3;
-// unfolded: out of the Pi, one bend, then a loose S down to the camera end (cam offset dx, dz)
+// unfolded: out of the Pi, one bend up, then a loose loop down and round, up into the camera from below
+// (camera offset dx, cable end offset dz)
 function loose_path(E, dx = 0, dz = 0) = let(x1 = mipi_top + cable_straight_pi, zc = z_conn + E,
-        q = [x_run1, zc - cable_r], c = [x_run3 + dx, cam_zt - 3 + dz])
-    concat([[mipi_top - 3, zc]], arc_pts(x1, zc - cable_r, cable_r, 90, 0, 10),
-           [for (i = [1 : 40]) bez(q, q + [0, -70], c + [-8, 75], c, i / 40)]);
+        q = [x_run1, zc + cable_r], c = [x_run3 + dx, cam_in + dz])
+    concat([[mipi_top - 3, zc]], arc_pts(x1, zc + cable_r, cable_r, 270, 360, 10),
+           [for (i = [1 : 40]) bez(q, q + [0, 45], c + [-10, -80], c, i / 40)]);
 function cum(p) = [for (i = 0, acc = 0; i < len(p); acc = acc + (i < len(p) - 1 ? norm(p[i + 1] - p[i]) : 0), i = i + 1) acc];
 function fseg(c, s, i = 0) = (i >= len(c) - 2 || c[i + 1] >= s) ? i : fseg(c, s, i + 1);
 function resample(p, n = 140) = let(c = cum(p), L = c[len(c) - 1])
@@ -221,10 +228,11 @@ module ribbon_pts(p, th = 0.9, w = fpc_w) {   // drawn 0.9 thick (real ~0.3) so 
     nn = [for (i = [0 : n - 1]) let(tg = p[min(i + 1, n - 1)] - p[max(i - 1, 0)], l = max(1e-6, norm(tg))) [-tg[1], tg[0]] / l * th / 2];
     color(C_RIB) translate([0, cam_yc + w / 2, 0]) rotate([90, 0, 0]) linear_extrude(w)
         polygon(concat([for (i = [0 : n - 1]) p[i] + nn[i]], [for (i = [n - 1 : -1 : 0]) p[i] - nn[i]]));
-    // gold contacts at both ends: Pi end on the face toward the Ethernet jack (+z), camera end toward the camera PCB (+x)
+    // gold contacts at both ends (same-side cable): Pi end on the face away from the flap (-z),
+    // camera end on the face toward the camera PCB (+x), at the top of the up-going end
     color(C_GOLD) {
-        translate([p[0][0], cam_yc - 5.5, p[0][1] + th / 2]) cube([4, 11, 0.12]);
-        translate([p[n - 1][0] + th / 2, cam_yc - 7.5, p[n - 1][1]]) cube([0.12, 15, 4]);
+        translate([p[0][0], cam_yc - 5.5, p[0][1] - th / 2 - 0.12]) cube([4, 11, 0.12]);
+        translate([p[n - 1][0] + th / 2, cam_yc - 7.5, p[n - 1][1] - 4]) cube([0.12, 15, 4]);
     }
 }
 // short loose tail out of the Pi (before the camera is connected)
@@ -387,8 +395,8 @@ if (scene == 7) {                      // 22-pin end into the CAM/DISP port near
     heatsink();
     translate([(1 - u) * 22, 0, 0]) ribbon_tail(0, 50);
     if (t < 0.75) arrow([mipi_top + 60, cam_yc, z_conn + 8], [-1, 0, 0], 16);
-    // "contacts face the Ethernet jack": arrow pointing up from the contacts
-    if (t > 0.3) arrow([mipi_top + 6, cam_yc - 12, z_conn + 1], [0, 0, 1], 14, [0.85, 0.65, 0.0]);
+    // "contacts away from the flap": gold arrow pointing down from the contact face
+    if (t > 0.3) arrow([mipi_top + 6, cam_yc - 12, z_conn - 1], [0, 0, -1], 14, [0.85, 0.65, 0.0]);
 }
 
 if (scene == 8) {                      // Pi into the lid, 4 x M2.5
@@ -410,7 +418,7 @@ if (scene == 9) {                      // RTC cell onto its ring
 
 if (scene == 10 || scene == 11) {      // camera: cable end in, slide in from behind, 4 x M2
     tt = scene == 11 ? 1 : t;
-    dz = (1 - es(tt, 0.02, 0.2)) * 18;          // 15-pin end lowered into the camera connector
+    dz = -(1 - es(tt, 0.02, 0.2)) * 18;         // 15-pin end pushed up into the camera connector (from below)
     dx = -(1 - es(tt, 0.25, 0.62)) * 45;        // camera slides in from behind
     gpio_cut() body_part();
     inserts_cam();
@@ -430,10 +438,10 @@ if (scene == 12) {                     // form the Z over the 6 mm former
     camera_at();
     screws_cam(1);
     ribbon_pts(lerp_pts(resample(loose_path(E_UP)), resample(fold_path(E_UP)), u));
-    // the former: at the top fold, then at the bottom fold, then slid out
+    // the former, working from the camera: at the bottom fold, then at the top fold, then slid out
     zb = fold_zb + E_UP / 2;
-    if (t > 0.2 && t < 0.55) color("Peru") translate([x_run2 + rc, cam_yc - 25, fold_zt]) rotate([-90, 0, 0]) cylinder(d = 2 * fold_r, h = 50);
-    if (t > 0.55 && t < 0.97) color("Peru") translate([x_run1 + rc, cam_yc - 25 + es(t, 0.85, 0.97) * 60, zb]) rotate([-90, 0, 0]) cylinder(d = 2 * fold_r, h = 50);
+    if (t > 0.2 && t < 0.55) color("Peru") translate([x_run2 + rc, cam_yc - 25, zb]) rotate([-90, 0, 0]) cylinder(d = 2 * fold_r, h = 50);
+    if (t > 0.55 && t < 0.97) color("Peru") translate([x_run1 + rc, cam_yc - 25 + es(t, 0.85, 0.97) * 60, fold_zt + E_UP]) rotate([-90, 0, 0]) cylinder(d = 2 * fold_r, h = 50);
     translate([0, 0, E_UP]) gpio_cut() lid_part(0.25);
 }
 
@@ -459,9 +467,9 @@ if (scene == 14) {                     // re-test, torch through the floor vents
     screws_cam(1);
     ribbon_pts(resample(fold_path(0)));
     b = es(t, 0.1, 0.5);
-    if (b > 0) color([0.2, 0.2, 0.22]) translate([x_run1 + rc, cam_yc, -75]) cylinder(d = 10, h = 16);
+    if (b > 0) color([0.2, 0.2, 0.22]) translate([x_run2 + rc, cam_yc, -75]) cylinder(d = 10, h = 16);
     lid_part(0.3);
-    if (b > 0) color([1, 0.95, 0.5], 0.28 * b) translate([x_run1 + rc, cam_yc, -60]) cylinder(d1 = 6, d2 = 26, h = 58);
+    if (b > 0) color([1, 0.95, 0.5], 0.28 * b) translate([x_run2 + rc, cam_yc, -60]) cylinder(d1 = 6, d2 = 26, h = 58);
 }
 
 if (scene == 15) {                     // 3 x M3 from underneath

@@ -65,11 +65,11 @@ openscad -o preview_section.png --imgsize=1400,1100 --viewall --autocenter --pro
   * **Tightening (HQ): tighten the thumb screw firmly** (more than the main case's finger-tight + ¼ turn; still by hand, no pliers) and re-check it at every inspection: clamp friction then carries the side-knock load instead of the lug. **Or use `mount_pos = "quarter20"`** (below), which has no lug. To use GoPro arms with `quarter20`, fit an **aluminium 1/4"-20-to-GoPro adapter**, not printed fingers.
   * Why not `bottom`: with the lens down, the floor faces sideways. The case would hang about 40 mm off the bolt axis, and only the thumbscrew's friction would stop it from swinging. Use `bottom` only on a rigid arm.
   * `quarter20`: a captive **1/4"-20 nut** in a boss on the back wall instead of fingers. Use it for magic arms, super clamps or ball heads with a standard camera screw. It is the recommended mount for the heavy C-mount lens if the thumb screw can't be kept firmly tight.
-* **Cable:** the Pi 5 MIPI connector is top-entry. The ribbon leaves the Pi toward the camera, makes one 90° bend (r = 6.7 mm) and enters the HQ connector from the board edge. The geometry is the same as the CM3 case.
+* **Cable:** the Pi 5 MIPI connector is top-entry. The ribbon leaves the Pi toward the camera, makes one 90° bend (r = 6.7 mm) and enters the HQ connector from the board edge. This is the first CM3 design's geometry; the CM3 case now bends up into its camera from below (see the warning below).
 
 ## Camera orientation and software flip
 
-The HQ board is mounted **connector edge (and tripod tab) toward the case top**, which is rotated 180° from its natural "tripod tab down, cable out the bottom" orientation. The CM3 in the main case is rotated the same way.
+The HQ board is mounted **connector edge (and tripod tab) toward the case top**, which is rotated 180° from its natural "tripod tab down, cable out the bottom" orientation. The CM3 in the first main-case design was rotated the same way; the redesigned CM3 case (2026-12-17) mounts it upright, connector edge down.
 
 **Software: set `camera.hflip: true` and `camera.vflip: true`** (since 2026-12-17 the main config default is `false`, for the redesigned CM3 case; tap **Turn picture 180°** in the setup wizard).
 
