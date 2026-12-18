@@ -1,0 +1,5 @@
+# The desktop app (python -m trellis_app): requirements.txt plus a window of its own.
+-r requirements.txt
+pywebview>=5.0
+# to build the packaged app (packaging/README.md)
+pyinstaller>=6.6

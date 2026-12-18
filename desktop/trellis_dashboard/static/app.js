@@ -1640,3 +1640,22 @@ async function pollJob() {
 window.addEventListener("resize", debounce(() => { if (S.charts) S.charts.redraw(); }, 80));
 route();
 pollJob();
+
+// ---------------------------------------------------------------------------------------------
+// add-ons (trellis_dashboard/addons.py): extra links in the top bar and extra scripts, same origin only
+
+async function loadAddons() {
+  let found;
+  try { found = (await api("/api/addons")).addons || []; } catch (e) { return; }
+  const before = $("#jobPill");
+  for (const a of found) {
+    if (a.error) { console.warn(`add-on ${a.module} did not load: ${a.error}`); continue; }
+    for (const n of a.nav || []) {
+      before.before(h("a", { class: "job-pill", href: n.href, title: n.title || a.name }, n.label));
+    }
+    for (const src of a.scripts || []) {
+      if (src.startsWith("/") && !src.startsWith("//")) document.body.append(h("script", { src }));
+    }
+  }
+}
+loadAddons();

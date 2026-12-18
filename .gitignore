@@ -58,3 +58,8 @@ huggingface/
 Thumbs.db
 .DS_Store
 desktop.ini
+
+# desktop app builds (desktop/packaging/README.md)
+desktop/build/
+desktop/dist/
+desktop/packaging/_build/

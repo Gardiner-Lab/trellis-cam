@@ -17,7 +17,8 @@ VIDEO_NAME_RE = re.compile(r"^[^/\\:]+\.mp4$", re.I)
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 
 
-def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm: bool = True) -> Flask:
+def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm: bool = True,
+               addons: Optional[Iterable[str]] = None) -> Flask:
     lib = Library(Path(library_dir))
     jobs = JobManager()
     app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
@@ -305,5 +306,9 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
     @app.post("/api/job/cancel")
     def api_job_cancel():
         return jsonify(cancelled=jobs.cancel())
+
+    # Optional add-ons (extra pages and routes kept outside this package): see addons.py.
+    from .addons import load as _load_addons
+    _load_addons(app, addons)
 
     return app
