@@ -1751,6 +1751,13 @@ pollJob();
 // ---------------------------------------------------------------------------------------------
 // add-ons (trellis_dashboard/addons.py): extra links in the top bar and extra scripts, same origin only
 
+// Download links: the app's window (WKWebView) only saves a file when the link itself says it is a
+// download; without that it opens the file in the window and shows a blank page. Mark them all.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (a && !a.hasAttribute("download") && /[?&]download=1(&|$)/.test(a.getAttribute("href"))) a.setAttribute("download", "");
+}, true);
+
 async function loadAddons() {
   let found;
   try { found = (await api("/api/addons")).addons || []; } catch (e) { return; }
