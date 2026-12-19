@@ -29,7 +29,7 @@ addon_data = [tuple(x.split("=", 1)) for x in os.environ.get("TRELLIS_BUILD_ADDO
 NAME = "Trellis Cam" + (os.environ.get("TRELLIS_BUILD_SUFFIX", " (lab)") if addons else "")
 sys.path[:0] = addon_paths
 
-own = ["trellis_app", "trellis_dashboard", "trellis_render", "trellis_calib"]
+own = ["trellis_app", "trellis_dashboard", "trellis_render", "trellis_calib", "trellis_notebook"]
 hidden, datas = [], []
 for pkg in own + addons:
     hidden += collect_submodules(pkg)
