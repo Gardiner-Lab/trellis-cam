@@ -41,8 +41,16 @@
     if (waiting && !poll) poll = setInterval(refresh, 2000);
     if (!waiting && poll) { clearInterval(poll); poll = null; }
     if (status.connected) { typed = null; for (const fn of afterConnect.splice(0)) fn(); }
+    // A dataset tab drawn while connected, when the connection has gone: show it how to connect again.
+    if (!status.connected) {
+      for (const t of [...openTabs]) {
+        openTabs.delete(t);
+        if (t.body.isConnected) tab.render(t.body, t.dataset);
+      }
+    }
   }
   const afterConnect = [];
+  const openTabs = new Set();        // dataset tabs showing what can be sent
   let typed = null;                 // the address as typed, kept when connecting fails
   let lastError = null;             // why connecting failed, shown in the box
 
@@ -118,6 +126,7 @@
       try { found = await api(`/api/notebook/items/${encodeURIComponent(dataset.id)}`); } catch (e) {
         body.replaceChildren(h("p", { class: "nb-err" }, e.message)); return;
       }
+      openTabs.add({ body, dataset });
       const list = h("div");
       for (const item of found.items) list.append(itemRow(item, dataset, found));
       body.replaceChildren(h("div", { class: "nb-box" },
