@@ -85,7 +85,7 @@
       const go = () => { typed = input.value; act("/api/notebook/connect", { suite: input.value }); };
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
       body = h("div", null,
-        lastError || (p && p.error) ? h("p", { class: "nb-err" }, lastError || p.error) : null,
+        lastError || (p && p.error) || s.lost ? h("p", { class: "nb-err" }, lastError || (p && p.error) || s.lost) : null,
         h("p", { class: "nb-note" }, "Send timelapses, graphs and statistics, with the code behind them and where the full data is, "
           + "to your notebook in your lab's Trellis Tools. Type its address, as in your browser:"),
         h("div", { class: "nb-row" }, input, h("button", { class: "primary", onclick: go }, "Connect")));
@@ -185,6 +185,7 @@
         state.className = "nb-err";
         state.textContent = e.message;
         send.disabled = cancel.disabled = false;
+        refresh();                       // a key the suite no longer takes: the box says so
       }
     });
     return form;

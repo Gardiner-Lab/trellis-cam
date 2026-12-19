@@ -186,6 +186,42 @@ class PairingTest(Base):
         self.assertEqual(s["suite"], "https://trellis.lab.example")     # remembered, to connect again
         self.assertEqual(c.get("/api/notebook/targets").status_code, 409)
 
+    def test_a_key_the_suite_no_longer_takes_is_forgotten_and_the_box_says_so(self):
+        app, c = self.app()
+        self.connect(c)
+        fake = self.fake
+
+        def revoked(req):
+            if "/notebook/" in req.full_url:
+                return 401, b'{"error": "reconnect", "reconnect": true}'
+            return fake(req)
+        self.conn.opener = revoked
+        r = c.get("/api/notebook/targets")
+        self.assertEqual(r.status_code, 409)
+        s = c.get("/api/notebook/status").get_json()
+        self.assertFalse(s["connected"])
+        self.assertIn("no longer accepts this computer", s["lost"])
+        self.assertFalse((self.home / "notebook" / "token").exists())
+        self.conn.opener = fake
+        self.fake.polls_left = 0
+        self.connect(c)
+        self.assertIsNone(c.get("/api/notebook/status").get_json()["lost"])
+
+    def test_turned_off_for_the_lab_keeps_the_key_and_says_why(self):
+        app, c = self.app()
+        self.connect(c)
+        fake = self.fake
+
+        def off(req):
+            if "/notebook/" in req.full_url:
+                return 401, b'{"error": "Trellis Cam is turned off for this lab by an administrator.", "reconnect": false}'
+            return fake(req)
+        self.conn.opener = off
+        r = c.get("/api/notebook/targets")
+        self.assertEqual((r.status_code, r.get_json()["error"]), (502, "Trellis Cam is turned off for this lab by an administrator."))
+        self.assertTrue(c.get("/api/notebook/status").get_json()["connected"])
+        self.assertTrue((self.home / "notebook" / "token").exists())
+
     def test_a_lab_certificate_is_trusted_only_when_the_person_says_so(self):
         app, c = self.app()
         pem = Path(self.tmp.name, "ca.pem")

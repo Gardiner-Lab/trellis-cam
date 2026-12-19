@@ -191,7 +191,7 @@ class Store:
                 (self.folder / name).unlink()
             except OSError:
                 pass
-        keep = {k: info[k] for k in ("trusted_ca", "last_suite") if k in info}
+        keep = {k: info[k] for k in ("trusted_ca", "last_suite") if k in info}      # and no "lost": a fresh start
         self.save_info(keep)
 
 
@@ -308,7 +308,7 @@ class Connection:
         out = {"connected": bool(info.get("suite") and info.get("account")),
                "suite": info.get("suite") or info.get("last_suite"), "username": info.get("username"),
                "device": info.get("device"), "connected_at": info.get("connected_at"),
-               "token_kept_in": info.get("token_kept_in"), "computer": computer_name()}
+               "token_kept_in": info.get("token_kept_in"), "computer": computer_name(), "lost": info.get("lost")}
         with self.lock:
             p = self.pairing
             if p:
@@ -398,6 +398,7 @@ class Connection:
                 account = f"{data.get('username')}@{pairing['suite']}"
                 kept = self.store.save_token(account, data["token"])
                 info = self.store.info()
+                info.pop("lost", None)
                 info.update({"suite": pairing["suite"], "last_suite": pairing["suite"], "account": account,
                              "username": data.get("username"), "device": computer_name(),
                              "device_id": data.get("device_id"), "token_kept_in": kept,
@@ -432,8 +433,16 @@ class Connection:
     def _answer(self, status: int, data: dict, ok=(200,)) -> dict:
         if status in ok:
             return data
+        if status == 401 and data.get("reconnect") is False and data.get("error"):
+            raise SuiteError(data["error"])          # turned off for the lab: the key is still good
         if status == 401:
-            raise NotConnected("This computer is not connected to your notebook any more: disconnect, then connect again.")
+            # Disconnected on the suite (or the password changed): the key here is no use any more.
+            self.cancel()
+            self.store.forget()
+            info = self.store.info()
+            info["lost"] = "Your notebook no longer accepts this computer (it was disconnected, or your password changed): connect again."
+            self.store.save_info(info)
+            raise NotConnected(info["lost"])
         raise SuiteError(data.get("error") or f"The notebook answered {status}")
 
     def hello(self) -> dict:
