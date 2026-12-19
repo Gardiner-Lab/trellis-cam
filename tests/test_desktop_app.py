@@ -295,7 +295,7 @@ class AddonsTest(Base):
             names = app_main.addons()
             self.assertIn(str(folder), sys.path)
             self.assertIn(str(folder), os.environ["PYTHONPATH"])
-        self.assertEqual(names, ["trellis_app.shell", "mine_addon"])
+        self.assertEqual(names, ["trellis_app.shell", "trellis_notebook", "mine_addon"])
 
 
 class LauncherTest(Base):

@@ -13,7 +13,8 @@ PyInstaller builds for the system it runs on, so each system is built on that sy
 ## What is published, and what never is
 
 The published app is the camera's software only: review dashboard, photo import, renderer,
-calibration. `check_public.py` is run on every build before it is uploaded and fails when the
+calibration, and the link to the Trellis Tools lab notebook (`trellis_notebook`, which is part of
+the app, not an add-on packed in). `check_public.py` is run on every build before it is uploaded and fails when the
 build contains add-ons, anything that looks like a trained model, or a private package.
 
 A build with add-ons packed in (`TRELLIS_BUILD_ADDONS`, see the top of `trellis_cam.spec`) is

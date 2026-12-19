@@ -58,7 +58,8 @@ def bundled_addons() -> List[str]:
 
 def addons() -> List[str]:
     """The app's own add-on, those packed into the build, then those installed in the settings folder."""
-    names = ["trellis_app.shell"] + bundled_addons()
+    # The lab notebook link is part of the app too: it does nothing until the person connects it.
+    names = ["trellis_app.shell", "trellis_notebook"] + bundled_addons()
     for module, folder in settings.addon_folders():
         if str(folder) not in sys.path:
             sys.path.insert(0, str(folder))
