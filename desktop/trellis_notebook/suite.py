@@ -15,6 +15,7 @@ Nothing here runs unless the person connects. The app talks to no other address.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -38,6 +39,10 @@ TIMEOUT = 30
 
 class SuiteError(Exception):
     """Something the person should be told, in words."""
+
+
+class NotConnected(SuiteError):
+    """This computer is not connected (or no longer has its key)."""
 
 
 class Untrusted(SuiteError):
@@ -69,10 +74,14 @@ def normalise_url(text: str) -> str:
         raise SuiteError("Type the address of your lab's Trellis Tools, as in your browser")
     if "://" not in text:
         text = "https://" + text
-    parts = urllib.parse.urlsplit(text)
-    if parts.scheme not in ("https", "http") or not parts.hostname:
+    try:
+        parts = urllib.parse.urlsplit(text)
+        host, port = parts.hostname, parts.port          # port raises ValueError when it is not a number
+    except ValueError:
+        raise SuiteError("That is not a web address") from None
+    if parts.scheme not in ("https", "http") or not host or not all(c.isalnum() or c in ".-:[]" for c in host):
         raise SuiteError("That is not a web address")
-    local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+    local = host in ("localhost", "127.0.0.1", "::1")
     if parts.scheme == "http" and not local:
         raise SuiteError("Use the https address: the connection carries your notebook's key")
     return f"{parts.scheme}://{parts.netloc}"
@@ -224,16 +233,30 @@ class Client:
             reason = e.reason
             if isinstance(reason, ssl.SSLCertVerificationError):
                 raise self._untrusted() from None
-            raise SuiteError(f"Could not reach {self.suite}: {reason}") from None
+            raise self._unreachable(reason) from None
         except ssl.SSLCertVerificationError:
             raise self._untrusted() from None
-        except (OSError, TimeoutError) as e:
-            raise SuiteError(f"Could not reach {self.suite}: {e}") from None
+        except (OSError, TimeoutError, ValueError, http.client.HTTPException) as e:
+            raise self._unreachable(e) from None
         try:
             data = json.loads(raw.decode("utf-8")) if raw else {}
         except ValueError:
             data = {}
         return status, data if isinstance(data, dict) else {}
+
+    def _unreachable(self, reason) -> SuiteError:
+        """Why the suite could not be reached, in words; the technical reason after."""
+        if isinstance(reason, ssl.SSLError):
+            why = "it does not answer as Trellis Tools does: check the address"
+        elif isinstance(reason, ConnectionRefusedError):
+            why = "nothing answers there: check the address, and that you are on the lab's network"
+        elif isinstance(reason, socket.gaierror):
+            why = "that name is not known: check the address, and that you are on the lab's network"
+        elif isinstance(reason, (TimeoutError, socket.timeout)):
+            why = "it did not answer in time: are you on the lab's network?"
+        else:
+            why = "check the address, and that you are on the lab's network"
+        return SuiteError(f"Could not reach {self.suite}: {why}. ({reason})")
 
     def _untrusted(self) -> Untrusted:
         """The suite's certificate is not trusted: fetch its lab authority (public) for the person to decide on."""
@@ -403,14 +426,14 @@ class Connection:
         info = self.store.info()
         token = self.store.token(info.get("account") or "") if info.get("account") else None
         if not info.get("suite") or not token:
-            raise SuiteError("Connect to your lab notebook first")
+            raise NotConnected("Connect to your lab notebook first")
         return self.client(info["suite"]), token
 
     def _answer(self, status: int, data: dict, ok=(200,)) -> dict:
         if status in ok:
             return data
         if status == 401:
-            raise SuiteError(data.get("error") or "This computer is not connected to your notebook any more: connect again.")
+            raise NotConnected("This computer is not connected to your notebook any more: disconnect, then connect again.")
         raise SuiteError(data.get("error") or f"The notebook answered {status}")
 
     def hello(self) -> dict:
@@ -433,5 +456,5 @@ class Connection:
     def page_url(self, page: str) -> str:
         info = self.store.info()
         if not info.get("suite"):
-            raise SuiteError("Connect to your lab notebook first")
+            raise NotConnected("Connect to your lab notebook first")
         return f"{info['suite']}/notebook/#note={urllib.parse.quote(page)}"

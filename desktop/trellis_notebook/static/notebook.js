@@ -21,6 +21,8 @@
   .nb-form label { display: grid; gap: 3px; font-size: 12px; color: var(--text-2, #666); }
   .nb-form textarea { min-height: 3.5em; resize: vertical; }
   .nb-err { color: var(--crit, #c33); }
+  .addon-section > .nb-box { margin: 16px 20px; }
+  .nb-box [hidden] { display: none !important; }
   .nb-ok { color: var(--ok, #2a7); }`;
   document.head.append(h("style", null, css));
 
@@ -38,12 +40,15 @@
     const waiting = status.pairing && status.pairing.status === "waiting";
     if (waiting && !poll) poll = setInterval(refresh, 2000);
     if (!waiting && poll) { clearInterval(poll); poll = null; }
-    if (status.connected) for (const fn of afterConnect.splice(0)) fn();
+    if (status.connected) { typed = null; for (const fn of afterConnect.splice(0)) fn(); }
   }
   const afterConnect = [];
+  let typed = null;                 // the address as typed, kept when connecting fails
+  let lastError = null;             // why connecting failed, shown in the box
 
   async function act(path, json) {
-    try { status = await api(path, { json: json || {} }); } catch (e) { toast(e.message, true); }
+    lastError = null;
+    try { status = await api(path, { json: json || {} }); } catch (e) { lastError = e.message; }
     await refresh();
   }
 
@@ -75,11 +80,12 @@
           h("button", { onclick: () => act("/api/notebook/cancel") }, "Cancel")),
         h("p", { class: "nb-note" }, "Or open ", p.connect_url, " in your browser. This carries on by itself once you have confirmed it."));
     } else {
-      const input = h("input", { value: s.suite || "", placeholder: "https://trellis.your-lab.example", "aria-label": "Address of your lab's Trellis Tools" });
-      const go = () => act("/api/notebook/connect", { suite: input.value });
+      const input = h("input", { value: typed !== null ? typed : (s.suite || ""), placeholder: "https://trellis.your-lab.example", "aria-label": "Address of your lab's Trellis Tools" });
+      input.addEventListener("input", () => { typed = input.value; });
+      const go = () => { typed = input.value; act("/api/notebook/connect", { suite: input.value }); };
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
       body = h("div", null,
-        p && p.error ? h("p", { class: "nb-err" }, p.error) : null,
+        lastError || (p && p.error) ? h("p", { class: "nb-err" }, lastError || p.error) : null,
         h("p", { class: "nb-note" }, "Send timelapses, graphs and statistics, with the code behind them and where the full data is, "
           + "to your notebook in your lab's Trellis Tools. Type its address, as in your browser:"),
         h("div", { class: "nb-row" }, input, h("button", { class: "primary", onclick: go }, "Connect")));
@@ -127,7 +133,7 @@
     const row = h("div", { class: "nb-item" });
     const what = h("div", { class: "what" },
       h("b", null, h("span", { class: "nb-kind" }, KINDS[item.kind] || item.kind), item.title),
-      h("span", { class: "nb-note" }, `${(item.made || "").slice(0, 16).replace("T", " ")}${item.size ? ` · ${fmtBytes(item.size)}` : ""} · ${item.id}`));
+      h("span", { class: "nb-note" }, `${item.made ? new Date(item.made).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}${item.size ? ` · ${fmtBytes(item.size)}` : ""} · ${item.id}`));
     const open = h("button", { onclick: () => { open.hidden = true; what.append(sendForm(item, dataset, () => { open.hidden = false; })); } }, "Send…");
     row.append(what, open);
     return row;
@@ -150,6 +156,9 @@
         const t = await api(`/api/notebook/targets${q ? `?q=${encodeURIComponent(q)}` : ""}`);
         where.replaceChildren(h("option", { value: "today" }, `Today's page (${t.today.date})`),
           ...t.pages.map((p) => h("option", { value: p.id }, p.where ? `${p.title}  ·  ${p.where}` : p.title)));
+        if (q && t.pages.length) where.value = t.pages[0].id;      // a search picks what it found
+        state.className = "nb-note";
+        state.textContent = q && !t.pages.length ? `No page of yours matches "${q}".` : "";
       } catch (e) { state.textContent = e.message; state.className = "nb-err"; }
     }
     pages("");

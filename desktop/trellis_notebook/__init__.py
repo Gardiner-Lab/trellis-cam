@@ -69,6 +69,8 @@ def register(app):
     def answer(fn):
         try:
             return jsonify(fn())
+        except suite.NotConnected as e:
+            return jsonify(error=str(e), connect=True), 409
         except suite.SuiteError as e:
             return jsonify(error=str(e)), 502 if not isinstance(e, suite.Untrusted) else 409
         except ValueError as e:
@@ -134,6 +136,8 @@ def register(app):
             items.resolve(ds.root, item_id)
         except ValueError as e:
             abort(400, str(e))
+        if not conn.status()["connected"]:
+            return jsonify(error="Connect to your lab notebook first", connect=True), 409
         target = data.get("target") if isinstance(data.get("target"), dict) else {}
         target = {k: str(v) for k, v in target.items() if k in ("day", "note") and v}
         job = {"id": uuid.uuid4().hex[:12], "status": "preparing", "error": None, "result": None,

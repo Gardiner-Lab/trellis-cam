@@ -125,7 +125,8 @@ class AddressTest(unittest.TestCase):
         self.assertEqual(suite.normalise_url("trellis.lab.example"), "https://trellis.lab.example")
         self.assertEqual(suite.normalise_url(" https://trellis.lab.example:8443/notebook/ "), "https://trellis.lab.example:8443")
         self.assertEqual(suite.normalise_url("http://localhost:8080"), "http://localhost:8080")
-        for bad in ("", "http://trellis.lab.example", "ftp://x", "https://"):
+        for bad in ("", "http://trellis.lab.example", "ftp://x", "https://", "not a url ::", "https://a b.example",
+                    "https://host:port", "https://ex\u0000ample.org"):
             with self.assertRaises(suite.SuiteError, msg=bad):
                 suite.normalise_url(bad)
 
@@ -167,6 +168,14 @@ class PairingTest(Base):
         self.assertFalse(status["connected"])
         self.assertIn("refused", status["pairing"]["error"])
 
+    def test_a_wrong_address_says_what_to_check_and_never_errors(self):
+        app, c = self.app()
+        self.conn.opener = None
+        for address in ("not a url ::", "https://127.0.0.1:1"):
+            r = c.post("/api/notebook/connect", json={"suite": address})
+            self.assertEqual(r.status_code, 502, address)
+            self.assertIn("address", r.get_json()["error"])
+
     def test_disconnecting_forgets_the_token_here(self):
         app, c = self.app()
         self.connect(c)
@@ -175,7 +184,7 @@ class PairingTest(Base):
         s = c.get("/api/notebook/status").get_json()
         self.assertFalse(s["connected"])
         self.assertEqual(s["suite"], "https://trellis.lab.example")     # remembered, to connect again
-        self.assertEqual(c.get("/api/notebook/targets").status_code, 502)
+        self.assertEqual(c.get("/api/notebook/targets").status_code, 409)
 
     def test_a_lab_certificate_is_trusted_only_when_the_person_says_so(self):
         app, c = self.app()
@@ -313,9 +322,22 @@ class SendTest(Base):
         self.chart(root)
         app, c = self.app()
         ds_id = c.get("/api/library").get_json()["datasets"][0]["id"]
-        job = self.send(c, ds_id, "_analysis/stats/charts/growth_area")     # not connected
-        self.assertEqual(job["status"], "failed")
-        self.assertIn("Connect", job["error"])
+        r = c.post("/api/notebook/send", json={"dataset": ds_id, "item": "_analysis/stats/charts/growth_area"})
+        self.assertEqual((r.status_code, r.get_json()["connect"]), (409, True))     # not connected
+        self.assertEqual(c.get("/api/notebook/targets").status_code, 409)
+        self.connect(c)
+        self.fake.polls_left = 0
+        broken = self.fake
+
+        def refuse_entries(req):
+            if req.full_url.endswith("/entries"):
+                return 400, b'{"error": "That page cannot take entries"}'
+            return broken(req)
+        self.conn.opener = refuse_entries
+        job = self.send(c, ds_id, "_analysis/stats/charts/growth_area")
+        self.assertEqual((job["status"], job["error"]), ("failed", "That page cannot take entries"))
+        self.conn.opener = broken
+        self.assertEqual(self.send(c, ds_id, "_analysis/stats/charts/growth_area")["status"], "sent")
         self.assertEqual(c.post("/api/notebook/send", json={"dataset": ds_id, "item": "captures.csv"}).status_code, 400)
         self.assertEqual(c.post("/api/notebook/send", json={"dataset": "0000000000", "item": "x"}).status_code, 404)
 
