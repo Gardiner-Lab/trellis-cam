@@ -6,14 +6,20 @@
 <title>Trellis timelapse review</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/my-models/static/byom.css">
 </head>
 <body>
 <header class="topbar">
   <a class="brand" href="#/">Trellis <span>review</span></a>
-  <nav class="crumbs" id="crumbs"></nav>
+  <nav class="crumbs" id="crumbs" aria-label="You are here"></nav>
   <div class="spacer"></div>
-  <a class="job-pill" href="/calib/" title="Measurement calibration: lens, scale, colour, flat field">Calibration</a>
-  <a class="job-pill hidden" id="jobPill" href="#"></a>
+  <nav class="top-nav" id="topNav" aria-label="Pages">
+    <a class="nav-link" href="/calib/" title="Measurement calibration: lens, scale, colour, flat field">Calibration</a>
+    <a class="nav-link" href="/my-models/" title="Add models you trained yourself and run them on your photos">My models</a>
+  </nav>
+  <div class="top-actions" id="topActions">
+    <a class="job-pill hidden" id="jobPill" href="#"></a>
+  </div>
   <button class="icon-btn" id="themeBtn" title="Toggle light/dark theme" aria-label="Toggle theme">
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
   </button>
@@ -21,6 +27,9 @@
 <main id="app"><p class="muted pad">Loading...</p></main>
 <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
 <div id="toast" class="toast hidden" role="status"></div>
+<script src="/static/topnav.js"></script>
+<script src="/my-models/static/byom.js"></script>
+<script src="/my-models/static/tab.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

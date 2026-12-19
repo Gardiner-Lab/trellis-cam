@@ -23,7 +23,8 @@
   document.head.append(h("style", null, css));
 
   let info = { can_choose: false, can_switch: false, library: "" };
-  let timer = null;
+  let timer = null;     // watches a running import, also while the dialog is closed
+  let shown = null;     // the Import dialog when it is open: { draw(job), reload() }
 
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -31,10 +32,39 @@
     const d = h("dialog", { class: "app-dialog" },
       h("header", null, h("h2", null, title), h("button", { class: "icon-btn", title: "Close", onclick: () => d.close() }, "✕")),
       h("div", { class: "body" }, body), h("footer", null, buttons));
-    d.addEventListener("close", () => { clearInterval(timer); d.remove(); });
+    d.addEventListener("close", () => { shown = null; d.remove(); });
     document.body.append(d);
     d.showModal();
     return d;
+  }
+
+  function summary(job) {
+    if (job.status === "running") {
+      return job.total_files ? `Copying ${job.name}: ${job.done_files} of ${job.total_files} files (${fmtBytes(job.done_bytes)} of ${fmtBytes(job.total_bytes)})`
+        : `Getting ready to copy ${job.name}…`;
+    }
+    if (job.status === "done") {
+      return `${job.name}: ${plural(job.copied, "file")} copied, ${job.skipped} already there.`
+        + (job.renamed ? ` ${plural(job.renamed, "photo")} named by capture time.` : "")
+        + (job.undated ? ` ${plural(job.undated, "photo")} had no capture time and got the file's date.` : "");
+    }
+    if (job.status === "cancelled") return `Stopped: ${plural(job.copied, "file")} copied so far. Import again to copy the rest.`;
+    return `The import did not finish: ${job.error}. ${plural(job.copied, "file")} copied so far; import again to copy the rest.`;
+  }
+
+  // Follow the running import until it ends, then show the new photos in the library.
+  function watch() {
+    if (timer) return;
+    timer = setInterval(async () => {
+      let job;
+      try { job = (await api("/api/app/import")).job; } catch (e) { return; }
+      if (shown) shown.draw(job);
+      if (job && job.status === "running") return;
+      clearInterval(timer); timer = null;
+      if (shown) shown.reload();
+      else if (job) toast(summary(job), job.status === "failed");
+      if (typeof showOverview === "function" && !location.hash.startsWith("#/ds/")) showOverview(true);
+    }, 700);
   }
 
   function sourceRow(s, start) {
@@ -57,16 +87,20 @@
       h("p", { class: "app-note" }, `Photos are copied into the library (${info.library}). Nothing on the stick is changed, and a second import copies only what is new.`),
       list, status), [again, other, h("button", { onclick: () => d.close() }, "Close")]);
 
-    function show(found, empty) {
-      list.replaceChildren(...(found.length ? found.map((s) => sourceRow(s, start))
-        : [h("p", { class: "app-note" }, empty)]));
+    function show(found, empty, skipped) {
+      const rows = found.length ? found.map((s) => sourceRow(s, start)) : [h("p", { class: "app-note" }, empty)];
+      if (skipped && skipped.length) {
+        rows.push(h("p", { class: "app-note" }, `Stopped looking because it took too long. Not looked at: ${skipped.join(", ")}. `
+          + "Use “Choose a folder…” to pick the folder with the photos."));
+      }
+      list.replaceChildren(...rows);
     }
     async function load() {
       try {
         const r = await api("/api/app/sources");
-        show(r.sources, r.volumes.length
+        show(r.sources, r.skipped && r.skipped.length ? "No camera photos found in the places looked at." : r.volumes.length
           ? "No camera photos found on the USB sticks plugged in. Use “Choose a folder…” if they are somewhere else."
-          : "No USB stick found. Plug in the camera's stick and press “Look again”, or use “Choose a folder…”.");
+          : "No USB stick found. Plug in the camera's stick and press “Look again”, or use “Choose a folder…”.", r.skipped);
       } catch (e) { list.replaceChildren(h("p", { class: "app-err" }, e.message)); }
     }
     let reload = load;  // what to show again after an import: the sticks, or the folder that was chosen
@@ -80,9 +114,12 @@
       try {
         const r = await api("/api/app/sources/folder", { json: payload });
         if (r.cancelled) return;
-        show(r.sources, "No camera photos found in that folder.");
+        show(r.sources, "No camera photos found in that folder.", r.skipped);
         reload = async () => {
-          try { show((await api("/api/app/sources/folder", { json: { path: r.folder } })).sources, "No camera photos found in that folder."); }
+          try {
+            const again = await api("/api/app/sources/folder", { json: { path: r.folder } });
+            show(again.sources, "No camera photos found in that folder.", again.skipped);
+          }
           catch (e) { load(); }
         };
       } catch (e) { toast(e.message, true); }
@@ -91,19 +128,7 @@
       if (!job) { status.replaceChildren(); return; }
       const pct = job.total_bytes ? 100 * job.done_bytes / job.total_bytes : (job.status === "running" ? 0 : 100);
       const bar = h("div", { class: "app-bar" }, h("i", { style: `width:${pct}%` }));
-      let line;
-      if (job.status === "running") {
-        line = `Copying ${job.name}: ${job.done_files} of ${job.total_files} files (${fmtBytes(job.done_bytes)} of ${fmtBytes(job.total_bytes)})`;
-      } else if (job.status === "done") {
-        line = `${job.name}: ${plural(job.copied, "file")} copied, ${job.skipped} already there.`
-          + (job.renamed ? ` ${plural(job.renamed, "photo")} named by capture time.` : "")
-          + (job.undated ? ` ${plural(job.undated, "photo")} had no capture time and got the file's date.` : "");
-      } else if (job.status === "cancelled") {
-        line = `Stopped: ${plural(job.copied, "file")} copied so far. Import again to copy the rest.`;
-      } else {
-        line = `The import did not finish: ${job.error}. ${plural(job.copied, "file")} copied so far; import again to copy the rest.`;
-      }
-      const kids = [bar, h("p", { class: job.status === "failed" ? "app-err" : "" }, line)];
+      const kids = [bar, h("p", { class: job.status === "failed" ? "app-err" : "" }, summary(job))];
       if (job.status === "running") kids.push(h("button", { onclick: () => api("/api/app/import/cancel", { method: "POST" }) }, "Stop"));
       if (job.n_problems) {
         kids.push(h("p", { class: "app-err" }, `${plural(job.n_problems, "file")} could not be copied:`),
@@ -111,27 +136,19 @@
       }
       status.replaceChildren(...kids);
     }
-    async function poll() {
-      let job;
-      try { job = (await api("/api/app/import")).job; } catch (e) { return; }
-      draw(job);
-      if (job && job.status !== "running") {
-        clearInterval(timer); timer = null;
-        reload();
-        if (typeof showOverview === "function" && !location.hash.startsWith("#/ds/")) showOverview(true);
-      }
-    }
     async function start(s) {
       try {
         const r = await api("/api/app/import", { json: { path: s.path, volume: s.volume } });
         draw(r.job);
-        clearInterval(timer);
-        timer = setInterval(poll, 700);
+        watch();
       } catch (e) { toast(e.message, true); }
     }
+    shown = { draw, reload: () => reload() };
     load();
-    const running = (await api("/api/app/import")).job;
-    if (running && running.status === "running") { draw(running); timer = setInterval(poll, 700); }
+    let last = null;  // the import running, or the last one: shown again when the dialog reopens
+    try { last = (await api("/api/app/import")).job; } catch (e) { /* shown when it is polled */ }
+    if (shown && shown.draw === draw) draw(last);
+    if (last && last.status === "running") watch();
   }
 
   async function chooseLibrary() {

@@ -825,6 +825,10 @@ class Dataset:
         return buf.getvalue()
 
 
+class LibraryWriteError(ValueError):
+    """The library's own list could not be saved (a read-only folder, a removed drive)."""
+
+
 class Library:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
@@ -832,6 +836,7 @@ class Library:
             raise FileNotFoundError(f"library directory not found: {root}")
         self._datasets: Dict[str, Dataset] = {}
         self._lock = threading.Lock()
+        self._list_lock = threading.Lock()  # .trellis-library.json (removed / put back)
         self._scanned = 0.0
         self._warm_thread: Optional[threading.Thread] = None
         self._warm_queue: List[Dataset] = []
@@ -849,16 +854,27 @@ class Library:
             return []
 
     def _write_removed(self, rels) -> None:
-        tmp = self.root / (LIBRARY_FILE + ".part")
-        tmp.write_text(json.dumps({"note": "Trellis Cam library: folders removed from the list. Their data is untouched; "
-                                           "delete this file to list everything again.",
-                                   "removed": sorted(set(rels))}, indent=1), encoding="utf-8")
-        tmp.replace(self.root / LIBRARY_FILE)
+        """Save the list; OSError becomes ValueError with a sentence (a read-only library folder, say)."""
+        tmp = self.root / f".{LIBRARY_FILE}.{uuid.uuid4().hex[:6]}.part"
+        try:
+            tmp.write_text(json.dumps({"note": "Trellis Cam library: folders removed from the list. Their data is "
+                                               "untouched; delete this file to list everything again.",
+                                       "removed": sorted(set(rels))}, indent=1), encoding="utf-8")
+            os.replace(tmp, self.root / LIBRARY_FILE)
+        except OSError as e:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise LibraryWriteError(f"the library folder could not be changed ({e.strerror or e}); "
+                             "is it read-only, or on a drive that was removed?") from None
 
     def remove(self, ds: "Dataset") -> str:
-        """Take a dataset out of the list. Nothing of it is deleted or moved."""
+        """Take a dataset out of the list. Nothing of it is deleted or moved. ValueError when the
+        list cannot be saved."""
         rel = ds.root.relative_to(self.root).as_posix()
-        self._write_removed(self.removed() + [rel])
+        with self._list_lock:  # read-modify-write: two requests at once must not lose one
+            self._write_removed(self.removed() + [rel])
         self.scan(force=True)
         return rel
 
@@ -871,10 +887,12 @@ class Library:
         if p != self.root and self.root not in p.parents:
             raise ValueError(f"that folder is not inside the library folder ({self.root})")
         rel = "." if p == self.root else p.relative_to(self.root).as_posix()
-        before = self.removed()
-        back = [r for r in before if rel == "." or r == rel or r.startswith(rel + "/")]
+        with self._list_lock:
+            before = self.removed()
+            back = [r for r in before if rel == "." or r == rel or r.startswith(rel + "/")]
+            if back:
+                self._write_removed([r for r in before if r not in back])
         if back:
-            self._write_removed([r for r in before if r not in back])
             self.scan(force=True)
         return back
 

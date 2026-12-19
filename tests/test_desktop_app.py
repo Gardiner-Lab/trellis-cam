@@ -162,30 +162,35 @@ class ImporterTest(Base):
 class OtherCameraTest(Base):
     """Photos named TIMELAPSE_0001.JPG: imported under names made from their capture time."""
 
-    def card(self, n=3, exif=True):
+    NAME = "001_0004_AC003_20261208"  # the folder, the camera model and the first photo's date
+
+    def card(self, n=3, exif=True, where="card", model="AC003", day="08", shade=0):
         from PIL import Image
-        folder = self.root / "card" / "DCIM" / "TIMELAPSE" / "001_0004"
+        folder = self.root / where / "DCIM" / "TIMELAPSE" / "001_0004"
         folder.mkdir(parents=True)
         for i in range(n):
-            im = Image.new("RGB", (32, 24), (10 * i, 120, 60))
+            im = Image.new("RGB", (32 + shade, 24), (10 * i, 120, 60))
             if exif:
                 e = Image.Exif()
-                e[272] = "AC003"
-                e[306] = f"2026:12:08 15:19:{55 if i < 2 else 56}"   # the first two in the same second
+                e[272] = model
+                e[306] = f"2026:12:{day} 15:19:{55 if i < 2 else 56}"   # the first two in the same second
                 im.save(folder / f"TIMELAPSE_{i + 1:04d}.JPG", exif=e)
             else:
                 im.save(folder / f"TIMELAPSE_{i + 1:04d}.JPG")
         return folder
+
+    def photos_in(self, name):
+        return sorted(p.name for p in (self.library / name).iterdir() if not p.name.startswith("."))
 
     def test_a_chosen_folder_of_another_camera_is_offered_and_renamed(self):
         folder = self.card()
         for chosen in (folder, self.root / "card"):
             found = [s for s in importer.sources(self.library, extra=[chosen]) if s["path"] == str(folder.resolve())]
             self.assertEqual([(s["name"], s["photos"], s["new_files"], s["rename"]) for s in found],
-                             [("001_0004", 3, 3, True)])
+                             [(self.NAME, 3, 3, True)])
         job = importer.Importer().start(folder, self.library, wait=True)
         self.assertEqual((job.status, job.copied, job.renamed, job.undated, job.problems), ("done", 3, 3, 0, []))
-        names = sorted(p.name for p in (self.library / "001_0004").iterdir() if not p.name.startswith("."))
+        names = self.photos_in(self.NAME)
         self.assertEqual(names, ["AC003_20261208T151955.jpg", "AC003_20261208T151955_2.jpg", "AC003_20261208T151956.jpg"])
         self.assertEqual(sorted(p.name for p in folder.iterdir()),                    # the originals are untouched
                          ["TIMELAPSE_0001.JPG", "TIMELAPSE_0002.JPG", "TIMELAPSE_0003.JPG"])
@@ -193,18 +198,157 @@ class OtherCameraTest(Base):
         self.assertEqual((again.copied, again.skipped), (0, 3))
         self.assertEqual(importer.describe(folder, self.library)["new_files"], 0)
         from trellis_dashboard.library import find_datasets
-        self.assertIn("001_0004", [d.name for d in find_datasets(self.library)])          # the dashboard shows it
+        self.assertIn(self.NAME, [d.name for d in find_datasets(self.library)])          # the dashboard shows it
 
     def test_a_photo_without_a_capture_time_gets_the_files_date(self):
         folder = self.card(n=1, exif=False)
         os.utime(folder / "TIMELAPSE_0001.JPG", (1796742000, 1796742000))
         job = importer.Importer().start(folder, self.library, wait=True)
         self.assertEqual((job.copied, job.undated), (1, 1))
-        (name,) = [p.name for p in (self.library / "001_0004").iterdir() if not p.name.startswith(".")]
+        (dest,) = [p.name for p in self.library.iterdir()]
+        self.assertRegex(dest, r"^001_0004_\d{8}$")                                       # no model: the date only
+        (name,) = self.photos_in(dest)
         self.assertRegex(name, r"^001-0004_\d{8}T\d{6}\.jpg$")
+
+    def test_two_cameras_with_the_same_folder_name_are_kept_apart(self):
+        a = self.card(where="cardA")
+        b = self.card(where="cardB", model="GoPro HERO9", day="10")
+        c = self.card(where="cardC", shade=4)  # same camera model and day, but other photos
+        for folder in (a, b, c):
+            self.assertEqual(importer.Importer().start(folder, self.library, wait=True).status, "done")
+        self.assertEqual(sorted(p.name for p in self.library.iterdir()),
+                         [self.NAME, self.NAME + "_2", "001_0004_GoPro-HERO9_20261210"])
+        for folder in (a, b, c):  # a second import of each goes to its own folder: up to date
+            info = importer.describe(folder, self.library)
+            self.assertEqual(info["new_files"], 0, info)
+        self.assertEqual(importer.describe(c, self.library)["name"], self.NAME + "_2")
+        # more photos on card A later: they go in with the earlier ones
+        from PIL import Image
+        Image.new("RGB", (32, 24)).save(a / "TIMELAPSE_0009.JPG")
+        again = importer.Importer().start(a, self.library, wait=True)
+        self.assertEqual((again.dest.name, again.copied, again.skipped), (self.NAME, 1, 3))
+        # a folder imported under the plain name by an earlier version is still used
+        old = self.root / "library" / "001_0004"
+        old.mkdir()
+        (self.library / self.NAME).rename(self.root / "moved")
+        (self.root / "moved").rename(old)
+        self.assertEqual(importer.describe(a, self.library)["name"], "001_0004")
+        self.assertEqual(importer.describe(a, self.library)["new_files"], 0)
+
+    def test_a_folder_with_photos_from_elsewhere_is_never_merged_into(self):
+        folder = self.card()
+        (self.library / self.NAME).mkdir()
+        (self.library / self.NAME / "mine.jpg").write_bytes(b"x")  # not an import: someone's own folder
+        self.assertEqual(importer.describe(folder, self.library)["name"], self.NAME + "_2")
+
+    def test_only_the_photos_of_the_folder_itself_are_taken(self):
+        folder = self.card()
+        for sub in ("_analysis/crops", "_renders", ".hidden", "other"):
+            (folder / sub).mkdir(parents=True)
+            (folder / sub / "layout.jpg").write_bytes((folder / "TIMELAPSE_0001.JPG").read_bytes())
+        (folder / "notes.txt").write_text("not a photo")
+        info = importer.describe(folder, self.library)
+        self.assertEqual((info["files"], info["photos"]), (3, 3))
+        job = importer.Importer().start(folder, self.library, wait=True)
+        self.assertEqual((job.status, job.total_files, job.copied), ("done", 3, 3))
+        self.assertEqual(sorted(p.name for p in (self.library / self.NAME).iterdir()),
+                         [importer.MAP_NAME] + self.photos_in(self.NAME))
+        # a chosen folder above: _analysis is not offered as another camera's photos
+        (self.root / "top" / "_analysis").mkdir(parents=True)
+        (self.root / "top" / "_analysis" / "crop.jpg").write_bytes(b"x")
+        self.assertEqual(importer.sources(self.library, extra=[self.root / "top"]), [])
+
+    def test_a_stopped_import_does_not_copy_photos_twice(self):
+        folder = self.card()
+        importer.Importer().start(folder, self.library, wait=True)
+        dest = self.library / self.NAME  # stopped before the list of copies was saved
+        importer.write_map(dest, {}, folder)
+        again = importer.Importer().start(folder, self.library, wait=True)
+        self.assertEqual((again.status, again.copied, again.skipped), ("done", 0, 3))
+        self.assertEqual(len(self.photos_in(self.NAME)), 3)                             # no ..._2.jpg copies
+        self.assertEqual(len(importer.read_map(self.library / self.NAME)), 3)
+        (dest / importer.MAP_NAME).unlink()  # no list at all (an earlier version stopped before saving it)
+        third = importer.Importer().start(folder, self.library, wait=True)
+        self.assertEqual((third.dest, third.copied, third.skipped), (dest, 0, 3))
+        self.assertEqual(sorted(p.name for p in self.library.iterdir()), [self.NAME])
+
+    def test_an_unexpected_error_ends_the_import_and_keeps_what_was_copied(self):
+        folder = self.card()
+        real, calls = importer.shutil.copy2, []
+
+        def copy2(src, dst):
+            calls.append(src)
+            if len(calls) == 3:
+                raise RuntimeError("boom")
+            return real(src, dst)
+        imp = importer.Importer()
+        with mock.patch.object(importer.shutil, "copy2", copy2), mock.patch.object(importer, "MAP_EVERY", (1, 99)):
+            job = imp.start(folder, self.library, wait=True)
+        self.assertEqual(job.status, "failed")
+        self.assertIn("boom", job.error)
+        self.assertFalse(imp.busy())                                                     # a new import can start
+        self.assertEqual(len(importer.read_map(self.library / self.NAME)), 2)           # saved as it went
+        self.assertFalse(list((self.library / self.NAME).glob("*" + importer.TMP_SUFFIX)))
+
+    def test_a_photo_with_an_impossible_date_is_reported_not_fatal(self):
+        folder = self.card(n=2, exif=False)
+        imp = importer.Importer()
+        with mock.patch.object(importer, "datetime") as dt:
+            dt.fromtimestamp.side_effect = OverflowError("timestamp out of range")
+            dt.strptime.side_effect = ValueError
+            self.assertEqual(importer.describe(folder, self.library)["name"], "001_0004")
+            job = imp.start(folder, self.library, wait=True)
+        self.assertEqual((job.status, job.copied, len(job.problems), imp.busy()), ("done", 0, 2, False))
+        self.assertIn("no usable file date", job.problems[0])
 
     def test_trellis_cam_folders_are_not_renamed(self):
         self.assertFalse(importer.is_foreign(self.camera(self.stick / "camA")))
+
+
+class VolumesTest(Base):
+    """Which drives are looked at for USB sticks."""
+
+    def test_one_unreadable_mount_does_not_hide_the_others_and_shares_are_left_out(self):
+        root = self.root / "Volumes"
+        for name in ("STICK", "Locked", "Share", "My Card"):
+            (root / name).mkdir(parents=True)
+        table = {str(root / "STICK"): ("msdos", True), str(root / "My Card"): ("exfat", True),
+                 str(root / "Locked"): ("smbfs", False), str(root / "Share"): ("smbfs", False)}
+
+        def ismount(p):
+            if Path(p).name == "Locked":
+                raise PermissionError(13, "Permission denied")
+            return True
+        with mock.patch.object(importer, "mounts", return_value=table), \
+                mock.patch.object(importer.os.path, "ismount", ismount):
+            self.assertEqual(importer.volumes([root]), [root / "My Card", root / "STICK"])
+            table.pop(str(root / "Share"))
+            table[str(root / "Locked")] = ("apfs", True)  # readable type, but the folder itself is not
+            self.assertEqual(importer.volumes([root]), [root / "My Card", root / "STICK", root / "Share"])
+
+    def test_mount_tables_are_read(self):
+        mac = importer.parse_mount(
+            "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n"
+            "//me@server/Lab on /Volumes/Lab (smbfs, nodev, nosuid, mounted by me)\n"
+            "/dev/disk4s1 on /Volumes/MY STICK (msdos, local, nodev, nosuid, noowners)\n")
+        self.assertEqual(mac["/Volumes/MY STICK"], ("msdos", True))
+        self.assertTrue(importer._network(Path("/Volumes/Lab"), mac))
+        self.assertFalse(importer._network(Path("/Volumes/MY STICK"), mac))
+        linux = importer.parse_proc_mounts("//srv/lab /media/me/lab\\040share cifs rw 0 0\n"
+                                           "/dev/sdb1 /media/me/STICK vfat rw 0 0\n"
+                                           "me@host:/x /mnt/x fuse.sshfs rw 0 0\n")
+        self.assertTrue(importer._network(Path("/media/me/lab share"), linux))
+        self.assertTrue(importer._network(Path("/mnt/x"), linux))
+        self.assertFalse(importer._network(Path("/media/me/STICK"), linux))
+
+    def test_the_search_stops_in_time_and_says_what_it_skipped(self):
+        self.camera(self.stick / "camA", count=2)
+        skipped = []
+        with mock.patch.object(importer, "volumes", return_value=[self.stick]):
+            self.assertEqual(importer.sources(self.library, skipped=skipped, time_limit=0), [])
+        self.assertEqual(skipped, [str(self.stick)])
+        with mock.patch.object(importer, "volumes", return_value=[self.stick]):
+            self.assertEqual([s["name"] for s in importer.sources(self.library)], ["camA"])
 
 
 class RoutesTest(Base):
@@ -308,6 +452,32 @@ class LauncherTest(Base):
             settings.write(library=str(self.root / "unplugged"))
             self.assertEqual(settings.library(), self.root / "default")
             self.assertEqual(settings.read()["library"], str(self.root / "unplugged"))   # kept for when it is back
+
+    def test_the_port_is_kept_so_that_the_pages_keep_their_settings(self):
+        import socket
+        with mock.patch.dict(os.environ, {app_main.BUNDLED_ENV: ""}):
+            first = app_main.stable_port()
+            self.assertEqual(settings.read()["port"], first)
+            self.assertEqual(app_main.stable_port(), first)                             # the same next time
+            with socket.socket() as busy:                                               # taken: another port, once
+                busy.bind(("127.0.0.1", first))
+                busy.listen()
+                other = app_main.stable_port()
+                self.assertNotEqual(other, first)
+                server = app_main.Server(self.library, Shell(), port=first, warm=False)  # bound by now: any free one
+                server.httpd.server_close()
+                self.assertNotEqual(server.port, first)
+            self.assertEqual(settings.read()["port"], first)
+        with mock.patch.dict(os.environ, {app_main.BUNDLED_ENV: "lab_addon"}):           # another build: its own
+            self.assertEqual(app_main.port_key(), "port:lab_addon")
+            app_main.stable_port()
+            self.assertIn("port:lab_addon", settings.read())
+
+    def test_the_window_keeps_what_the_pages_store(self):
+        options = app_main.window_options("/x/icon.png")
+        self.assertEqual((options["private_mode"], options["icon"]), (False, "/x/icon.png"))
+        self.assertEqual(options["storage_path"], str(self.home / "webview"))
+        self.assertNotIn("icon", app_main.window_options(None))
 
     def test_the_app_stands_in_for_python_dash_m(self):
         self.assertIsNone(app_main.run_module([]))

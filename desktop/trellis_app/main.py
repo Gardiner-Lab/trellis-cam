@@ -1,7 +1,9 @@
 """``python -m trellis_app``: the Trellis Cam desktop app.
 
-Starts the review dashboard on this computer only (127.0.0.1, a free port) and shows it in a window
-of its own (pywebview). With ``--browser``, or when pywebview is not installed, it opens the
+Starts the review dashboard on this computer only (127.0.0.1) and shows it in a window of its own
+(pywebview). The port is the same at every start (one is chosen the first time and kept in the
+settings), because the pages keep their settings (theme, views) per address: on a new port each
+time they would be forgotten. When that port is taken, this run uses any free one. With ``--browser``, or when pywebview is not installed, it opens the
 default browser instead.
 
 The packaged app is one program, so it also stands in for ``python -m <module>``: the dashboard
@@ -23,7 +25,7 @@ from . import __version__, settings
 from .shell import Shell
 
 # Modules the packaged app may run as ``-m``: the command-line tools that are packed into it.
-RUNNABLE = ("trellis_render", "trellis_calib", "trellis_dashboard")
+RUNNABLE = ("trellis_render", "trellis_calib", "trellis_dashboard", "trellis_byom")
 BUNDLED_ENV = "TRELLIS_BUNDLED_ADDONS"  # add-on modules packed into this build (set at start-up by the build)
 
 
@@ -71,10 +73,46 @@ def addons() -> List[str]:
     return names
 
 
+PORTS = range(8765, 8790)  # where the port that is kept is chosen from, the first time
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def port_free(port: int) -> bool:
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def port_key() -> str:
+    """The setting that keeps the port: one per build, so that two builds (with and without
+    add-ons packed in) can run at the same time and each keeps its own address."""
+    names = sorted(bundled_addons())
+    return "port" if not names else "port:" + ",".join(names)
+
+
+def stable_port() -> int:
+    """The port kept in the settings; the first time, a free one is chosen and kept. When it is
+    taken (the app is open already, or another program uses it) any free port, for this run only."""
+    key = port_key()
+    saved = settings.read().get(key)
+    if isinstance(saved, int) and 0 < saved < 65536:
+        return saved if port_free(saved) else free_port()
+    for port in PORTS:
+        if port_free(port):
+            try:
+                settings.write(**{key: port})
+            except OSError:
+                pass
+            return port
+    return free_port()
 
 
 def window_icon() -> str | None:
@@ -87,6 +125,23 @@ def window_icon() -> str | None:
     return str(png) if png.is_file() else None
 
 
+def window_options(icon: Optional[str] = None) -> dict:
+    """Arguments for ``webview.start``. pywebview starts in private mode unless told otherwise, and
+    then forgets what the pages keep (theme, views) at every start: keep it, in the settings folder
+    where the platform lets us choose (Windows, Linux; macOS keeps it with the app)."""
+    options = {"private_mode": False}
+    folder = settings.home() / "webview"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if os.access(folder, os.W_OK):
+            options["storage_path"] = str(folder)
+    except OSError:
+        pass
+    if icon:
+        options["icon"] = icon
+    return options
+
+
 class Server:
     """The dashboard for one library folder, served in a background thread."""
 
@@ -97,8 +152,14 @@ class Server:
         self.app = create_app(library, warm=warm, addons=addons())
         self.app.config["APP_SHELL"] = shell
         self.port = port or free_port()
+        try:
+            self.httpd = make_server("127.0.0.1", self.port, self.app, threaded=True)
+        except (OSError, SystemExit):  # werkzeug exits when the port is taken
+            if not port:
+                raise
+            self.port = free_port()  # taken since it was chosen: any free port this time
+            self.httpd = make_server("127.0.0.1", self.port, self.app, threaded=True)
         self.url = f"http://127.0.0.1:{self.port}/"
-        self.httpd = make_server("127.0.0.1", self.port, self.app, threaded=True)
         self.thread = threading.Thread(target=self.httpd.serve_forever, name="dashboard", daemon=True)
 
     def start(self) -> "Server":
@@ -108,6 +169,7 @@ class Server:
 
     def stop(self) -> None:
         self.httpd.shutdown()
+        self.httpd.server_close()  # free the port: the next library is served on it
         self.app.config["LIBRARY"].stop()
         self.app.config["JOBS"].cancel()
         self.app.config["APP_IMPORTER"].cancel()
@@ -118,7 +180,7 @@ class App:
         self.window = None
         self.warm = warm
         self.shell = Shell(switch_library=self.switch_library)
-        self.server = Server(library, self.shell, port, warm).start()
+        self.server = Server(library, self.shell, port or stable_port(), warm).start()
 
     def choose_folder(self, title: str) -> Optional[str]:
         import webview
@@ -128,32 +190,46 @@ class App:
         picked = self.window.create_file_dialog(kind)
         return str(picked[0]) if picked else None
 
+    def choose_file(self, title: str) -> Optional[str]:
+        """A .zip file, for My models (a model folder sent as one file)."""
+        import webview
+        kind = getattr(getattr(webview, "FileDialog", None), "OPEN", None)
+        if kind is None:
+            kind = webview.OPEN_DIALOG  # pywebview < 6
+        picked = self.window.create_file_dialog(kind, file_types=("Zip archives (*.zip)",))
+        return str(picked[0]) if picked else None
+
     def switch_library(self, folder: Path) -> None:
-        """Serve another library folder and show it; the old server stops once the reply is out."""
+        """Serve another library folder and show it, once the reply is out. It is served on the
+        same port, so that the pages keep their settings."""
         old = self.server
-        self.server = Server(folder, self.shell, 0, self.warm).start()
 
         def swap():
+            old.stop()
+            try:
+                self.server = Server(folder, self.shell, old.port, self.warm).start()
+            except Exception:  # noqa: BLE001 - keep showing the library that was open
+                self.server = Server(old.app.config["LIBRARY"].root, self.shell, old.port, self.warm).start()
             if self.window is not None:
                 self.window.load_url(self.server.url)
             else:
                 webbrowser.open(self.server.url)
-            old.stop()
         threading.Timer(0.4, swap).start()
 
     def run_window(self) -> None:
         import webview
         self.shell.choose_folder = self.choose_folder
+        self.shell.choose_file = self.choose_file
         try:
             webview.settings["ALLOW_DOWNLOADS"] = True  # the CSV and video download links
         except (AttributeError, KeyError, TypeError):
             pass
         self.window = webview.create_window(settings.APP_NAME, self.server.url, width=1440, height=920,
                                             min_size=(900, 600))
-        icon = window_icon()
+        options = window_options(window_icon())
         try:
-            webview.start(icon=icon) if icon else webview.start()
-        except TypeError:  # an older pywebview without the icon argument
+            webview.start(**options)
+        except TypeError:  # an older pywebview without some of these arguments
             webview.start()
 
     def run_browser(self, open_browser: bool = True) -> None:
@@ -178,7 +254,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                    help=f"library folder to open (default: the one used last, else {settings.default_library()})")
     p.add_argument("--browser", action="store_true", help="use the default browser instead of the app's own window")
     p.add_argument("--no-open", action="store_true", help="with --browser: do not open the browser, just serve")
-    p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free port)")
+    p.add_argument("--port", type=int, default=0,
+                   help="port on 127.0.0.1 (default: the one used last time, chosen the first time)")
     p.add_argument("--no-warm", action="store_true", help="don't pre-generate thumbnails in the background")
     p.add_argument("--version", action="version", version=__version__)
     args = p.parse_args(argv)

@@ -45,7 +45,9 @@ the comparison table at the top of [lite/README.md](lite/README.md).
   new day at low priority, to play or download from the Gallery.
 - **Desktop tools:** a stabilised, deflickered 4K timelapse renderer (optionally undistorted and
   colour-corrected with the calibration profile), a review dashboard (charts, compare, notes,
-  renders, calibration page). Analysis tools (segmentation, detection) are developed separately.
+  renders, calibration page). Analysis tools (segmentation, detection) are developed separately;
+  you can **bring your own trained model** (YOLO, Mask R-CNN, U-Net, DenseNet…, as ONNX) and run
+  it on your photos from the app: [docs/BRING_YOUR_OWN_MODEL.md](docs/BRING_YOUR_OWN_MODEL.md).
 
 ```
  ┌──────── Trellis Cam (Pi 5 1GB + Camera Module 3 Wide, bio case) ────────┐
@@ -93,6 +95,7 @@ JPEG-only is ~0.5–1 GB/day. See [BOM §6](hardware/BOM.md).
 | [hardware/grey_card_holder/README.md](hardware/grey_card_holder/README.md) | Printed holder for a permanent grey card / PTFE tab (optional) |
 | [docs/reports/STRESS_TEST_REPORT.md](docs/reports/STRESS_TEST_REPORT.md) | GoPro mount stress test (FEA) report ([PDF](docs/reports/STRESS_TEST_REPORT.pdf)) |
 | [docs/prototype/TEST_PLAN.md](docs/prototype/TEST_PLAN.md) | Prototype hardware test plan ([results template](docs/prototype/results_template.csv)) |
+| [docs/BRING_YOUR_OWN_MODEL.md](docs/BRING_YOUR_OWN_MODEL.md) | Use your own trained model (YOLO, Mask R-CNN, U-Net, classifiers) in the desktop app: model folder, `model.json`, export examples, checks |
 | [desktop/trellis_calib/INTEGRATION.md](desktop/trellis_calib/INTEGRATION.md) | Using a calibration profile from code |
 | [device/ble/README.md](device/ble/README.md) | Bluetooth hotspot toggle (nRF Connect / `toggle.html`) |
 | [docs/ideas/PI5_FEATURES.md](docs/ideas/PI5_FEATURES.md) | Ideas for later Pi 5 features |
@@ -113,6 +116,7 @@ desktop/                runs on your PC
   trellis_dashboard/    review dashboard (python -m trellis_dashboard)
   trellis_calib/        measurement calibration: profile + report.html (python -m trellis_calib)
   trellis_app/          the desktop app: dashboard in its own window, photo import (python -m trellis_app)
+  trellis_byom/         bring your own model: run your ONNX models on your photos (python -m trellis_byom)
   packaging/            builds the app for macOS, Windows and Linux
 hardware/               BOM, ordering checklist, OpenSCAD case + STLs, labels, grey-card holder
 docs/                   build, user manual, calibration, troubleshooting, quick start, reports
@@ -184,10 +188,15 @@ disk, click **Library folder** in the top bar. The choice is remembered.
 **4. Import photos.** Click **Import photos**.
 
 - *From a Trellis Cam:* plug in the camera's USB stick. Its folders are listed; click **Import**.
+  Network drives (shared folders on a server) are not searched; use **Choose a folder…** for
+  photos there.
 - *From somewhere else:* click **Choose a folder…** and pick the folder with the photos, or a
   folder above it.
 - *From another camera* (an action camera's `DCIM` folder, say): works the same way. Each copy
-  is named by the time the photo was taken, which the dashboard needs for its timeline.
+  is named by the time the photo was taken, which the dashboard needs for its timeline. The
+  library folder is named after the card's folder, the camera model and the date of the first
+  photo (such as `100MEDIA_AC003_20261208`), so two cameras are never mixed. Only the photos in
+  the folder itself are copied, not its subfolders.
 
 Nothing on the stick or in the source folder is changed. Importing again copies only what is
 new, so it is safe to repeat after every visit to the camera, and an import that was stopped

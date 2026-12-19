@@ -103,9 +103,9 @@ function renderSession() {
     h("div", { class: "crow" },
       h("button", { onclick: compute, disabled: job && job.running }, s.has_profile ? "Recompute profile" : "Compute profile"),
       s.has_report ? h("a", { href: `${base}/report`, target: "_blank" }, "Open report") : null,
-      s.has_profile ? h("a", { href: `${base}/profile?download=1` }, "Download profile JSON") : null,
+      s.has_profile ? h("a", { href: `${base}/profile?download=1`, download: "" }, "Download profile JSON") : null,
       h("a", { href: `#${S.ds.id}` }, "All sessions of this dataset")),
-    job ? h("div", { class: "clog", id: "clog" }, (job.log || []).join("\n") + (job.error ? `\nERROR: ${job.error}` : "") + (job.running ? "\n..." : "")) : null,
+    job ? h("div", { class: "clog", id: "clog" }, (job.log || []).join("\n") + (job.error ? `\nERROR: ${job.error}` : "") + (job.running ? "\n..." : "")) : "",
     h("p", { class: "muted" }, "Click a scale shot to mark the bar ends by hand (if auto-detection failed or you used a ruler), ",
       "or a colour shot to click the centres of patches 1 (dark skin), 6 (bluish green), 24 (black) and 19 (white). ",
       "Then recompute."),
@@ -167,7 +167,7 @@ function renderTool() {
   const isEx = excluded.includes(x.name);
   const lenInput = h("input", { type: "number", step: "0.1", value: (S.sess.manual.scale || {})[x.name] ? S.sess.manual.scale[x.name].length_mm : 120, style: "width:7rem" });
   const tool = document.getElementById("tool");
-  tool.replaceChildren(
+  tool.replaceChildren(...[  // replaceChildren writes null as the text "null": leave those out
     h("h2", {}, x.name),
     h("div", { class: "crow" },
       need ? h("span", {}, S.tool === "scale" ? `Click both ends of a known length (${pts.length}/2).` : `Click patch centres 1, 6, 24, 19 in that order (${pts.length}/4).`) : h("span", { class: "muted" }, "No manual tool for this step."),
@@ -176,7 +176,7 @@ function renderTool() {
       need ? h("button", { onclick: () => { S.pts = []; saveManual(S.tool === "scale" ? { scale: { [x.name]: null } } : { chart: { [x.name]: null } }); } }, "Use auto-detection") : null,
       h("button", { onclick: () => saveManual({ exclude: isEx ? excluded.filter(n => n !== x.name) : excluded.concat([x.name]) }) }, isEx ? "Include shot" : "Exclude shot")),
     x.sanity && x.sanity.checks ? h("ul", { class: "muted" }, x.sanity.checks.map(c => h("li", {}, `${c.level}: ${c.msg}`))) : null,
-    h("div", { class: "ctool" }, img, svg));
+    h("div", { class: "ctool" }, img, svg)].filter(Boolean));
 }
 
 async function saveManual(patch) {

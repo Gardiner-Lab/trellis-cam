@@ -20,6 +20,8 @@ from typing import Callable, Optional
 
 from flask import abort, jsonify, request, send_from_directory
 
+from trellis_dashboard.library import LibraryWriteError
+
 from . import __version__, importer, settings
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -29,9 +31,11 @@ class Shell:
     """The launcher's side of the app, as the routes see it."""
 
     def __init__(self, choose_folder: Optional[Callable[[str], Optional[str]]] = None,
-                 switch_library: Optional[Callable[[Path], None]] = None):
+                 switch_library: Optional[Callable[[Path], None]] = None,
+                 choose_file: Optional[Callable[[str], Optional[str]]] = None):
         self.choose_folder = choose_folder
         self.switch_library = switch_library
+        self.choose_file = choose_file      # a .zip (My models: a model sent as one file)
 
 
 def register(app):
@@ -74,16 +78,19 @@ def register(app):
 
     @app.get("/api/app/sources")
     def app_sources():
-        return jsonify(sources=importer.sources(lib_root()), volumes=[str(v) for v in importer.volumes()])
+        skipped = []
+        found = importer.sources(lib_root(), skipped=skipped)
+        return jsonify(sources=found, volumes=[str(v) for v in importer.volumes()], skipped=skipped)
 
     @app.post("/api/app/sources/folder")
     def app_source_folder():
         folder = folder_from(body(), "Choose the folder with the camera's photos")
         if folder is None:
             return jsonify(sources=[], cancelled=True)
-        found = importer.sources(lib_root(), extra=[folder])
+        skipped = []
+        found = importer.sources(lib_root(), extra=[folder], skipped=skipped, sticks=False)
         found = [s for s in found if Path(s["path"]) == folder.resolve() or folder.resolve() in Path(s["path"]).parents]
-        return jsonify(sources=found, folder=str(folder))
+        return jsonify(sources=found, folder=str(folder), skipped=skipped)
 
     @app.post("/api/app/import")
     def app_import():
@@ -116,6 +123,8 @@ def register(app):
             return jsonify(cancelled=True, back=[])
         try:
             back = app.config["LIBRARY"].put_back(folder)
+        except LibraryWriteError as e:
+            abort(400, str(e))
         except ValueError as e:
             abort(400, str(e) + ". Use Import photos to copy photos into the library.")
         return jsonify(back=back, folder=str(folder))

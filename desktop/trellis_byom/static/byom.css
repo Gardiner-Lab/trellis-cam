@@ -1,0 +1,100 @@
+/* Bring your own model: the My models page and the dataset tab "Models". Uses the dashboard's
+   style.css (colours, cards, buttons) and adds only what is its own. */
+:root {
+  --cls-1: #257de0; --cls-2: #f47230; --cls-3: #00b894; --cls-4: #f2a600;
+  --cls-5: #ee7fac; --cls-6: #008a17; --cls-7: #6a4ce2; --cls-8: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --cls-1: #338ced; --cls-2: #e76624; --cls-3: #00a888; --cls-4: #d28e05;
+    --cls-5: #e24d8b; --cls-6: #0aac23; --cls-7: #9887ef; --cls-8: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  --cls-1: #338ced; --cls-2: #e76624; --cls-3: #00a888; --cls-4: #d28e05;
+  --cls-5: #e24d8b; --cls-6: #0aac23; --cls-7: #9887ef; --cls-8: #eb6263;
+}
+
+.byom-page { max-width: 1280px; margin: 0 auto; padding: 0 20px 40px; }
+.byom-page .page-head { padding-left: 0; padding-right: 0; }
+.byom-intro { margin: 0 0 14px; max-width: 760px; }
+.byom-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.byom-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.byom-card > h2 { display: flex; align-items: center; gap: 8px; }
+.byom-choose { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.byom-choose input[type=text] { flex: 1 1 280px; min-width: 200px; font-family: var(--mono); font-size: 12px; }
+.byom-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.byom-or { color: var(--text-2); font-size: 12px; }
+
+.byom-status { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.byom-status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text-2); flex: 0 0 auto; }
+.byom-status.ok .dot { background: #1f9d55; }
+.byom-status.bad .dot { background: var(--crit); }
+.byom-list { margin: 0; padding-left: 20px; }
+.byom-list li { margin: 2px 0; }
+.byom-list.problems li { color: var(--crit); }
+.byom-list.warnings li { color: var(--warn); }
+.byom-list.guessed li { color: var(--text-2); }
+.byom-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 14px; font-size: 13px; margin: 0; }
+.byom-facts dt { color: var(--text-2); }
+.byom-facts dd { margin: 0; overflow-wrap: anywhere; }
+.byom-licence { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+
+.byom-try { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .byom-try { grid-template-columns: 1fr; } }
+.byom-stage { position: relative; display: flex; justify-content: center; align-items: center; background: #000;
+  border-radius: var(--radius); overflow: hidden; min-height: 160px; }
+.byom-pic { position: relative; display: inline-block; line-height: 0; max-width: 100%; }
+.byom-pic img { display: block; max-width: 100%; max-height: 62vh; width: auto; height: auto; }
+.byom-pic canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.byom-stage .vlabel { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.65); color: #fff;
+  font-size: 12px; padding: 2px 8px; border-radius: 6px; font-family: var(--mono); line-height: 1.4; z-index: 1; }
+.byom-stage .placeholder { color: #bbb; padding: 40px 20px; line-height: 1.5; text-align: center; }
+
+.byom-legend { display: flex; flex-direction: column; gap: 4px; }
+.byom-legend button { justify-content: flex-start; text-align: left; border-color: transparent; background: none; padding: 3px 6px; width: 100%; }
+.byom-legend button:hover { background: var(--surface-2); }
+.byom-legend button.off { opacity: .45; }
+.byom-legend .name { flex: 1; }
+.byom-legend .num { font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.byom-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: 0 0 auto; }
+.byom-numbers { font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.byom-numbers b { font-variant-numeric: tabular-nums; }
+.byom-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+table.byom-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.byom-table th { text-align: left; font-weight: 600; color: var(--text-2); font-size: 12px; border-bottom: 1px solid var(--border); padding: 6px; white-space: nowrap; }
+table.byom-table td { border-bottom: 1px solid var(--surface-2); padding: 6px; vertical-align: top; }
+table.byom-table td.num, table.byom-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.byom-table td .sub { display: block; color: var(--text-2); font-size: 12px; }
+.byom-models td:last-child { white-space: nowrap; }
+.byom-row-detail td { background: var(--surface-2); }
+.byom-undo { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.byom-empty { color: var(--text-2); padding: 10px 0; }
+.byom-scroll { max-height: 360px; overflow: auto; }
+
+/* the dataset tab */
+.byom-tab { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .byom-tab { grid-template-columns: 1fr; } }
+.byom-tab .form fieldset { grid-template-columns: minmax(0, 1fr); }
+.byom-tab .radio { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--text); }
+.byom-tab .radio input { margin-top: 3px; }
+.byom-slider { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.byom-slider input[type=range] { flex: 1 1 200px; }
+.byom-slider .frame-label { font-family: var(--mono); font-size: 12.5px; }
+.byom-runs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.byom-chart { position: relative; }
+.byom-chart svg { display: block; width: 100%; overflow: visible; }
+.byom-chart .axis text { fill: var(--text-2); font-size: 11px; }
+.byom-chart .grid line { stroke: var(--grid); }
+.byom-chart .axis line, .byom-chart .axis path { stroke: var(--border); }
+.byom-chart .cross { stroke: var(--text-2); stroke-width: 1; }
+.byom-chart-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.byom-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.byom-seg button { border: 0; border-radius: 0; }
+.byom-seg button[aria-pressed="true"] { background: var(--surface-2); font-weight: 600; }
+.byom-chart-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+.byom-chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.byom-note { margin: 0; font-size: 12.5px; }
+.byom-note.warn { color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 6px 10px; font-weight: 600; }

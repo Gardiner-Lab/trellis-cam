@@ -29,12 +29,18 @@ addon_data = [tuple(x.split("=", 1)) for x in os.environ.get("TRELLIS_BUILD_ADDO
 NAME = "Trellis Cam" + (os.environ.get("TRELLIS_BUILD_SUFFIX", " (lab)") if addons else "")
 sys.path[:0] = addon_paths
 
-own = ["trellis_app", "trellis_dashboard", "trellis_render", "trellis_calib"]
+own = ["trellis_app", "trellis_dashboard", "trellis_render", "trellis_calib", "trellis_byom"]
 hidden, datas = [], []
 for pkg in own + addons:
     hidden += collect_submodules(pkg)
     datas += collect_data_files(pkg, excludes=["**/__pycache__/*", "**/*.patch", "**/*.md"])
 datas += collect_data_files("imageio_ffmpeg")           # the ffmpeg program the renderer runs
+# My models (trellis_byom) runs people's own ONNX models with onnxruntime: its Python part and its
+# libraries (pyinstaller-hooks-contrib's hook collects the libraries). Its test models
+# (onnxruntime/datasets/*.onnx) and its developer tools are left out: no model file is ever packed.
+hidden += ["onnxruntime", "onnxruntime.capi._pybind_state"]
+ORT_EXCLUDES = ["onnxruntime.tools", "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.datasets",
+                "onnxruntime.backend", "onnxruntime.training"]
 datas += [(src, dest) for src, dest in addon_data]
 
 # The list of add-ons packed in travels as a start-up hook, so the source tree is never written to.
@@ -52,7 +58,10 @@ datas += [(str(ICONS / "trellis-cam.png"), "icon")]      # the window's icon on 
 
 a = Analysis([str(Path(SPECPATH) / "trellis_cam_app.py")], pathex=[str(DESKTOP)] + addon_paths, datas=datas,
              hiddenimports=hidden, runtime_hooks=[str(hook)],
-             excludes=["tkinter", "matplotlib", "IPython", "pytest"], noarchive=False)
+             excludes=["tkinter", "matplotlib", "IPython", "pytest"] + ORT_EXCLUDES, noarchive=False)
+# onnxruntime's own test models are dropped; a lab build's models come only through TRELLIS_BUILD_ADDON_DATA
+# (never in a public build, which check_public.py checks), so those are kept.
+a.datas = [d for d in a.datas if not (d[0].lower().endswith(".onnx") and d[0].replace("\\", "/").startswith("onnxruntime/"))]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, console=False, upx=False,
           target_arch=None, icon=None if sys.platform.startswith("linux") else ICON)
