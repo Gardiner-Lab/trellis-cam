@@ -9,6 +9,10 @@ the Flask app and may return a description of what it adds to the page::
                 "nav": [{"label": "Leaves", "href": "/myaddon/", "title": "Count leaves"}],
                 "scripts": ["/myaddon/static/addon.js"]}   # loaded by the main page, same origin only
 
+A script of an add-on, loaded by the main page, can add to it through ``window.TrellisDashboard``:
+``addDatasetTab({id, label, title, render(body, dataset)})`` adds a tab to every dataset, and
+``addCardNote(fn)`` adds a line to a dataset's card in the library (``fn(dataset)`` returns the text).
+
 Which add-ons are loaded is decided by whoever starts the dashboard: ``create_app(..., addons=[...])``
 and the ``TRELLIS_ADDONS`` environment variable (module names separated by commas). Nothing is
 loaded by default, and nothing is ever downloaded. An add-on that fails to load is reported in

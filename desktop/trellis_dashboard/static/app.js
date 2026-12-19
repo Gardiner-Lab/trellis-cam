@@ -173,12 +173,47 @@ async function showOverview(refresh) {
   if (!lib.datasets.length) {
     app.replaceChildren(head, h("div", { class: "empty" },
       h("p", null, "No datasets found."),
-      h("p", { class: "muted" }, "Copy each camera's data folder (with YYYY-MM-DD/ subfolders or captures.csv) into the library directory.")));
+      h("p", { class: "muted" }, "Copy each camera's data folder (with YYYY-MM-DD/ subfolders or captures.csv) into the library directory.")),
+      removedBox(lib));
     return;
   }
   const grid = h("div", { class: "grid" });
   for (const d of lib.datasets) grid.append(datasetCard(d));
-  app.replaceChildren(head, grid);
+  app.replaceChildren(head, grid, removedBox(lib));
+  for (const fn of ADDON_SECTIONS) overviewSection(fn, lib.datasets);
+}
+// Datasets removed from the library's list: their data is still on disk, and they can be put back.
+function removedBox(lib) {
+  const gone = lib.removed || [];
+  if (!gone.length) return "";
+  const back = async (payload, url) => {
+    try {
+      const r = await api(url || "/api/library/put-back", { json: payload });
+      if (r.cancelled) return;
+      toast(r.back.length ? `Put back: ${r.back.join(", ")}` : "Nothing that was removed is in that folder.", !r.back.length);
+      showOverview(true);
+    } catch (e) { toast(e.message, true); }
+  };
+  const box = h("details", { class: "removed-box", id: "removedBox" },
+    h("summary", null, `${gone.length} removed from the library (the data is still on disk)`),
+    h("p", { class: "muted" }, "Removing only takes a dataset out of this list. To see one again, put it back here",
+      h("span", { id: "chooseBackSlot" }), "."),
+    h("table", null, h("tbody", null, gone.map((g) => h("tr", null,
+      h("td", null, h("b", null, g.name)), h("td", { class: "muted mono" }, `${lib.root_path}/${g.rel}`),
+      h("td", null, g.exists ? h("button", { onclick: () => back({ rel: g.rel }) }, "Put back")
+        : h("span", { class: "muted" }, "folder not found ", h("button", { title: "Forget this entry", onclick: () => back({ rel: g.rel }) }, "Forget"))))))));
+  api("/api/app/info").then((info) => {              // the desktop app can also choose the folder
+    const slot = box.querySelector("#chooseBackSlot");
+    if (info && info.can_choose && slot) slot.append(", or ", h("button", { id: "chooseBack", onclick: () => back({}, "/api/app/library/put-back") },
+      "choose its folder"), " (the uppermost folder, with the photos and the analysis)");
+  }).catch(() => {});
+  return box;
+}
+
+function overviewSection(fn, datasets) {
+  const box = h("div", { class: "addon-section" });
+  $("#app").append(box);
+  Promise.resolve().then(() => fn(box, datasets)).catch(() => box.remove());
 }
 
 function gapBadges(d) {
@@ -198,7 +233,46 @@ function gapBadges(d) {
   return out;
 }
 
+// What add-ons may add to the pages (trellis_dashboard/addons.py loads their scripts):
+//   TrellisDashboard.addDatasetTab({ id, label, title, render(body, dataset) })   a tab next to Review, Compare...
+//   TrellisDashboard.addCardNote((dataset) => text | element | null | a promise of one)   a line on a library card
+//   TrellisDashboard.addLibrarySection((box, datasets) => ...)   something of its own under the library's datasets
+const ADDON_TABS = [], ADDON_NOTES = [], ADDON_SECTIONS = [];
+window.TrellisDashboard = {
+  addDatasetTab(tab) {
+    if (!tab || !/^[a-z][a-z0-9-]{0,30}$/.test(tab.id || "") || typeof tab.render !== "function" || ADDON_TABS.some((t) => t.id === tab.id)) return;
+    if (["review", "compare", "videos", "render", "notes"].includes(tab.id)) return;
+    ADDON_TABS.push({ id: tab.id, label: String(tab.label || tab.id).slice(0, 30), title: String(tab.title || "").slice(0, 200), render: tab.render });
+    if (S.ds) { renderDatasetShell(); route(); }      // a dataset is open already: show the new tab, and open it if the address asks for it
+  },
+  addLibrarySection(fn) {
+    if (typeof fn !== "function") return;
+    ADDON_SECTIONS.push(fn);
+    const cards = [...document.querySelectorAll(".ds-card[data-ds]")];
+    if (!S.ds && cards.length) overviewSection(fn, cards.map((el) => el._ds));
+  },
+  addCardNote(fn) {
+    if (typeof fn !== "function") return;
+    ADDON_NOTES.push(fn);
+    for (const el of document.querySelectorAll(".ds-card[data-ds]")) cardNotes(el, el._ds, [fn]);
+  },
+};
+function cardNotes(card, d, fns) {
+  const body = card.querySelector(".body");
+  for (const fn of fns) {
+    Promise.resolve().then(() => fn(d)).then((note) => {
+      if (note != null && note !== "" && body && card.isConnected) body.append(h("div", { class: "muted addon-note" }, note));
+    }).catch(() => {});
+  }
+}
+
 function datasetCard(d) {
+  const card = datasetCardOf(d);
+  if (!d.error) { card.dataset.ds = d.id; card._ds = d; cardNotes(card, d, ADDON_NOTES); }
+  return card;
+}
+
+function datasetCardOf(d) {
   if (d.error) return h("div", { class: "card ds-card" }, h("div", { class: "body" }, h("div", { class: "title" }, d.name), h("div", { class: "err" }, d.error)));
   return h("a", { class: "card ds-card", href: `#/ds/${d.id}` },
     d.latest_thumb ? h("img", { class: "thumb", src: d.latest_thumb, loading: "lazy", alt: `latest frame of ${d.name}` }) : h("div", { class: "thumb" }),
@@ -282,7 +356,7 @@ async function openDataset(id, tab, frame) {
     watchLuma();
   }
   if (frame != null && isFinite(+frame)) S.cur = Math.min(Math.max(0, +frame), Math.max(0, S.data.n - 1));
-  S.tab = ["review", "compare", "videos", "render", "notes"].includes(tab) ? tab : "review";
+  S.tab = ["review", "compare", "videos", "render", "notes"].includes(tab) || ADDON_TABS.some((t) => t.id === tab) ? tab : "review";
   renderTab();
 }
 
@@ -310,6 +384,7 @@ function renderDatasetShell() {
   for (const [k, label] of [["review", "Review"], ["compare", "Compare"], ["videos", "Videos"], ["render", "Render"], ["notes", "Notes"]]) {
     tabs.append(h("a", { href: `#/ds/${d.id}/${k}`, "data-tab": k }, label));
   }
+  for (const t of ADDON_TABS) tabs.append(h("a", { href: `#/ds/${d.id}/${t.id}`, "data-tab": t.id, title: t.title || "" }, t.label));
   $("#app").replaceChildren(
     h("div", { class: "ds-head" },
       h("h1", null, d.name),
@@ -318,7 +393,21 @@ function renderDatasetShell() {
       h("div", { class: "spacer" }),
       d.has_captures_csv ? h("a", { class: "btn", href: fileUrl("captures.csv", true) }, "captures.csv") : null,
       ["skipped.csv", "events.csv"].map((n) => (d.logs && d.logs[n] ? h("a", { class: "btn", href: fileUrl(d.logs[n], true) }, n) : null)),
-      h("button", { onclick: async () => { S.ds = null; await openDataset(d.id, S.tab, S.cur); toast("Dataset reloaded"); }, title: "Re-read frames from disk" }, "Reload")),
+      h("button", { onclick: async () => { S.ds = null; await openDataset(d.id, S.tab, S.cur); toast("Dataset reloaded"); }, title: "Re-read frames from disk" }, "Reload"),
+      h("button", { id: "removeDs", title: "Take this dataset out of the library's list. Nothing is deleted: the photos, videos and results stay on disk, and it can be put back from the library page.",
+        onclick: async (e) => {
+          const b = e.target;
+          if (!b.dataset.sure) {                      // asks once, in place: the second click does it
+            b.dataset.sure = "1"; b.textContent = "Remove from the list? (data is kept) Click again";
+            setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Remove from library"; } }, 6000);
+            return;
+          }
+          try {
+            await api(`/api/ds/${d.id}/remove`, { method: "POST" });
+            toast(`${d.name} was removed from the library. Its data is still on disk.`);
+            location.hash = "#/";
+          } catch (err) { toast(err.message, true); }
+        } }, "Remove from library")),
     tabs,
     h("div", { class: "tab-body", id: "tabBody" }));
 }
@@ -332,6 +421,11 @@ function renderTab() {
   const body = $("#tabBody");
   body.replaceChildren();
   S.charts = null;
+  const extra = ADDON_TABS.find((t) => t.id === S.tab);
+  if (extra) {
+    try { extra.render(body, S.ds); } catch (e) { body.append(h("p", { class: "err pad" }, String(e.message || e))); }
+    return;
+  }
   if (!S.data.n) { body.append(h("div", { class: "empty" }, "This dataset has no frames.")); return; }
   ({ review: renderReview, compare: renderCompare, videos: renderVideos, render: renderRender, notes: renderNotes })[S.tab](body);
 }
@@ -346,7 +440,7 @@ function renderReview(body) {
     h("div", { class: "vlabel", id: "vlabel" }), h("div", { class: "vbadge hidden", id: "vbadge" }));
   img.addEventListener("load", () => { drawMeasure(); });
   const speed = h("select", { id: "speed", title: "Playback speed (thumbnails)" },
-    [5, 10, 20, 30].map((f) => h("option", { value: f }, `${f} fps`)));
+    [5, 10, 20, 30, 60, 120].map((f) => h("option", { value: f }, `${f} fps`)));
   speed.value = "10";
   const controls = h("div", { class: "controls" },
     h("button", { title: "First frame (Home)", onclick: () => setFrame(0) }, "|◀"),
@@ -645,14 +739,27 @@ function startPlay() {
   if (S.tab !== "review") return;
   if (S.cur >= S.data.n - 1) setFrame(0);
   const fps = +($("#speed") ? $("#speed").value : 10);
+  // The pace follows the clock, not the number of ticks: at 60 and 120 fps a screen (and the loading
+  // of the photos) cannot show every frame, so each tick moves on by as many frames as are due.
+  let last = performance.now(), due = 0;
   S.play = setInterval(() => {
-    let i = S.cur + 1;
+    const now = performance.now();
+    due += Math.min(0.5, (now - last) / 1000) * fps;   // at most half a second's worth after a stall
+    last = now;
+    let steps = Math.floor(due);
+    if (steps < 1) return;
+    due -= steps;
     const skip = $("#skipDark") && $("#skipDark").checked;
-    while (skip && i < S.data.n - 1 && isDark(i)) i++;
-    if (i >= S.data.n) { stopPlay(); return; }
+    let i = S.cur;
+    while (steps-- > 0 && i < S.data.n) {
+      i++;
+      while (skip && i < S.data.n - 1 && isDark(i)) i++;
+    }
+    if (i >= S.data.n) i = S.data.n - 1;
+    if (i === S.cur) { stopPlay(); return; }
     setFrame(i);
     if (i >= S.data.n - 1) stopPlay();
-  }, 1000 / fps);
+  }, 1000 / Math.min(fps, 60));
   if ($("#playBtn")) $("#playBtn").textContent = "Pause";
 }
 function stopPlay() {

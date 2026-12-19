@@ -107,6 +107,19 @@ def register(app):
     def app_import_cancel():
         return jsonify(cancelled=imp.cancel())
 
+    @app.post("/api/app/library/put-back")
+    def app_library_put_back():
+        """Choose a folder (the uppermost one of a tray, with its photos and results): what was
+        removed from the library there is listed again. Nothing is copied or moved."""
+        folder = folder_from(body(), "Choose the folder to put back in the library")
+        if folder is None:
+            return jsonify(cancelled=True, back=[])
+        try:
+            back = app.config["LIBRARY"].put_back(folder)
+        except ValueError as e:
+            abort(400, str(e) + ". Use Import photos to copy photos into the library.")
+        return jsonify(back=back, folder=str(folder))
+
     @app.post("/api/app/library")
     def app_library():
         if shell().switch_library is None:

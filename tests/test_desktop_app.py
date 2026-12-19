@@ -48,6 +48,55 @@ class Base(unittest.TestCase):
         return folder
 
 
+class RemoveFromLibraryTest(Base):
+    def tree(self):
+        return sorted(p.relative_to(self.library).as_posix() for p in self.library.rglob("*")
+                      if ".dashboard_cache" not in p.parts and p.name != ".trellis-library.json")
+
+    def test_a_dataset_is_removed_from_the_list_and_put_back_without_touching_its_data(self):
+        self.camera(self.library / "camA")
+        self.camera(self.library / "trays" / "camB")
+        (self.library / "camA" / "_analysis").mkdir()
+        (self.library / "camA" / "_analysis" / "result.csv").write_text("kept")
+        chosen = []
+        app = create_app(self.library, warm=False, addons=["trellis_app.shell"])
+        app.config["APP_SHELL"] = Shell(choose_folder=lambda title: chosen.pop(0) if chosen else None)
+        self.addCleanup(app.config["LIBRARY"].stop)
+        c = app.test_client()
+        before = self.tree()
+        sets = {d["name"]: d["id"] for d in c.get("/api/library").get_json()["datasets"]}
+        self.assertEqual(sorted(sets), ["camA", "trays/camB"])
+        for name in ("camA", "trays/camB"):
+            self.assertEqual(c.post(f"/api/ds/{sets[name]}/remove").status_code, 200)
+        lib = c.get("/api/library").get_json()
+        self.assertEqual((lib["datasets"], [(r["rel"], r["exists"]) for r in lib["removed"]]),
+                         ([], [("camA", True), ("trays/camB", True)]))
+        self.assertEqual(c.get(f"/api/ds/{sets['camA']}").status_code, 404)
+        self.assertEqual(self.tree(), before)                                    # nothing deleted, nothing moved
+        # put back by name, and by choosing the uppermost folder in the app
+        self.assertEqual(c.post("/api/library/put-back", json={"rel": "camA"}).get_json()["back"], ["camA"])
+        chosen.append(str(self.library / "trays"))
+        self.assertEqual(c.post("/api/app/library/put-back", json={}).get_json()["back"], ["trays/camB"])
+        lib = c.get("/api/library").get_json()
+        self.assertEqual((sorted(d["name"] for d in lib["datasets"]), lib["removed"]), (["camA", "trays/camB"], []))
+        self.assertEqual(self.tree(), before)
+        # a folder outside the library is refused; a cancelled chooser changes nothing
+        self.assertEqual(c.post("/api/library/put-back", json={"path": str(self.root)}).status_code, 400)
+        chosen.append(str(self.root))
+        self.assertEqual(c.post("/api/app/library/put-back", json={}).status_code, 400)
+        self.assertEqual(c.post("/api/app/library/put-back", json={}).get_json(), {"back": [], "cancelled": True})
+
+    def test_what_was_removed_stays_removed_when_the_app_starts_again(self):
+        self.camera(self.library / "camA")
+        app = create_app(self.library, warm=False)
+        self.addCleanup(app.config["LIBRARY"].stop)
+        c = app.test_client()
+        c.post(f"/api/ds/{c.get('/api/library').get_json()['datasets'][0]['id']}/remove")
+        again = create_app(self.library, warm=False)
+        self.addCleanup(again.config["LIBRARY"].stop)
+        self.assertEqual(again.test_client().get("/api/library").get_json()["datasets"], [])
+
+
 class ImporterTest(Base):
     def test_a_stick_is_copied_once_and_only_what_is_new_the_second_time(self):
         src = self.camera(self.stick / "camA")

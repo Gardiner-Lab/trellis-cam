@@ -32,6 +32,7 @@ DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CACHE_DIR = ".dashboard_cache"
 RENDERS_DIR = "renders"
 ANNOTATIONS_FILE = "annotations.json"
+LIBRARY_FILE = ".trellis-library.json"  # in the library folder: which datasets were removed from the list
 SCALE_FILE = "scale.json"
 META_DIR = "_meta"  # day ZIPs from the camera carry captures/skipped/events.csv here
 # derived-output folders that separate analysis tools may write into a dataset: never frames
@@ -836,12 +837,56 @@ class Library:
         self._warm_queue: List[Dataset] = []
         self._stop = threading.Event()
 
+    # -- removed from the library: not listed any more, the data stays where it is ---------------
+    # Kept in <library>/.trellis-library.json, so it travels with the library folder.
+
+    def removed(self) -> List[str]:
+        """Library-relative folders taken out of the list (their data is untouched)."""
+        try:
+            data = json.loads((self.root / LIBRARY_FILE).read_text(encoding="utf-8"))
+            return sorted({str(r) for r in data.get("removed", []) if isinstance(r, str) and r})
+        except (OSError, ValueError, AttributeError):
+            return []
+
+    def _write_removed(self, rels) -> None:
+        tmp = self.root / (LIBRARY_FILE + ".part")
+        tmp.write_text(json.dumps({"note": "Trellis Cam library: folders removed from the list. Their data is untouched; "
+                                           "delete this file to list everything again.",
+                                   "removed": sorted(set(rels))}, indent=1), encoding="utf-8")
+        tmp.replace(self.root / LIBRARY_FILE)
+
+    def remove(self, ds: "Dataset") -> str:
+        """Take a dataset out of the list. Nothing of it is deleted or moved."""
+        rel = ds.root.relative_to(self.root).as_posix()
+        self._write_removed(self.removed() + [rel])
+        self.scan(force=True)
+        return rel
+
+    def put_back(self, folder) -> List[str]:
+        """List again what was removed at ``folder`` (library-relative or absolute) or below it,
+        e.g. the uppermost folder of a tray. Returns what came back. ValueError when the folder is
+        not inside the library."""
+        p = Path(str(folder))
+        p = (p if p.is_absolute() else self.root / p).resolve()
+        if p != self.root and self.root not in p.parents:
+            raise ValueError(f"that folder is not inside the library folder ({self.root})")
+        rel = "." if p == self.root else p.relative_to(self.root).as_posix()
+        before = self.removed()
+        back = [r for r in before if rel == "." or r == rel or r.startswith(rel + "/")]
+        if back:
+            self._write_removed([r for r in before if r not in back])
+            self.scan(force=True)
+        return back
+
     def scan(self, force: bool = False) -> List[Dataset]:
         with self._lock:
             if force or not self._scanned or time.time() - self._scanned > 30:
                 found = {}
+                gone = set(self.removed())
                 for p in find_datasets(self.root):
                     rel = p.relative_to(self.root).as_posix()
+                    if rel in gone:
+                        continue
                     ds_id = hashlib.sha1(("" if rel == "." else rel).encode("utf-8")).hexdigest()[:10]
                     found[ds_id] = self._datasets.get(ds_id) or Dataset(p, self.root)
                 self._datasets = found

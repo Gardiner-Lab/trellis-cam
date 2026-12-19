@@ -103,8 +103,29 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
                     lib.request_warm(ds)  # background thumbnails + brightness for dark/gap stats
             except Exception as e:  # unreadable dataset shouldn't break the overview
                 out.append({"id": ds.id, "name": ds.name, "error": str(e), "count": 0})
-        return jsonify(root=lib.root.name, root_path=str(lib.root), version=__version__, datasets=out,
+        removed = [{"rel": r, "name": r.rsplit("/", 1)[-1], "exists": (lib.root / r).is_dir()} for r in lib.removed()]
+        return jsonify(root=lib.root.name, root_path=str(lib.root), version=__version__, datasets=out, removed=removed,
                        job=jobs.current.to_dict() if jobs.current else None)
+
+    @app.post("/api/ds/<ds_id>/remove")
+    def api_ds_remove(ds_id):
+        """Take a dataset out of the library's list. Its photos, videos and results stay on disk."""
+        ds = ds_or_404(ds_id)
+        if jobs.busy():
+            abort(409, "wait for the running render to finish first")
+        return jsonify(removed=lib.remove(ds), name=ds.name)
+
+    @app.post("/api/library/put-back")
+    def api_library_put_back():
+        data = request.get_json(silent=True) or {}
+        folder = data.get("rel") or data.get("path")
+        if not isinstance(folder, str) or not folder:
+            abort(400, "rel or path required")
+        try:
+            back = lib.put_back(folder)
+        except ValueError as e:
+            abort(400, str(e))
+        return jsonify(back=back)
 
     @app.get("/api/ds/<ds_id>")
     def api_dataset(ds_id):
