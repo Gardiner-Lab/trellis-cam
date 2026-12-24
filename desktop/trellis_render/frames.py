@@ -32,6 +32,7 @@ class Frame:
     status: str = "kept"             # "kept" or "dropped:<reason>"
     stats: dict = field(default_factory=dict)
     trigger: Optional[str] = None    # sidecar "trigger": "schedule" | "manual" (None if unknown)
+    sidecar: Optional[bool] = None   # is there a <name>.json next to it (None: not looked)
 
     @property
     def kept(self) -> bool:
@@ -45,11 +46,16 @@ def _parse_iso(s: str) -> datetime:
     return datetime.fromisoformat(s)  # py3.9: handles +HH:MM offsets
 
 
-def _resolve_time(path: Path) -> Tuple[datetime, datetime, str, Optional[str]]:
-    """(utc, local, source, trigger) from the sidecar, else the file name, else the mtime."""
+def _resolve_time(path: Path, has_side: Optional[bool] = None,
+                  known: Optional[str] = None) -> Tuple[datetime, datetime, str, Optional[str]]:
+    """(utc, local, source, trigger) from the sidecar, else the file name, else the time already
+    read from the photo (``known``, local time as ISO text; source "photo"), else the mtime.
+
+    ``has_side`` says whether the sidecar is there when the caller has the folder's listing: on a
+    network drive asking for each file takes minutes for a long series."""
     side = path.with_suffix(".json")
     trigger = None
-    if side.is_file():
+    if side.is_file() if has_side is None else has_side:
         try:
             meta = json.loads(side.read_text(encoding="utf-8"))
             if isinstance(meta, dict) and isinstance(meta.get("trigger"), str):
@@ -76,24 +82,36 @@ def _resolve_time(path: Path) -> Tuple[datetime, datetime, str, Optional[str]]:
             return local.astimezone(timezone.utc), local, "filename", trigger
         except ValueError:
             pass
+    if known:
+        try:
+            local = datetime.fromisoformat(known).astimezone()
+            return local.astimezone(timezone.utc), local, "photo", trigger
+        except ValueError:
+            pass
     utc = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
     return utc, utc.astimezone(), "mtime", trigger
 
 
-def discover(input_dir: Path) -> List[Frame]:
-    """Recursively find images (skipping hidden dirs such as .thumbs), sorted by time."""
+def discover(input_dir: Path, known_times: Optional[dict] = None) -> List[Frame]:
+    """Recursively find images (skipping hidden dirs such as .thumbs), sorted by time.
+
+    ``known_times``: {path relative to input_dir: local time as ISO text} for photos whose name
+    carries no time, read from the photos earlier (see _resolve_time)."""
     input_dir = Path(input_dir)
     frames = []
     for root, dirs, files in os.walk(input_dir):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIR_NAMES)
+        names = set(files)   # the sidecars are looked up here: no question to the disk per photo
         for name in files:
             p = Path(root) / name
             if p.suffix.lower() not in IMAGE_EXTS or name.startswith("."):
                 continue
-            utc, local, src, trigger = _resolve_time(p)
+            rel = p.relative_to(input_dir).as_posix()
+            has_side = (p.stem + ".json") in names
+            utc, local, src, trigger = _resolve_time(p, has_side, known_times.get(rel) if known_times else None)
             if trigger == CALIB_TRIGGER:
                 continue
-            frames.append(Frame(p, p.relative_to(input_dir).as_posix(), utc, local, src, trigger=trigger))
+            frames.append(Frame(p, rel, utc, local, src, trigger=trigger, sidecar=has_side))
     frames.sort(key=lambda f: (f.ts_utc, f.rel))
     return frames
 

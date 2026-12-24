@@ -93,6 +93,19 @@ def register(app):
         found = [s for s in found if Path(s["path"]) == folder.resolve() or folder.resolve() in Path(s["path"]).parents]
         return jsonify(sources=found, folder=str(folder), skipped=skipped)
 
+    @app.post("/api/app/link")
+    def app_link():
+        """Use a folder where it is: it is listed in the library, nothing is copied, and what the app
+        makes of it (results, thumbnails, videos) is written in that folder."""
+        folder = folder_from(body(), "Choose the folder with the photos")
+        if folder is None:
+            return jsonify(cancelled=True)
+        try:
+            ds = app.config["LIBRARY"].link(folder)
+        except (LibraryWriteError, ValueError) as e:
+            abort(400, str(e))
+        return jsonify(id=ds.id, name=ds.name, path=str(ds.root))
+
     @app.post("/api/app/import")
     def app_import():
         data = body()

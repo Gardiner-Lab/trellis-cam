@@ -197,13 +197,22 @@ async function showOverview(refresh) {
     app.replaceChildren(head, h("div", { class: "empty" },
       h("p", null, "No datasets found."),
       h("p", { class: "muted" }, "Copy each camera's data folder (with YYYY-MM-DD/ subfolders or captures.csv) into the library directory.")),
-      removedBox(lib));
+      unreachableBox(lib), removedBox(lib));
     return;
   }
   const grid = h("div", { class: "grid" });
   for (const d of lib.datasets) grid.append(datasetCard(d));
-  app.replaceChildren(head, grid, removedBox(lib));
+  app.replaceChildren(head, grid, unreachableBox(lib), removedBox(lib));
   for (const fn of ADDON_SECTIONS) overviewSection(fn, lib.datasets);
+}
+// Folders used where they are that are not there right now: said, so that they are not thought lost.
+function unreachableBox(lib) {
+  const gone = lib.unreachable || [];
+  if (!gone.length) return "";
+  return h("div", { class: "removed-box", id: "unreachableBox" },
+    h("p", null, h("b", null, `${gone.length} folder${gone.length === 1 ? " is" : "s are"} not reachable right now. `),
+      "They are used where they are and show up again when their drive is connected (then press Rescan):"),
+    h("ul", { class: "muted mono" }, gone.map((p) => h("li", null, p))));
 }
 // Datasets removed from the library's list: their data is still on disk, and they can be put back.
 function removedBox(lib) {
@@ -241,8 +250,10 @@ function overviewSection(fn, datasets) {
 
 function gapBadges(d) {
   const out = [];
+  // a folder elsewhere (a network drive, say) used where it is: nothing was copied, results are written there
+  if (d.linked) out.push(h("span", { class: "badge", title: `Used where it is: ${d.path}. Nothing was copied to the library folder; results are written in that folder.` }, "used where it is"));
   // separate photos (imported as they are): not a timelapse, so intervals and gaps say nothing
-  if (d.photo_set) return [h("span", { class: "badge", title: "Imported as separate photos: folders and file names kept, not a timelapse" }, "separate photos")];
+  if (d.photo_set) return out.concat([h("span", { class: "badge", title: "Imported as separate photos: folders and file names kept, not a timelapse" }, "separate photos")]);
   if (d.n_flagged_gaps > 0) {
     out.push(h("span", { class: "badge warn", title: "Unexpected intervals longer than 1.5x the median capture interval" },
       `! ${d.n_flagged_gaps} gap${d.n_flagged_gaps === 1 ? "" : "s"} · ${d.missed} missed`));
@@ -434,7 +445,7 @@ function renderDatasetShell() {
           }
           try {
             await api(`/api/ds/${d.id}/remove`, { method: "POST" });
-            toast(`${d.name} was removed from the library. Its data is still on disk.`);
+            toast(d.linked ? `${d.name} was taken out of the library. The folder itself (${d.path}) is untouched.` : `${d.name} was removed from the library. Its data is still on disk.`);
             location.hash = "#/";
           } catch (err) { toast(err.message, true); }
         } }, "Remove from library"))),
