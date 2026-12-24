@@ -5,6 +5,7 @@
     GET  /api/app/sources          camera data folders on the removable drives
     POST /api/app/sources/folder   {"path": ...} or {} (ask with the folder chooser): describe one
     POST /api/app/import           {"path": ..., "volume": ...}: start copying into the library
+                                   ("keep": true: separate photos, sub-folders and names kept)
     GET  /api/app/import           the import running or last run
     POST /api/app/import/cancel
     POST /api/app/library          {"path": ...} or {} (ask): use another library folder
@@ -99,7 +100,7 @@ def register(app):
             abort(400, "path required")
         volume = Path(str(data["volume"])) if data.get("volume") else None
         try:
-            job = imp.start(Path(str(data["path"])), lib_root(), volume)
+            job = imp.start(Path(str(data["path"])), lib_root(), volume, keep=bool(data.get("keep")))
         except ValueError as e:
             abort(400, str(e))
         except RuntimeError as e:

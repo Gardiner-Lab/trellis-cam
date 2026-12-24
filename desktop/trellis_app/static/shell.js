@@ -45,6 +45,7 @@
     }
     if (job.status === "done") {
       return `${job.name}: ${plural(job.copied, "file")} copied, ${job.skipped} already there.`
+        + (job.keep ? " Kept as separate photos: folders and names are as they were." : "")
         + (job.renamed ? ` ${plural(job.renamed, "photo")} named by capture time.` : "")
         + (job.undated ? ` ${plural(job.undated, "photo")} had no capture time and got the file's date.` : "");
     }
@@ -73,7 +74,8 @@
       : `${plural(s.new_files, "new file")} to copy (${fmtBytes(s.new_bytes)})${s.exists ? ", the rest is already in the library" : ""}`;
     return h("div", { class: "app-source" },
       h("div", { class: "what" }, h("b", null, s.name), h("span", null, `${plural(s.photos, "photo")} ${where} · ${state}`),
-        s.rename ? h("span", null, "From another camera: the copies are named by the time each photo was taken. The originals are not changed.") : null),
+        s.rename ? h("span", null, "As a timelapse from another camera: the copies are named by the time each photo was taken. The originals are not changed.") : null,
+        s.keep ? h("span", null, "As separate photos (not a timelapse): the whole folder, with its sub-folders and file names kept as they are. For flower photos, or pictures for a model of your own.") : null),
       h("button", { class: s.new_files ? "primary" : "", disabled: s.new_files === 0, onclick: () => start(s) },
         s.new_files ? "Import" : "Up to date"));
   }
@@ -138,7 +140,7 @@
     }
     async function start(s) {
       try {
-        const r = await api("/api/app/import", { json: { path: s.path, volume: s.volume } });
+        const r = await api("/api/app/import", { json: { path: s.path, volume: s.volume, keep: !!s.keep } });
         draw(r.job);
         watch();
       } catch (e) { toast(e.message, true); }

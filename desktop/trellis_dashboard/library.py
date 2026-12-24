@@ -224,10 +224,18 @@ def _images_in(d: Path, limit: int = 2000) -> bool:
     return False
 
 
+PHOTOS_MARK = ".trellis-photos.json"  # a folder of separate photos (not a timelapse), imported as it is
+
+
+def is_photo_set(d: Path) -> bool:
+    """A library folder of separate photos: imported with its sub-folders and file names kept."""
+    return (Path(d) / PHOTOS_MARK).is_file()
+
+
 def is_dataset_dir(d: Path) -> bool:
     if DAY_RE.match(d.name):
         return False  # a day folder is part of a dataset, never a dataset by itself
-    if (d / "captures.csv").is_file():
+    if (d / "captures.csv").is_file() or is_photo_set(d):
         return True
     try:
         for e in os.scandir(d):
@@ -650,6 +658,7 @@ class Dataset:
             latest -= 1
         return {
             "id": self.id, "name": self.name, "rel": self.rel, "camera_id": self.camera_id,
+            "photo_set": is_photo_set(self.root),   # separate photos, not a timelapse: times and gaps mean little
             "count": len(r),
             "first": r[0]["local"] if r else None, "last": r[-1]["local"] if r else None,
             "first_t": r[0]["t"] if r else None, "last_t": r[-1]["t"] if r else None,

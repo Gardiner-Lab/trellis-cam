@@ -241,6 +241,8 @@ function overviewSection(fn, datasets) {
 
 function gapBadges(d) {
   const out = [];
+  // separate photos (imported as they are): not a timelapse, so intervals and gaps say nothing
+  if (d.photo_set) return [h("span", { class: "badge", title: "Imported as separate photos: folders and file names kept, not a timelapse" }, "separate photos")];
   if (d.n_flagged_gaps > 0) {
     out.push(h("span", { class: "badge warn", title: "Unexpected intervals longer than 1.5x the median capture interval" },
       `! ${d.n_flagged_gaps} gap${d.n_flagged_gaps === 1 ? "" : "s"} · ${d.missed} missed`));
@@ -306,7 +308,7 @@ function datasetCardOf(d) {
         h("dt", null, "Camera"), h("dd", null, d.camera_id || "-"),
         h("dt", null, "Range"), h("dd", null, `${fmtLocal(d.first)} → ${fmtLocal(d.last)}`),
         h("dt", null, "Frames"), h("dd", null, d.count.toLocaleString()),
-        h("dt", null, "Interval"), h("dd", null, fmtDur(d.interval_s)),
+        d.photo_set ? null : [h("dt", null, "Interval"), h("dd", null, fmtDur(d.interval_s))],
         h("dt", null, "Videos"), h("dd", null, d.n_videos ? `${d.n_videos} rendered` : "none"),
         d.n_raw ? [h("dt", null, "RAW"), h("dd", null, `${d.n_raw.toLocaleString()} DNG`)] : null),
       h("div", { class: "badges" }, gapBadges(d))));
@@ -414,7 +416,8 @@ function renderDatasetShell() {
       h("div", { class: "ds-title" },
         h("h1", null, d.name),
         h("div", { class: "ds-facts" },
-          h("span", { class: "muted" }, `${d.camera_id || "unknown camera"} · ${fmtLocal(d.first)} → ${fmtLocal(d.last)} · ${d.count.toLocaleString()} frames · every ${fmtDur(d.interval_s)}`),
+          h("span", { class: "muted" }, d.photo_set ? `${d.count.toLocaleString()} photos`
+            : `${d.camera_id || "unknown camera"} · ${fmtLocal(d.first)} → ${fmtLocal(d.last)} · ${d.count.toLocaleString()} frames · every ${fmtDur(d.interval_s)}`),
           h("div", { class: "badges" }, gapBadges(d)))),
       h("div", { class: "ds-actions" },
       d.has_captures_csv ? h("a", { class: "btn", href: fileUrl("captures.csv", true), download: "" }, "captures.csv") : null,

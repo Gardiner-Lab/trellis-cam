@@ -20,6 +20,11 @@ camera and the first photo's date too (``100MEDIA_AC003_20261208``), and photos 
 never put in with them. ``.trellis-import.json`` in the library folder remembers where the photos
 came from and which original became which copy, so a second import still copies only what is new.
 
+Photos that are not a timelapse at all (flower photos in group/plant folders, pictures for a
+model of your own) are imported **as separate photos**: a chosen folder is also offered that way,
+whole, with its sub-folders and file names kept as they are. ``.trellis-photos.json`` in the
+library folder marks it as such, so the library lists it as one entry.
+
 Only local drives are looked at for USB sticks: network shares (SMB, NFS...) are left out, and the
 search stops after ``SCAN_SECONDS`` and says what it did not look at.
 """
@@ -40,7 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from trellis_dashboard.library import CACHE_DIR, SKIP_DIRS, find_datasets
+from trellis_dashboard.library import CACHE_DIR, PHOTOS_MARK, SKIP_DIRS, find_datasets
 from trellis_render.frames import IMAGE_EXTS, TS_RE
 
 SCAN_DEPTH = 3  # how deep below a stick's top folder a camera data folder is looked for
@@ -375,16 +380,51 @@ def dest_for(folder: Path, library: Path, volume: Optional[Path] = None, rename:
     raise ValueError("there are too many library folders of this name")
 
 
-def describe(folder: Path, library: Path, volume: Optional[Path] = None, rename: Optional[bool] = None) -> dict:
-    """What importing ``folder`` would do. ``rename``: another camera's photos, named by capture time."""
-    rename = is_foreign(folder) if rename is None else rename
-    dest = dest_for(folder, library, volume, rename)
+def _photo_set_source(dest: Path) -> Optional[str]:
+    try:
+        data = json.loads((dest / PHOTOS_MARK).read_text(encoding="utf-8"))
+        return str(data.get("source") or "") if isinstance(data, dict) else ""
+    except (OSError, ValueError):
+        return None
+
+
+def dest_for_photos(folder: Path, library: Path) -> Path:
+    """The library folder a folder of separate photos is copied to: its own name; never a library
+    folder that holds something else."""
+    base = dest_name(folder)
+    for i in range(1, 1000):
+        dest = Path(library) / (base if i == 1 else f"{base}_photos" if i == 2 else f"{base}_photos_{i - 1}")
+        if not dest.exists() or _photo_set_source(dest) == str(folder):
+            return dest
+        try:
+            with os.scandir(dest) as entries:
+                if not any(not e.name.startswith(".") for e in entries):
+                    return dest
+        except OSError:
+            continue
+    raise ValueError("there are too many library folders of this name")
+
+
+def write_photos_mark(dest: Path, source: Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    tmp = dest / (PHOTOS_MARK + TMP_SUFFIX)
+    tmp.write_text(json.dumps({"version": 1, "kind": "photos", "source": str(source),
+                               "imported": datetime.now().isoformat(timespec="seconds")}, indent=1), encoding="utf-8")
+    os.replace(tmp, dest / PHOTOS_MARK)
+
+
+def describe(folder: Path, library: Path, volume: Optional[Path] = None, rename: Optional[bool] = None,
+             keep: bool = False) -> dict:
+    """What importing ``folder`` would do. ``rename``: another camera's photos, named by capture time.
+    ``keep``: separate photos, copied as they are (sub-folders and names kept)."""
+    rename = False if keep else is_foreign(folder) if rename is None else rename
+    dest = dest_for_photos(folder, library) if keep else dest_for(folder, library, volume, rename)
     done = read_map(dest) if rename else {}
     files = new = size = new_size = photos = 0
     for p, n in _to_copy(folder, rename):
         files += 1
         rel = p.relative_to(folder)
-        if rename:
+        if rename or keep:
             photos += _is_image(p.name)
         else:
             photos += _is_photo(p.name) and not KEEP_HIDDEN.intersection(rel.parts)
@@ -403,7 +443,7 @@ def describe(folder: Path, library: Path, volume: Optional[Path] = None, rename:
     return {"path": str(folder), "name": dest.name, "volume": str(volume) if volume else None,
             "volume_name": volume.name if volume else None, "dest": str(dest), "exists": dest.is_dir(),
             "files": files, "bytes": size, "new_files": new, "new_bytes": new_size,
-            "photos": photos, "rename": rename}
+            "photos": photos, "rename": rename, "keep": keep}
 
 
 def _inside(path: Path, parent: Path) -> bool:
@@ -454,6 +494,12 @@ def sources(library: Path, extra: Optional[List[Path]] = None, skipped: Optional
                 continue
             if rename is False or info["rename"]:
                 out.append(info)
+        # a chosen folder of photos that are not a camera's timelapse: also offered whole, as separate photos
+        if not removable and not found and plain and not (_inside(volume, library) or _inside(library, volume)):
+            try:
+                out.append(describe(volume, library, keep=True))
+            except (OSError, ValueError):
+                pass
     return out
 
 
@@ -475,6 +521,7 @@ class ImportJob:
     finished: Optional[float] = None
     cancel: threading.Event = field(default_factory=threading.Event)
     rename: bool = False             # another camera's photos: copies are named by capture time
+    keep: bool = False               # separate photos: copied as they are, the library folder marked as such
     renamed: int = 0
     undated: int = 0                 # renamed by the file's date: the photo carried no capture time
     unsaved: int = 0                 # renamed copies not yet in the saved list (.trellis-import.json)
@@ -485,7 +532,7 @@ class ImportJob:
                 "total_files": self.total_files, "total_bytes": self.total_bytes,
                 "done_files": self.done_files, "done_bytes": self.done_bytes, "copied": self.copied,
                 "skipped": self.skipped, "status": self.status, "error": self.error,
-                "rename": self.rename, "renamed": self.renamed, "undated": self.undated,
+                "rename": self.rename, "keep": self.keep, "renamed": self.renamed, "undated": self.undated,
                 "problems": self.problems[:20], "n_problems": len(self.problems), "current": self.current,
                 "elapsed_s": round((self.finished or time.time()) - self.started, 1)}
 
@@ -561,6 +608,8 @@ def copy_folder(job: ImportJob) -> ImportJob:
             raise OSError(f"not enough space in the library: {need / 1e9:.1f} GB to copy, {free / 1e9:.1f} GB free")
         if job.rename:  # say where these photos come from before the first is copied
             write_map(job.dest, done, job.source)
+        if job.keep:
+            write_photos_mark(job.dest, job.source)
         for p, n in todo:
             if job.cancel.is_set():
                 job.status = "cancelled"
@@ -617,7 +666,8 @@ class Importer:
     def busy(self) -> bool:
         return self.job is not None and self.job.status == "running"
 
-    def start(self, source: Path, library: Path, volume: Optional[Path] = None, wait: bool = False) -> ImportJob:
+    def start(self, source: Path, library: Path, volume: Optional[Path] = None, wait: bool = False,
+              keep: bool = False) -> ImportJob:
         source = Path(source)
         if not source.is_dir():
             raise ValueError("that folder is not there any more")
@@ -626,8 +676,9 @@ class Importer:
         with self.lock:
             if self.busy():
                 raise RuntimeError("an import is already running")
-            rename = is_foreign(source)
-            job = ImportJob(source, dest_for(source, Path(library), volume, rename), rename=rename)
+            rename = False if keep else is_foreign(source)
+            dest = dest_for_photos(source, Path(library)) if keep else dest_for(source, Path(library), volume, rename)
+            job = ImportJob(source, dest, rename=rename, keep=keep)
             self.job = job
         if wait:
             return copy_folder(job)

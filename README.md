@@ -197,6 +197,12 @@ disk, click **Library folder** in the top bar. The choice is remembered.
   library folder is named after the card's folder, the camera model and the date of the first
   photo (such as `100MEDIA_AC003_20261208`), so two cameras are never mixed. Only the photos in
   the folder itself are copied, not its subfolders.
+- *Photos that are not a timelapse* (photos of flowers sorted into folders, pictures for a model
+  of your own): choose the folder, then take the row **As separate photos**. The whole folder is
+  copied as it is, with its subfolders and file names, and becomes one library entry marked
+  "separate photos" (a file `.trellis-photos.json` in it says so). Nothing is renamed, and the
+  entry shows no interval or gaps, as those mean nothing for such photos. Run a model on it from
+  its **Models** tab.
 
 Nothing on the stick or in the source folder is changed. Importing again copies only what is
 new, so it is safe to repeat after every visit to the camera, and an import that was stopped

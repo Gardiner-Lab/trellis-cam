@@ -186,8 +186,11 @@ class OtherCameraTest(Base):
         folder = self.card()
         for chosen in (folder, self.root / "card"):
             found = [s for s in importer.sources(self.library, extra=[chosen]) if s["path"] == str(folder.resolve())]
-            self.assertEqual([(s["name"], s["photos"], s["new_files"], s["rename"]) for s in found],
+            self.assertEqual([(s["name"], s["photos"], s["new_files"], s["rename"]) for s in found if not s["keep"]],
                              [(self.NAME, 3, 3, True)])
+            # ...and the folder chosen is offered whole too, as separate photos (PhotoSetTest)
+            self.assertEqual([s["path"] for s in importer.sources(self.library, extra=[chosen]) if s["keep"]],
+                             [str(chosen.resolve())])
         job = importer.Importer().start(folder, self.library, wait=True)
         self.assertEqual((job.status, job.copied, job.renamed, job.undated, job.problems), ("done", 3, 3, 0, []))
         names = self.photos_in(self.NAME)
@@ -303,6 +306,56 @@ class OtherCameraTest(Base):
 
     def test_trellis_cam_folders_are_not_renamed(self):
         self.assertFalse(importer.is_foreign(self.camera(self.stick / "camA")))
+
+
+class PhotoSetTest(Base):
+    """Photos that are not a timelapse (flowers in group/plant folders, pictures for a model of one's
+    own): imported as they are, as one library entry."""
+
+    def photos(self):
+        from PIL import Image
+        top = self.root / "flowers"
+        for group, plant in (("wt", "plant1"), ("wt", "plant2"), ("mut", "plant1")):
+            (top / group / plant).mkdir(parents=True)
+            for k in range(2):
+                Image.new("RGB", (40, 30), (40 * k, 120, 60)).save(top / group / plant / f"D17_Cam1-78{k}.jpg")
+        (top / "notes.txt").write_text("day 17")
+        return top
+
+    def test_a_chosen_folder_is_offered_whole_and_copied_as_it_is(self):
+        from trellis_dashboard.library import PHOTOS_MARK, Library, find_datasets, is_photo_set
+        top = self.photos()
+        found = importer.sources(self.library, extra=[top], sticks=False)
+        whole = [s for s in found if s["keep"]]
+        self.assertEqual([(s["name"], s["photos"], s["new_files"], s["rename"]) for s in whole], [("flowers", 6, 7, False)])
+        self.assertEqual(len([s for s in found if s["rename"]]), 3)              # each plant folder, as a timelapse: still offered
+        job = importer.Importer().start(top, self.library, wait=True, keep=True)
+        self.assertEqual((job.status, job.copied, job.renamed, job.problems, job.to_dict()["keep"]), ("done", 7, 0, [], True))
+        dest = self.library / "flowers"
+        self.assertEqual(sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*.jpg"))[:2],
+                         ["mut/plant1/D17_Cam1-780.jpg", "mut/plant1/D17_Cam1-781.jpg"])
+        self.assertTrue((dest / "notes.txt").is_file())
+        self.assertEqual(json.loads((dest / PHOTOS_MARK).read_text())["source"], str(top))
+        self.assertTrue(is_photo_set(dest))
+        self.assertEqual([d.name for d in find_datasets(self.library)], ["flowers"])   # one entry, not one per plant
+        summary = Library(self.library).scan()[0].summary()
+        self.assertEqual((summary["count"], summary["photo_set"]), (6, True))
+        again = importer.Importer().start(top, self.library, wait=True, keep=True)      # nothing is copied twice
+        self.assertEqual((again.copied, again.skipped, again.dest), (0, 7, dest))
+        self.assertEqual([s["new_files"] for s in importer.sources(self.library, extra=[top], sticks=False) if s["keep"]], [0])
+
+    def test_it_never_goes_into_a_library_folder_that_holds_something_else(self):
+        top = self.photos()
+        (self.library / "flowers").mkdir()
+        (self.library / "flowers" / "other.jpg").write_bytes(b"x")
+        job = importer.Importer().start(top, self.library, wait=True, keep=True)
+        self.assertEqual((job.status, job.dest.name, job.copied), ("done", "flowers_photos", 7))
+
+    def test_a_timelapse_entry_is_not_a_photo_set(self):
+        from trellis_dashboard.library import Library
+        src = self.camera(self.stick / "camA")
+        importer.Importer().start(src, self.library, wait=True)
+        self.assertEqual([d.summary()["photo_set"] for d in Library(self.library).scan()], [False])
 
 
 class VolumesTest(Base):
