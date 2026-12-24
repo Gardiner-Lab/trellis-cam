@@ -32,6 +32,7 @@ DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CACHE_DIR = ".dashboard_cache"
 RENDERS_DIR = "renders"
 ANNOTATIONS_FILE = "annotations.json"
+LIBRARY_FILE = ".trellis-library.json"  # in the library folder: which datasets were removed from the list
 SCALE_FILE = "scale.json"
 META_DIR = "_meta"  # day ZIPs from the camera carry captures/skipped/events.csv here
 # derived-output folders that separate analysis tools may write into a dataset: never frames
@@ -223,10 +224,18 @@ def _images_in(d: Path, limit: int = 2000) -> bool:
     return False
 
 
+PHOTOS_MARK = ".trellis-photos.json"  # a folder of separate photos (not a timelapse), imported as it is
+
+
+def is_photo_set(d: Path) -> bool:
+    """A library folder of separate photos: imported with its sub-folders and file names kept."""
+    return (Path(d) / PHOTOS_MARK).is_file()
+
+
 def is_dataset_dir(d: Path) -> bool:
     if DAY_RE.match(d.name):
         return False  # a day folder is part of a dataset, never a dataset by itself
-    if (d / "captures.csv").is_file():
+    if (d / "captures.csv").is_file() or is_photo_set(d):
         return True
     try:
         for e in os.scandir(d):
@@ -649,6 +658,7 @@ class Dataset:
             latest -= 1
         return {
             "id": self.id, "name": self.name, "rel": self.rel, "camera_id": self.camera_id,
+            "photo_set": is_photo_set(self.root),   # separate photos, not a timelapse: times and gaps mean little
             "count": len(r),
             "first": r[0]["local"] if r else None, "last": r[-1]["local"] if r else None,
             "first_t": r[0]["t"] if r else None, "last_t": r[-1]["t"] if r else None,
@@ -824,6 +834,10 @@ class Dataset:
         return buf.getvalue()
 
 
+class LibraryWriteError(ValueError):
+    """The library's own list could not be saved (a read-only folder, a removed drive)."""
+
+
 class Library:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
@@ -831,17 +845,75 @@ class Library:
             raise FileNotFoundError(f"library directory not found: {root}")
         self._datasets: Dict[str, Dataset] = {}
         self._lock = threading.Lock()
+        self._list_lock = threading.Lock()  # .trellis-library.json (removed / put back)
         self._scanned = 0.0
         self._warm_thread: Optional[threading.Thread] = None
         self._warm_queue: List[Dataset] = []
         self._stop = threading.Event()
 
+    # -- removed from the library: not listed any more, the data stays where it is ---------------
+    # Kept in <library>/.trellis-library.json, so it travels with the library folder.
+
+    def removed(self) -> List[str]:
+        """Library-relative folders taken out of the list (their data is untouched)."""
+        try:
+            data = json.loads((self.root / LIBRARY_FILE).read_text(encoding="utf-8"))
+            return sorted({str(r) for r in data.get("removed", []) if isinstance(r, str) and r})
+        except (OSError, ValueError, AttributeError):
+            return []
+
+    def _write_removed(self, rels) -> None:
+        """Save the list; OSError becomes ValueError with a sentence (a read-only library folder, say)."""
+        tmp = self.root / f".{LIBRARY_FILE}.{uuid.uuid4().hex[:6]}.part"
+        try:
+            tmp.write_text(json.dumps({"note": "Trellis Cam library: folders removed from the list. Their data is "
+                                               "untouched; delete this file to list everything again.",
+                                       "removed": sorted(set(rels))}, indent=1), encoding="utf-8")
+            os.replace(tmp, self.root / LIBRARY_FILE)
+        except OSError as e:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise LibraryWriteError(f"the library folder could not be changed ({e.strerror or e}); "
+                             "is it read-only, or on a drive that was removed?") from None
+
+    def remove(self, ds: "Dataset") -> str:
+        """Take a dataset out of the list. Nothing of it is deleted or moved. ValueError when the
+        list cannot be saved."""
+        rel = ds.root.relative_to(self.root).as_posix()
+        with self._list_lock:  # read-modify-write: two requests at once must not lose one
+            self._write_removed(self.removed() + [rel])
+        self.scan(force=True)
+        return rel
+
+    def put_back(self, folder) -> List[str]:
+        """List again what was removed at ``folder`` (library-relative or absolute) or below it,
+        e.g. the uppermost folder of a tray. Returns what came back. ValueError when the folder is
+        not inside the library."""
+        p = Path(str(folder))
+        p = (p if p.is_absolute() else self.root / p).resolve()
+        if p != self.root and self.root not in p.parents:
+            raise ValueError(f"that folder is not inside the library folder ({self.root})")
+        rel = "." if p == self.root else p.relative_to(self.root).as_posix()
+        with self._list_lock:
+            before = self.removed()
+            back = [r for r in before if rel == "." or r == rel or r.startswith(rel + "/")]
+            if back:
+                self._write_removed([r for r in before if r not in back])
+        if back:
+            self.scan(force=True)
+        return back
+
     def scan(self, force: bool = False) -> List[Dataset]:
         with self._lock:
             if force or not self._scanned or time.time() - self._scanned > 30:
                 found = {}
+                gone = set(self.removed())
                 for p in find_datasets(self.root):
                     rel = p.relative_to(self.root).as_posix()
+                    if rel in gone:
+                        continue
                     ds_id = hashlib.sha1(("" if rel == "." else rel).encode("utf-8")).hexdigest()[:10]
                     found[ds_id] = self._datasets.get(ds_id) or Dataset(p, self.root)
                 self._datasets = found

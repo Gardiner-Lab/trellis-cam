@@ -107,6 +107,17 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertNotIn(b"https://", r.data)
 
+    def test_top_bar_has_pages_actions_and_the_menu_script(self):
+        # pages (nav) and actions (buttons other scripts add before #jobPill) are kept apart, and
+        # the drop-down menu's script, which add-on pages may load too, is served
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn('id="topNav"', html)
+        self.assertLess(html.index('id="topActions"'), html.index('id="jobPill"'))
+        self.assertLess(html.index("/static/topnav.js"), html.index("/static/app.js"))
+        with self.client.get("/static/topnav.js") as r:
+            self.assertEqual(r.status_code, 200)
+            self.assertIn(b"TrellisTopNav", r.data)
+
     def test_overview(self):
         self.ds("experiment1/camA").warm()  # brightness known -> latest thumbnail skips dark frames
         data = self.client.get("/api/library").get_json()
@@ -314,6 +325,90 @@ class GapUnits(unittest.TestCase):
 
     def test_too_few_frames(self):
         self.assertEqual(detect_gaps([1.0, 2.0], [0, 0])["gaps"], [])
+
+
+class GuardsAndErrors(unittest.TestCase):
+    """Who may change things, what an error looks like, and the library's list of removed folders."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="trellis_guard_"))
+        self.lib = self.tmp / "lib"
+        for name in ("camA", "camB", "camC"):
+            make_synthetic.generate(self.lib / name, 3, (64, 36), seed=len(name))
+        self.app = create_app(self.lib, warm=False)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.app.config["LIBRARY"].stop()
+        self.lib.chmod(0o755)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def ids(self):
+        return {d["name"]: d["id"] for d in self.client.get("/api/library").get_json()["datasets"]}
+
+    def test_only_a_page_of_this_server_may_post(self):
+        def post(origin, host="127.0.0.1:8765"):
+            headers = {"Host": host}
+            if origin is not None:
+                headers["Origin"] = origin
+            return self.client.post("/api/job/cancel", headers=headers).status_code
+        self.assertEqual(post("http://127.0.0.1:8765"), 200)                    # the window itself
+        self.assertEqual(post(None), 200)                                       # no Origin: curl, scripts
+        self.assertEqual(post("http://localhost:8765"), 200)                    # another name for this computer
+        for other in ("http://127.0.0.1:8888", "http://localhost:3000", "http://127.0.0.1",
+                      "https://127.0.0.1:8765", "null", "http://evil.example:8765", "http://127.0.0.1:8765.evil"):
+            self.assertEqual(post(other), 403, other)                           # Jupyter, dev servers, other sites
+        self.assertEqual(post("http://localhost", host="localhost"), 200)
+        self.assertEqual(post("http://[::1]:8765", host="[::1]:8765"), 200)
+        self.assertEqual(post("http://[::1]:9999", host="[::1]:8765"), 403)
+
+    def test_errors_of_the_api_are_sentences_not_pages(self):
+        from flask import abort
+
+        @self.app.get("/api/test-boom")
+        def boom():
+            raise RuntimeError("the disk said no")
+
+        @self.app.get("/api/test-said")
+        def said():
+            abort(500, "the model file could not be read")
+
+        @self.app.get("/api/test-big")
+        def big():
+            abort(413, "that file is too large to upload")
+        self.app.config["PROPAGATE_EXCEPTIONS"] = False
+        self.app.logger.disabled = True  # the traceback is expected here
+        r = self.client.get("/api/test-boom")                                   # an exception nobody caught
+        self.assertEqual((r.status_code, r.is_json), (500, True))
+        self.assertIn("the disk said no", r.get_json()["error"])
+        r = self.client.get("/api/test-said")                                   # a route's own sentence
+        self.assertEqual((r.status_code, r.get_json()), (500, {"error": "the model file could not be read"}))
+        r = self.client.get("/api/test-big")
+        self.assertEqual((r.status_code, r.get_json()), (413, {"error": "that file is too large to upload"}))
+        self.app.config["MAX_CONTENT_LENGTH"] = 10
+        r = self.client.post("/api/library/put-back", json={"rel": "x" * 100})
+        self.assertEqual((r.status_code, r.is_json), (413, True))
+
+    def test_removing_at_the_same_time_loses_nothing(self):
+        import threading
+        ids = self.ids()
+        lib = self.app.config["LIBRARY"]
+        sets = [lib.get(i) for i in ids.values()]
+        threads = [threading.Thread(target=lib.remove, args=(ds,)) for ds in sets for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(lib.removed(), ["camA", "camB", "camC"])
+        self.assertEqual([p.name for p in self.lib.iterdir() if p.name.endswith(".part")], [])
+
+    def test_a_read_only_library_says_so(self):
+        ids = self.ids()
+        self.lib.chmod(0o555)
+        r = self.client.post(f"/api/ds/{ids['camA']}/remove")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("read-only", r.get_json()["error"])
+        self.assertEqual(sorted(self.ids()), ["camA", "camB", "camC"])
 
 
 if __name__ == "__main__":

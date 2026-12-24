@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from flask import Flask, Response, abort, jsonify, request, send_file
+from werkzeug.exceptions import InternalServerError
 
 from . import __version__
 from .jobs import JobError, JobManager
@@ -17,7 +18,35 @@ VIDEO_NAME_RE = re.compile(r"^[^/\\:]+\.mp4$", re.I)
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 
 
-def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm: bool = True) -> Flask:
+def _split_host(host: str, scheme: str) -> tuple:
+    """'127.0.0.1:8765' -> ('127.0.0.1', 8765); '[::1]' -> ('::1', 80); the port from the scheme if none."""
+    host = (host or "").strip().lower()
+    port = None
+    if host.startswith("["):
+        name, _, rest = host[1:].partition("]")
+        if rest.startswith(":") and rest[1:].isdigit():
+            port = int(rest[1:])
+    elif host.count(":") == 1:
+        name, _, p = host.partition(":")
+        port = int(p) if p.isdigit() else -1
+    else:
+        name = host
+    return name, port if port is not None else (443 if scheme == "https" else 80)
+
+
+def _same_origin(origin: str, scheme: str, host: str, hosts) -> bool:
+    """Is ``origin`` (an Origin header) this server: same scheme, an allowed host name, same port?"""
+    m = re.fullmatch(r"(https?)://([^/]+)", (origin or "").strip().lower())
+    if not m:
+        return False  # "null" (a sandboxed page or a file) and anything odd
+    o_name, o_port = _split_host(m.group(2), m.group(1))
+    s_name, s_port = _split_host(host, scheme)
+    allowed = {h.strip("[]").lower() for h in hosts} | {s_name}
+    return m.group(1) == scheme and o_name in allowed and o_port == s_port
+
+
+def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm: bool = True,
+               addons: Optional[Iterable[str]] = None) -> Flask:
     lib = Library(Path(library_dir))
     jobs = JobManager()
     app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
@@ -26,6 +55,12 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
     # Measurement calibration (trellis_calib): /calib/ page + /api/ds/<id>/calibration*.
     from trellis_calib.dashboard import register as _register_calibration
     _register_calibration(app)
+    app.config.setdefault("RAW_BODY_PATHS", set())
+    # Bring your own model (trellis_byom): /my-models/ page, /api/my-models*, /api/ds/<id>/my-models*.
+    from trellis_byom.web import register as _register_my_models
+    _register_my_models(app)
+    from trellis_byom.web_sam import register as _register_sam   # SAM: outline what is pointed at
+    _register_sam(app)
     app.config["JSON_SORT_KEYS"] = False
     hosts = set(LOCAL_HOSTS) | set(allowed_hosts or ())
 
@@ -39,10 +74,12 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
             abort(403, "host not allowed")  # DNS-rebinding protection
         if request.method in ("POST", "PUT", "DELETE", "PATCH"):
             origin = request.headers.get("Origin")
-            if origin and re.sub(r"^https?://", "", origin).rsplit(":", 1)[0].strip("[]") not in \
-                    {h.strip("[]") for h in hosts} and "*" not in hosts:
+            # A page of another server on this computer (another port) is another origin: refused.
+            # No Origin header at all (curl, scripts) is allowed; browsers send one with every POST.
+            if origin and "*" not in hosts and not _same_origin(origin, request.scheme, request.host, hosts):
                 abort(403, "cross-origin request rejected")
-            if request.content_length and not request.is_json:
+            # JSON only, except where a route takes a file as it is (RAW_BODY_PATHS: a model's .zip)
+            if request.content_length and not request.is_json and request.path not in app.config["RAW_BODY_PATHS"]:
                 abort(415, "JSON body required")
 
     @app.after_request
@@ -59,10 +96,25 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
     @app.errorhandler(403)
     @app.errorhandler(404)
     @app.errorhandler(409)
+    @app.errorhandler(413)
     @app.errorhandler(415)
     def _err(e):
         if request.path.startswith("/api/"):
             return jsonify(error=getattr(e, "description", str(e))), e.code
+        return e
+
+    @app.errorhandler(500)
+    def _err500(e):
+        if request.path.startswith("/api/"):
+            # an unexpected error: say what it was in a sentence, not as an HTML page
+            cause = getattr(e, "original_exception", None)
+            if cause is not None:  # an exception nobody caught
+                text = f"something went wrong: {getattr(cause, 'strerror', None) or cause}"
+            elif getattr(e, "description", None) and e.description != InternalServerError.description:
+                text = e.description  # abort(500, "a sentence"): add-on routes rely on it reaching the page
+            else:
+                text = "something went wrong in the dashboard"
+            return jsonify(error=text), 500
         return e
 
     def ds_or_404(ds_id: str) -> Dataset:
@@ -102,8 +154,32 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
                     lib.request_warm(ds)  # background thumbnails + brightness for dark/gap stats
             except Exception as e:  # unreadable dataset shouldn't break the overview
                 out.append({"id": ds.id, "name": ds.name, "error": str(e), "count": 0})
-        return jsonify(root=lib.root.name, root_path=str(lib.root), version=__version__, datasets=out,
+        removed = [{"rel": r, "name": r.rsplit("/", 1)[-1], "exists": (lib.root / r).is_dir()} for r in lib.removed()]
+        return jsonify(root=lib.root.name, root_path=str(lib.root), version=__version__, datasets=out, removed=removed,
                        job=jobs.current.to_dict() if jobs.current else None)
+
+    @app.post("/api/ds/<ds_id>/remove")
+    def api_ds_remove(ds_id):
+        """Take a dataset out of the library's list. Its photos, videos and results stay on disk."""
+        ds = ds_or_404(ds_id)
+        if jobs.busy():
+            abort(409, "wait for the running render to finish first")
+        try:
+            return jsonify(removed=lib.remove(ds), name=ds.name)
+        except ValueError as e:
+            abort(400, str(e))
+
+    @app.post("/api/library/put-back")
+    def api_library_put_back():
+        data = request.get_json(silent=True) or {}
+        folder = data.get("rel") or data.get("path")
+        if not isinstance(folder, str) or not folder:
+            abort(400, "rel or path required")
+        try:
+            back = lib.put_back(folder)
+        except ValueError as e:
+            abort(400, str(e))
+        return jsonify(back=back)
 
     @app.get("/api/ds/<ds_id>")
     def api_dataset(ds_id):
@@ -305,5 +381,9 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
     @app.post("/api/job/cancel")
     def api_job_cancel():
         return jsonify(cancelled=jobs.cancel())
+
+    # Optional add-ons (extra pages and routes kept outside this package): see addons.py.
+    from .addons import load as _load_addons
+    _load_addons(app, addons)
 
     return app

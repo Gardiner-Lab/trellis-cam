@@ -213,6 +213,39 @@ class JobManager:
         threading.Thread(target=self._run, args=(job,), name=f"render-{name}", daemon=True).start()
         return job
 
+    def start_task(self, ds: Dataset, name: str, kind: str, fn, params: dict, out: Path) -> Job:
+        """Run ``fn(job)`` in a background thread as the one job (a model run, for example).
+
+        ``fn`` sets ``job.progress`` (0-1), ``job.phase`` and adds lines to ``job.log``; it should
+        stop soon after ``job.cancelled`` turns true (raising InterruptedError is fine)."""
+        with self.lock:
+            if self.busy():
+                what = "render" if self.current.kind == "render" else "job"
+                raise RuntimeError(f"a {what} is running already: wait for it to finish, or stop it")
+            job = Job(ds, name, [], params, out, kind=kind)
+            self.current = job
+        threading.Thread(target=self._run_task, args=(job, fn), name=f"{kind}-{name}", daemon=True).start()
+        return job
+
+    def _run_task(self, job: Job, fn) -> None:
+        job.status = "running"
+        try:
+            fn(job)
+            job.rc = 0
+        except InterruptedError:
+            job.rc = 1
+        except Exception as e:  # noqa: BLE001 - surfaced in the page, in a sentence
+            job.rc = 1
+            job.error = str(e) or type(e).__name__
+            job.log.append(f"error: {job.error}")
+        job.finished = time.time()
+        if job.cancelled:
+            job.status = "cancelled"
+        elif job.rc == 0:
+            job.status, job.progress, job.phase = "done", 1.0, "done"
+        else:
+            job.status = "failed"
+
     def cancel(self) -> bool:
         job = self.current
         if not job or job.status not in ("queued", "running"):

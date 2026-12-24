@@ -1,0 +1,74 @@
+# Builds the Trellis Cam desktop app for macOS, Windows and Linux.
+# Runs by hand (Actions > Desktop app > Run workflow), on tags named app-v*, and on pushes to
+# the desktop-app branch.
+# The builds are PUBLIC builds: no add-ons, no models (desktop/packaging/README.md). The check
+# step fails the job before anything is uploaded if a build contains something private.
+name: Desktop app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["app-v*"]
+    # Until this file is on main, "Run workflow" is not offered: build on pushes to the app's branch.
+    branches: ["desktop-app"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: macos-arm64, out: "dist/Trellis Cam.app" }
+          - { os: windows-2022, name: windows-x64, out: "dist/Trellis Cam" }
+          - { os: ubuntu-22.04, name: linux-x64, out: "dist/Trellis Cam" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linux window libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgirepository1.0-dev libcairo2-dev gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+          pip install "pywebview[gtk]"
+      - run: pip install -r requirements-app.txt
+      - name: Tests
+        working-directory: .
+        run: python -m unittest discover -s tests -p "test_desktop_app.py"
+      - name: Build
+        env:
+          # A public build: these must stay empty here.
+          TRELLIS_BUILD_ADDONS: ""
+          TRELLIS_BUILD_ADDON_PATHS: ""
+          TRELLIS_BUILD_ADDON_DATA: ""
+        run: pyinstaller --noconfirm packaging/trellis_cam.spec
+      - name: Nothing private in the build
+        run: python packaging/check_public.py "${{ matrix.out }}"
+      - name: Starts and answers
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then BIN="dist/Trellis Cam.app/Contents/MacOS/Trellis Cam";
+          elif [ "$RUNNER_OS" = "Windows" ]; then BIN="dist/Trellis Cam/Trellis Cam.exe";
+          else BIN="dist/Trellis Cam/Trellis Cam"; fi
+          "$BIN" -u -m trellis_render --version
+      - name: Pack
+        run: |
+          cd dist
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a "../TrellisCam-${{ matrix.name }}.zip" "Trellis Cam" >/dev/null;
+          elif [ "$RUNNER_OS" = "macOS" ]; then ditto -c -k --keepParent "Trellis Cam.app" "../TrellisCam-${{ matrix.name }}.zip";
+          else tar czf "../TrellisCam-${{ matrix.name }}.tar.gz" "Trellis Cam"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrellisCam-${{ matrix.name }}
+          path: |
+            desktop/TrellisCam-*.zip
+            desktop/TrellisCam-*.tar.gz
+          if-no-files-found: error

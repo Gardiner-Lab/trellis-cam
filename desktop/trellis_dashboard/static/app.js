@@ -127,13 +127,35 @@ applyTheme();
 // ---------------------------------------------------------------------------------------------
 // routing
 
+// The breadcrumb never wraps: when it does not fit, the middle of its last part (a dataset name
+// or the library path, whose start and end both matter) gives way to "…"; the full text is its tooltip.
 function setCrumbs(items) {
   const c = $("#crumbs");
   c.replaceChildren();
   items.forEach((it, k) => {
-    if (k) c.append(" / ");
-    c.append(it.href ? h("a", { href: it.href }, it.text) : h("span", null, it.text));
+    if (k) c.append(h("span", { class: "crumb-sep", "aria-hidden": "true" }, "/"));
+    c.append(it.href ? h("a", { href: it.href, class: "crumb" }, it.text) : h("span", { class: "crumb" }, it.text));
   });
+  c.title = items.map((it) => it.text).join(" / ");
+  fitCrumbs();
+}
+
+function fitCrumbs() {
+  const c = $("#crumbs");
+  const last = c.querySelector(".crumb:last-child");
+  if (!last) return;
+  const full = last.dataset.full || last.textContent;
+  last.dataset.full = full;
+  last.textContent = full;
+  if (c.scrollWidth <= c.clientWidth + 1) return;
+  let lo = 2, hi = full.length - 1, best = 2;           // characters kept around the "…"
+  const cut = (n) => full.slice(0, Math.ceil(n / 2)) + "…" + full.slice(full.length - Math.floor(n / 2));
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    last.textContent = cut(mid);
+    if (c.scrollWidth <= c.clientWidth + 1) { best = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  last.textContent = cut(best);                          // still too long: the CSS ellipsis takes over
 }
 
 async function route() {
@@ -159,6 +181,7 @@ const setHashFrameLater = debounce(setHashFrame, 400);
 
 async function showOverview(refresh) {
   stopPlay();
+  clearTimeout(fullTimer);  // a full-res photo still to load belongs to the dataset just left
   S.ds = null; S.charts = null;
   setCrumbs([{ text: "Library" }]);
   const lib = await api("/api/library" + (refresh ? "?refresh=1" : ""));
@@ -173,16 +196,53 @@ async function showOverview(refresh) {
   if (!lib.datasets.length) {
     app.replaceChildren(head, h("div", { class: "empty" },
       h("p", null, "No datasets found."),
-      h("p", { class: "muted" }, "Copy each camera's data folder (with YYYY-MM-DD/ subfolders or captures.csv) into the library directory.")));
+      h("p", { class: "muted" }, "Copy each camera's data folder (with YYYY-MM-DD/ subfolders or captures.csv) into the library directory.")),
+      removedBox(lib));
     return;
   }
   const grid = h("div", { class: "grid" });
   for (const d of lib.datasets) grid.append(datasetCard(d));
-  app.replaceChildren(head, grid);
+  app.replaceChildren(head, grid, removedBox(lib));
+  for (const fn of ADDON_SECTIONS) overviewSection(fn, lib.datasets);
+}
+// Datasets removed from the library's list: their data is still on disk, and they can be put back.
+function removedBox(lib) {
+  const gone = lib.removed || [];
+  if (!gone.length) return "";
+  const back = async (payload, url, forget) => {
+    try {
+      const r = await api(url || "/api/library/put-back", { json: payload });
+      if (r.cancelled) return;
+      toast(r.back.length ? `${forget ? "Forgotten" : "Put back"}: ${r.back.join(", ")}` : "Nothing that was removed is in that folder.", !r.back.length);
+      showOverview(true);
+    } catch (e) { toast(e.message, true); }
+  };
+  const box = h("details", { class: "removed-box", id: "removedBox" },
+    h("summary", null, `${gone.length} removed from the library (the data is still on disk)`),
+    h("p", { class: "muted" }, "Removing only takes a dataset out of this list. To see one again, put it back here",
+      h("span", { id: "chooseBackSlot" }), "."),
+    h("table", null, h("tbody", null, gone.map((g) => h("tr", null,
+      h("td", null, h("b", null, g.name)), h("td", { class: "muted mono" }, `${lib.root_path}/${g.rel}`),
+      h("td", null, g.exists ? h("button", { onclick: () => back({ rel: g.rel }) }, "Put back")
+        : h("span", { class: "muted" }, "folder not found ", h("button", { title: "Forget this entry", onclick: () => back({ rel: g.rel }, null, true) }, "Forget"))))))));
+  api("/api/app/info").then((info) => {              // the desktop app can also choose the folder
+    const slot = box.querySelector("#chooseBackSlot");
+    if (info && info.can_choose && slot) slot.append(", or ", h("button", { id: "chooseBack", onclick: () => back({}, "/api/app/library/put-back") },
+      "choose its folder"), " (the uppermost folder, with the photos and the analysis)");
+  }).catch(() => {});
+  return box;
+}
+
+function overviewSection(fn, datasets) {
+  const box = h("div", { class: "addon-section" });
+  $("#app").append(box);
+  Promise.resolve().then(() => fn(box, datasets)).catch(() => box.remove());
 }
 
 function gapBadges(d) {
   const out = [];
+  // separate photos (imported as they are): not a timelapse, so intervals and gaps say nothing
+  if (d.photo_set) return [h("span", { class: "badge", title: "Imported as separate photos: folders and file names kept, not a timelapse" }, "separate photos")];
   if (d.n_flagged_gaps > 0) {
     out.push(h("span", { class: "badge warn", title: "Unexpected intervals longer than 1.5x the median capture interval" },
       `! ${d.n_flagged_gaps} gap${d.n_flagged_gaps === 1 ? "" : "s"} · ${d.missed} missed`));
@@ -198,7 +258,47 @@ function gapBadges(d) {
   return out;
 }
 
+// What add-ons may add to the pages (trellis_dashboard/addons.py loads their scripts):
+//   TrellisDashboard.addDatasetTab({ id, label, title, render(body, dataset) })   a tab next to Review, Compare...
+//   TrellisDashboard.addCardNote((dataset) => text | element | null | a promise of one)   a line on a library card
+//   TrellisDashboard.addLibrarySection((box, datasets) => ...)   something of its own under the library's datasets
+const ADDON_TABS = [], ADDON_NOTES = [], ADDON_SECTIONS = [];
+const BUILTIN_TABS = ["review", "compare", "videos", "render", "notes", "my-models"];
+window.TrellisDashboard = {
+  addDatasetTab(tab) {
+    if (!tab || !/^[a-z][a-z0-9-]{0,30}$/.test(tab.id || "") || typeof tab.render !== "function" || ADDON_TABS.some((t) => t.id === tab.id)) return;
+    if (BUILTIN_TABS.includes(tab.id)) return;
+    ADDON_TABS.push({ id: tab.id, label: String(tab.label || tab.id).slice(0, 30), title: String(tab.title || "").slice(0, 200), render: tab.render });
+    if (S.ds) { renderDatasetShell(); route(); }      // a dataset is open already: show the new tab, and open it if the address asks for it
+  },
+  addLibrarySection(fn) {
+    if (typeof fn !== "function") return;
+    ADDON_SECTIONS.push(fn);
+    const cards = [...document.querySelectorAll(".ds-card[data-ds]")];
+    if (!S.ds && cards.length) overviewSection(fn, cards.map((el) => el._ds));
+  },
+  addCardNote(fn) {
+    if (typeof fn !== "function") return;
+    ADDON_NOTES.push(fn);
+    for (const el of document.querySelectorAll(".ds-card[data-ds]")) cardNotes(el, el._ds, [fn]);
+  },
+};
+function cardNotes(card, d, fns) {
+  const body = card.querySelector(".body");
+  for (const fn of fns) {
+    Promise.resolve().then(() => fn(d)).then((note) => {
+      if (note != null && note !== "" && body && card.isConnected) body.append(h("div", { class: "muted addon-note" }, note));
+    }).catch(() => {});
+  }
+}
+
 function datasetCard(d) {
+  const card = datasetCardOf(d);
+  if (!d.error) { card.dataset.ds = d.id; card._ds = d; cardNotes(card, d, ADDON_NOTES); }
+  return card;
+}
+
+function datasetCardOf(d) {
   if (d.error) return h("div", { class: "card ds-card" }, h("div", { class: "body" }, h("div", { class: "title" }, d.name), h("div", { class: "err" }, d.error)));
   return h("a", { class: "card ds-card", href: `#/ds/${d.id}` },
     d.latest_thumb ? h("img", { class: "thumb", src: d.latest_thumb, loading: "lazy", alt: `latest frame of ${d.name}` }) : h("div", { class: "thumb" }),
@@ -208,7 +308,7 @@ function datasetCard(d) {
         h("dt", null, "Camera"), h("dd", null, d.camera_id || "-"),
         h("dt", null, "Range"), h("dd", null, `${fmtLocal(d.first)} → ${fmtLocal(d.last)}`),
         h("dt", null, "Frames"), h("dd", null, d.count.toLocaleString()),
-        h("dt", null, "Interval"), h("dd", null, fmtDur(d.interval_s)),
+        d.photo_set ? null : [h("dt", null, "Interval"), h("dd", null, fmtDur(d.interval_s))],
         h("dt", null, "Videos"), h("dd", null, d.n_videos ? `${d.n_videos} rendered` : "none"),
         d.n_raw ? [h("dt", null, "RAW"), h("dd", null, `${d.n_raw.toLocaleString()} DNG`)] : null),
       h("div", { class: "badges" }, gapBadges(d))));
@@ -282,7 +382,7 @@ async function openDataset(id, tab, frame) {
     watchLuma();
   }
   if (frame != null && isFinite(+frame)) S.cur = Math.min(Math.max(0, +frame), Math.max(0, S.data.n - 1));
-  S.tab = ["review", "compare", "videos", "render", "notes"].includes(tab) ? tab : "review";
+  S.tab = BUILTIN_TABS.includes(tab) || ADDON_TABS.some((t) => t.id === tab) ? tab : "review";
   renderTab();
 }
 
@@ -307,18 +407,37 @@ function renderDatasetShell() {
   const d = S.ds;
   setCrumbs([{ text: "Library", href: "#/" }, { text: d.name }]);
   const tabs = h("nav", { class: "tabs", id: "tabs" });
-  for (const [k, label] of [["review", "Review"], ["compare", "Compare"], ["videos", "Videos"], ["render", "Render"], ["notes", "Notes"]]) {
-    tabs.append(h("a", { href: `#/ds/${d.id}/${k}`, "data-tab": k }, label));
+  for (const [k, label] of [["review", "Review"], ["compare", "Compare"], ["videos", "Videos"], ["render", "Render"], ["notes", "Notes"], ["my-models", "Models"]]) {
+    tabs.append(h("a", { href: `#/ds/${d.id}/${k}`, "data-tab": k, title: k === "my-models" ? "Run models you added (My models) on this entry" : null }, label));
   }
+  for (const t of ADDON_TABS) tabs.append(h("a", { href: `#/ds/${d.id}/${t.id}`, "data-tab": t.id, title: t.title || "" }, t.label));
   $("#app").replaceChildren(
     h("div", { class: "ds-head" },
-      h("h1", null, d.name),
-      h("span", { class: "muted" }, `${d.camera_id || "unknown camera"} · ${fmtLocal(d.first)} → ${fmtLocal(d.last)} · ${d.count.toLocaleString()} frames · every ${fmtDur(d.interval_s)}`),
-      h("div", { class: "badges" }, gapBadges(d)),
-      h("div", { class: "spacer" }),
-      d.has_captures_csv ? h("a", { class: "btn", href: fileUrl("captures.csv", true) }, "captures.csv") : null,
-      ["skipped.csv", "events.csv"].map((n) => (d.logs && d.logs[n] ? h("a", { class: "btn", href: fileUrl(d.logs[n], true) }, n) : null)),
-      h("button", { onclick: async () => { S.ds = null; await openDataset(d.id, S.tab, S.cur); toast("Dataset reloaded"); }, title: "Re-read frames from disk" }, "Reload")),
+      h("div", { class: "ds-title" },
+        h("h1", null, d.name),
+        h("div", { class: "ds-facts" },
+          h("span", { class: "muted" }, d.photo_set ? `${d.count.toLocaleString()} photos`
+            : `${d.camera_id || "unknown camera"} · ${fmtLocal(d.first)} → ${fmtLocal(d.last)} · ${d.count.toLocaleString()} frames · every ${fmtDur(d.interval_s)}`),
+          h("div", { class: "badges" }, gapBadges(d)))),
+      h("div", { class: "ds-actions" },
+      d.has_captures_csv ? h("a", { class: "btn", href: fileUrl("captures.csv", true), download: "" }, "captures.csv") : null,
+      ["skipped.csv", "events.csv"].map((n) => (d.logs && d.logs[n] ? h("a", { class: "btn", href: fileUrl(d.logs[n], true), download: "" }, n) : null)),
+      h("button", { onclick: async () => { S.ds = null; await openDataset(d.id, S.tab, S.cur); toast("Dataset reloaded"); }, title: "Re-read frames from disk" }, "Reload"),
+      h("button", { id: "removeDs", title: "Take this dataset out of the library's list. Nothing is deleted: the photos, videos and results stay on disk, and it can be put back from the library page.",
+        onclick: async (e) => {
+          const b = e.target;
+          if (!b.dataset.sure) {                      // asks once, in place: the second click does it
+            b.style.width = `${b.offsetWidth}px`;     // the header does not move while it asks
+            b.dataset.sure = "1"; b.textContent = "Sure? Click again"; b.classList.add("danger");
+            setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Remove from library"; b.classList.remove("danger"); } }, 6000);
+            return;
+          }
+          try {
+            await api(`/api/ds/${d.id}/remove`, { method: "POST" });
+            toast(`${d.name} was removed from the library. Its data is still on disk.`);
+            location.hash = "#/";
+          } catch (err) { toast(err.message, true); }
+        } }, "Remove from library"))),
     tabs,
     h("div", { class: "tab-body", id: "tabBody" }));
 }
@@ -332,6 +451,16 @@ function renderTab() {
   const body = $("#tabBody");
   body.replaceChildren();
   S.charts = null;
+  const extra = ADDON_TABS.find((t) => t.id === S.tab);
+  if (extra) {
+    try { extra.render(body, S.ds); } catch (e) { body.append(h("p", { class: "err pad" }, String(e.message || e))); }
+    return;
+  }
+  if (S.tab === "my-models") {                       // run your own models (trellis_byom/static/tab.js)
+    if (window.TrellisByomTab) window.TrellisByomTab.render(body, S.ds);
+    else body.append(h("p", { class: "err pad" }, "The Models tab did not load."));
+    return;
+  }
   if (!S.data.n) { body.append(h("div", { class: "empty" }, "This dataset has no frames.")); return; }
   ({ review: renderReview, compare: renderCompare, videos: renderVideos, render: renderRender, notes: renderNotes })[S.tab](body);
 }
@@ -346,7 +475,7 @@ function renderReview(body) {
     h("div", { class: "vlabel", id: "vlabel" }), h("div", { class: "vbadge hidden", id: "vbadge" }));
   img.addEventListener("load", () => { drawMeasure(); });
   const speed = h("select", { id: "speed", title: "Playback speed (thumbnails)" },
-    [5, 10, 20, 30].map((f) => h("option", { value: f }, `${f} fps`)));
+    [5, 10, 20, 30, 60, 120].map((f) => h("option", { value: f }, `${f} fps`)));
   speed.value = "10";
   const controls = h("div", { class: "controls" },
     h("button", { title: "First frame (Home)", onclick: () => setFrame(0) }, "|◀"),
@@ -418,7 +547,11 @@ function showFrame(previewIdx) {
   if (isManual(i)) flags.push("manual shot");
   const rs = reportStatus(i);
   if (rs && rs !== "kept") flags.push(rs.replace("dropped:", "dropped: "));
-  if (!preview && S.measure.result && S.measure.result.frame !== S.cur) S.measure.result = null;
+  if (!preview && S.measure.result && S.measure.result.frame !== S.cur) {
+    S.measure = { mode: null, pts: [], result: null };
+    updateMeasureInfo();
+    drawMeasure();
+  }
   $("#vlabel").textContent = `#${i + 1}/${d.n}  ${fmtLocal(d.local[i])}${flags.length ? "  [" + flags.join(", ") + "]" : ""}`;
   const badge = $("#vbadge");
   badge.classList.toggle("hidden", !preview);
@@ -429,8 +562,9 @@ function showFrame(previewIdx) {
   if (!preview) {
     for (let k = 1; k <= 3; k++) if (S.cur + k < d.n) new Image().src = thumbUrl(S.cur + k);
     if (S.fullres && !S.play) {
-      const want = S.cur;
+      const want = S.cur, url = imageUrl(want), ds = S.ds;
       fullTimer = setTimeout(() => {
+        if (S.ds !== ds) return;
         const im = new Image();
         im.onload = () => {
           if (S.cur === want && S.hover == null && $("#view")) {
@@ -439,7 +573,7 @@ function showFrame(previewIdx) {
             badge.classList.remove("hidden");
           }
         };
-        im.src = imageUrl(want);
+        im.src = url;
       }, 300);
     }
     loadMetaLater();
@@ -471,7 +605,7 @@ async function loadMeta() {
   }
   if (m.raw) {
     rows.push(["RAW", h("span", null, h("span", { class: "badge" }, side.mock_raw ? "RAW (mock)" : "RAW"), " ",
-      h("a", { href: fileUrl(m.raw, true), title: "Download the DNG (first frame of the capture, not averaged)" }, m.raw.split("/").pop()),
+      h("a", { href: fileUrl(m.raw, true), download: "", title: "Download the DNG (first frame of the capture, not averaged)" }, m.raw.split("/").pop()),
       m.raw_size_bytes != null ? `  ${fmtBytes(m.raw_size_bytes)}` : "")]);
   }
   const rs = reportStatus(i);
@@ -542,11 +676,15 @@ async function finishMeasure() {
   if (M.mode === "dist") {
     S.measure = { mode: null, pts: [a, b], result: { px, mm: px * S.scale.mm_per_px, frame: S.cur } };
   } else {
-    const len = prompt(`Real length between the two points, in mm (${px.toFixed(1)} px):`, "100");
-    if (len == null || !(+len > 0)) { S.measure = { mode: null, pts: [], result: null }; updateMeasureInfo(); drawMeasure(); return; }
+    const typed = prompt(`Real length between the two points, in mm (${px.toFixed(1)} px):`, "100");
+    const len = typed == null ? NaN : Number(typed.trim().replace(",", "."));  // 12,5 is 12.5
+    if (!(len > 0)) {
+      if (typed != null) toast(`“${typed}” is not a length in mm. Measure the scale again and type a number such as 12.5.`, true);
+      S.measure = { mode: null, pts: [], result: null }; updateMeasureInfo(); drawMeasure(); return;
+    }
     const note = prompt("Optional note (e.g. which scale bar, distance from the lens):", "") || "";
     try {
-      S.scale = (await api(`/api/ds/${S.ds.id}/scale`, { method: "PUT", json: { points: [a, b], length_mm: +len, frame: S.cur, note } })).scale;
+      S.scale = (await api(`/api/ds/${S.ds.id}/scale`, { method: "PUT", json: { points: [a, b], length_mm: len, frame: S.cur, note } })).scale;
       toast(`Scale saved: ${S.scale.mm_per_px.toPrecision(4)} mm/px`);
     } catch (e) { toast(e.message, true); }
     S.measure = { mode: null, pts: [], result: null };
@@ -645,14 +783,27 @@ function startPlay() {
   if (S.tab !== "review") return;
   if (S.cur >= S.data.n - 1) setFrame(0);
   const fps = +($("#speed") ? $("#speed").value : 10);
+  // The pace follows the clock, not the number of ticks: at 60 and 120 fps a screen (and the loading
+  // of the photos) cannot show every frame, so each tick moves on by as many frames as are due.
+  let last = performance.now(), due = 0;
   S.play = setInterval(() => {
-    let i = S.cur + 1;
+    const now = performance.now();
+    due += Math.min(0.5, (now - last) / 1000) * fps;   // at most half a second's worth after a stall
+    last = now;
+    let steps = Math.floor(due);
+    if (steps < 1) return;
+    due -= steps;
     const skip = $("#skipDark") && $("#skipDark").checked;
-    while (skip && i < S.data.n - 1 && isDark(i)) i++;
-    if (i >= S.data.n) { stopPlay(); return; }
+    let i = S.cur;
+    while (steps-- > 0 && i < S.data.n) {
+      i++;
+      while (skip && i < S.data.n - 1 && isDark(i)) i++;
+    }
+    if (i >= S.data.n) i = S.data.n - 1;
+    if (i === S.cur) { stopPlay(); return; }
     setFrame(i);
     if (i >= S.data.n - 1) stopPlay();
-  }, 1000 / fps);
+  }, 1000 / Math.min(fps, 60));
   if ($("#playBtn")) $("#playBtn").textContent = "Pause";
 }
 function stopPlay() {
@@ -675,7 +826,11 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "End") { e.preventDefault(); setFrame(S.data.n - 1); }
   else if (e.key === "PageDown") { e.preventDefault(); stepDay(1); }
   else if (e.key === "PageUp") { e.preventDefault(); stepDay(-1); }
-  else if (e.key === " ") { e.preventDefault(); togglePlay(); }
+  else if (e.metaKey || e.ctrlKey || e.altKey) return;  // Cmd+F, Ctrl+N...: the browser's, not ours
+  else if (e.key === " ") {
+    if (["button", "a", "summary", "input", "select"].includes(tag)) return;  // Space presses what has focus
+    e.preventDefault(); togglePlay();
+  }
   else if (e.key === "f" || e.key === "F") { const c = $("#fullres"); if (c) { c.checked = !c.checked; c.dispatchEvent(new Event("change")); } }
   else if (e.key === "n" || e.key === "N") { e.preventDefault(); const t = $("#noteText"); if (t) t.focus(); }
 });
@@ -752,7 +907,7 @@ function renderNotes(body) {
     h("h2", null, `${S.anns.length} note${S.anns.length === 1 ? "" : "s"}`),
     h("span", { class: "muted" }, "stored in annotations.json inside the dataset"),
     h("div", { class: "spacer" }),
-    h("a", { class: "btn", href: `/api/ds/${S.ds.id}/annotations.csv` }, "Export CSV")),
+    h("a", { class: "btn", href: `/api/ds/${S.ds.id}/annotations.csv`, download: "" }, "Export CSV")),
     h("div", { class: "card", style: "padding:4px 8px" }, h("table", { class: "notes" },
       h("thead", null, h("tr", null, ["Time (local)", "Note", "Tags", "Updated", ""].map((x) => h("th", null, x)))), tbody)));
   const ev = S.data.events || [];
@@ -1391,7 +1546,7 @@ function showPlayer(host, v) {
       h("label", null, "speed"), rate, counter,
       h("div", { class: "spacer" }),
       h("a", { class: "btn", href: src, download: v.name }, "Download"),
-      v.report ? h("a", { class: "btn", href: fileUrl("renders/" + v.report, true) }, "Report CSV") : null,
+      v.report ? h("a", { class: "btn", href: fileUrl("renders/" + v.report, true), download: "" }, "Report CSV") : null,
       v.report ? h("button", { onclick: useReport, title: "Show this render's dx/dy and dropped frames on the Review charts" }, "Use report in charts") : null),
     h("div", { class: "card", style: "padding:10px 12px" },
       h("h3", null, "Render parameters"),
@@ -1422,7 +1577,7 @@ function renderRender(body) {
   const defName = `render_${now.getFullYear()}${p2(now.getMonth() + 1)}${p2(now.getDate())}_${p2(now.getHours())}${p2(now.getMinutes())}`;
   const f = (label, input, full) => h("div", { class: "field" + (full ? " full" : "") }, h("label", null, label), input);
   const el = {
-    name: h("input", { value: defName, pattern: "[A-Za-z0-9][A-Za-z0-9_.-]*" }),
+    name: h("input", { value: defName, pattern: "[A-Za-z0-9][A-Za-z0-9_.\\-]*" }),
     size: h("select", null, [["3840x2160", "3840×2160 (4K)"], ["2560x1440", "2560×1440"], ["1920x1080", "1920×1080"], ["1280x720", "1280×720"], ["640x360", "640×360 (preview)"], ["custom", "custom..."]].map(([v, l]) => h("option", { value: v }, l))),
     customSize: h("input", { placeholder: "WxH (even)", class: "hidden" }),
     fps: h("input", { type: "number", value: 30, min: 1, max: 240, step: "any" }),
@@ -1607,15 +1762,19 @@ let jobTimer = null;
 function setJob(job) {
   S.job = job;
   const pill = $("#jobPill");
+  const wasHidden = pill.classList.contains("hidden");
   if (job && (job.status === "running" || job.status === "queued")) {
     pill.classList.remove("hidden");
-    pill.textContent = `Rendering ${job.name}: ${Math.round(job.progress * 100)}%`;
-    pill.href = `#/ds/${job.dataset}/render`;
+    const model = job.kind === "model";                // a model run (the Models tab) or a render
+    pill.textContent = `${model ? "Running" : "Rendering"} ${job.name}: ${Math.round(job.progress * 100)}%`;
+    pill.href = `#/ds/${job.dataset}/${model ? "my-models" : "render"}`;
     clearTimeout(jobTimer);
     jobTimer = setTimeout(pollJob, 1000);
   } else {
     pill.classList.add("hidden");
   }
+  pill.title = pill.textContent;
+  if (wasHidden !== pill.classList.contains("hidden")) fitTopbar();
   const st = $("#jobStatus");
   if (st && job) {
     st.className = job.status === "failed" ? "err" : "muted";
@@ -1623,7 +1782,7 @@ function setJob(job) {
     $("#jobBar").style.width = `${job.progress * 100}%`;
     $("#jobLog").textContent = (job.log || []).join("\n");
     $("#cancelBtn").disabled = !(job.status === "running" || job.status === "queued");
-    if (job.status === "done" && S.lastDone !== job.id) {
+    if (job.status === "done" && S.lastDone !== job.id && job.kind !== "model") {
       S.lastDone = job.id;
       $("#jobStatus").append(" ", h("a", { href: `#/ds/${job.dataset}/videos` }, "View video"));
     }
@@ -1640,3 +1799,67 @@ async function pollJob() {
 window.addEventListener("resize", debounce(() => { if (S.charts) S.charts.redraw(); }, 80));
 route();
 pollJob();
+
+// ---------------------------------------------------------------------------------------------
+// add-ons (trellis_dashboard/addons.py): extra links in the top bar and extra scripts, same origin only
+
+// Download links: the app's window (WKWebView) only saves a file when the link itself says it is a
+// download; without that it opens the file in the window and shows a blank page. Mark them all.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (a && !a.hasAttribute("download") && /[?&]download=1(&|$)/.test(a.getAttribute("href"))) a.setAttribute("download", "");
+}, true);
+
+// The add-ons' pages go in the top bar after the app's own: up to two as links, more than two
+// (or two that do not fit) in one "Analysis" menu, so the bar stays one line (static/topnav.js).
+const NAV_INLINE_MAX = 2;
+const CARET = '<svg class="caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function addonNav(links) {
+  const nav = $("#topNav");
+  if (!links.length) return;
+  const always = links.length > NAV_INLINE_MAX;
+  if (!always) {
+    for (const n of links) nav.append(h("a", { class: "nav-link nav-inline", href: n.href, title: n.title }, n.label));
+  }
+  const btn = h("button", { type: "button", class: "nav-link nav-menu-btn", "aria-expanded": "false", "aria-controls": "navMenu",
+    title: links.map((n) => n.label).join(", ") }, "Analysis");
+  btn.insertAdjacentHTML("beforeend", CARET);
+  const list = h("div", { class: "nav-menu-list", id: "navMenu", hidden: true },
+    links.map((n) => h("a", { href: n.href, title: n.title }, n.label)));
+  nav.append(h("div", { class: "nav-menu" + (always ? "" : " auto") }, btn, list));
+  if (window.TrellisTopNav) TrellisTopNav.markCurrent();
+  fitTopbar();
+}
+
+// Two add-on links that would squeeze the breadcrumb below a few words fold into the menu.
+function fitTopbar() {
+  const bar = $(".topbar");
+  if ($("#topNav .nav-inline")) {
+    bar.classList.remove("compact");
+    const crumbs = $("#crumbs");
+    const last = crumbs.querySelector(".crumb:last-child");
+    if (last && last.dataset.full) last.textContent = last.dataset.full;
+    if (bar.scrollWidth > bar.clientWidth + 1 || crumbs.clientWidth < Math.min(crumbs.scrollWidth, 160)) bar.classList.add("compact");
+  }
+  fitCrumbs();
+}
+window.addEventListener("resize", debounce(fitTopbar, 60));
+
+async function loadAddons() {
+  let found;
+  try { found = (await api("/api/addons")).addons || []; } catch (e) { return; }
+  const links = [];
+  for (const a of found) {
+    if (a.error) { console.warn(`add-on ${a.module} did not load: ${a.error}`); continue; }
+    for (const n of a.nav || []) links.push({ href: n.href, label: n.label, title: n.title || a.name });
+    for (const src of a.scripts || []) {
+      if (src.startsWith("/") && !src.startsWith("//")) document.body.append(h("script", { src }));
+    }
+  }
+  addonNav(links);
+}
+loadAddons();
+// Buttons other scripts put in the top bar (the desktop app's Import photos, Library folder) can
+// change its width: fit the breadcrumb again when they come.
+new MutationObserver(debounce(fitTopbar, 30)).observe($("#topActions"), { childList: true });

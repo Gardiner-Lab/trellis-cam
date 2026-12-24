@@ -7,3 +7,5 @@ flask>=2.2
 # trellis_calib (python -m trellis_calib): synthetic-target tests use scipy; yaml config files
 scipy
 pyyaml
+# trellis_byom (My models): run models people trained themselves, exported to ONNX, on the CPU
+onnxruntime
