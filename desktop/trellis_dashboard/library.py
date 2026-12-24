@@ -16,6 +16,7 @@ import subprocess
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional, Tuple
@@ -32,7 +33,10 @@ DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CACHE_DIR = ".dashboard_cache"
 RENDERS_DIR = "renders"
 ANNOTATIONS_FILE = "annotations.json"
-LIBRARY_FILE = ".trellis-library.json"  # in the library folder: which datasets were removed from the list
+LIBRARY_FILE = ".trellis-library.json"  # in the library folder: which datasets were removed from the list,
+#                                         and which folders elsewhere are used where they are ("linked")
+LINKED_FRESH_S = 20.0  # how long the listing of a folder used where it is is taken as it is
+TIMES_FILE = "photo_times.json"  # in the cache folder: capture times read from photos whose name has none
 SCALE_FILE = "scale.json"
 META_DIR = "_meta"  # day ZIPs from the camera carry captures/skipped/events.csv here
 # derived-output folders that separate analysis tools may write into a dataset: never frames
@@ -214,11 +218,12 @@ def image_luma(img: np.ndarray) -> float:
 
 def _images_in(d: Path, limit: int = 2000) -> bool:
     try:
-        for i, e in enumerate(os.scandir(d)):
-            if i > limit:
-                break
-            if e.is_file() and not e.name.startswith(".") and Path(e.name).suffix.lower() in IMAGE_EXTS:
-                return True
+        with os.scandir(d) as entries:
+            for i, e in enumerate(entries):
+                if i > limit:
+                    break
+                if e.is_file() and not e.name.startswith(".") and Path(e.name).suffix.lower() in IMAGE_EXTS:
+                    return True
     except OSError:
         pass
     return False
@@ -246,6 +251,19 @@ def is_dataset_dir(d: Path) -> bool:
     except OSError:
         return False
     return False
+
+
+def _walk_some(root: Path, max_depth: int = MAX_SCAN_DEPTH, limit: int = 400):
+    """os.walk of the first folders of ``root`` (not the results and cache folders): to see whether it holds photos."""
+    seen = 0
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in SKIP_DIRS)
+        if len(Path(d).relative_to(root).parts) >= max_depth:
+            dirs[:] = []
+        yield d, dirs, files
+        seen += 1
+        if seen >= limit:
+            return
 
 
 def find_datasets(root: Path, max_depth: int = MAX_SCAN_DEPTH) -> List[Path]:
@@ -373,13 +391,39 @@ def probe_video(path: Path) -> dict:
 # dataset
 
 
+def linked_id(folder: Path) -> str:
+    """The id of a folder used where it is (not inside the library folder)."""
+    return hashlib.sha1(("link:" + str(folder)).encode("utf-8")).hexdigest()[:10]
+
+
+def photo_time(path: Path) -> str:
+    """When a photo was taken, from the photo itself (EXIF), as local time 2026-12-08T15:19:55; '' when it has none."""
+    try:
+        with Image.open(path) as im:
+            exif = im.getexif()
+            for stamp in (exif.get_ifd(0x8769).get(36867), exif.get(306)):
+                try:
+                    return datetime.strptime(str(stamp).strip()[:19], "%Y:%m:%d %H:%M:%S").isoformat(timespec="seconds")
+                except ValueError:
+                    continue
+    except Exception:  # noqa: BLE001 - not an image Pillow reads, or no EXIF: the file's date stays
+        pass
+    return ""
+
+
 class Dataset:
-    def __init__(self, root: Path, library_root: Path):
+    def __init__(self, root: Path, library_root: Path, linked: bool = False):
         self.root = Path(root).resolve()
-        rel = self.root.relative_to(library_root).as_posix()
-        self.rel = "" if rel == "." else rel
-        self.name = self.rel or self.root.name
-        self.id = hashlib.sha1(self.rel.encode("utf-8")).hexdigest()[:10]
+        self.linked = linked            # a folder elsewhere, used where it is: everything is read and written there
+        if linked:
+            self.rel = str(self.root)
+            self.name = self.root.name
+            self.id = linked_id(self.root)
+        else:
+            rel = self.root.relative_to(library_root).as_posix()
+            self.rel = "" if rel == "." else rel
+            self.name = self.rel or self.root.name
+            self.id = hashlib.sha1(self.rel.encode("utf-8")).hexdigest()[:10]
         self.lock = threading.RLock()
         self.ann_lock = threading.Lock()
         self._sig = None
@@ -393,6 +437,8 @@ class Dataset:
         self._luma_loaded = False
         self._luma_dirty = 0
         self.warm_state = {"running": False, "done": 0, "total": 0}
+        self._sig_at = 0.0
+        self._dev_thumbs = True         # is there a .thumbs folder from the camera (looked up when loading)
 
     # -- index ------------------------------------------------------------------------------
 
@@ -421,15 +467,23 @@ class Dataset:
 
     def load(self, force: bool = False) -> "Dataset":
         with self.lock:
+            # a folder used where it is, often on a network drive: listing a long series there takes
+            # seconds, so what was read is taken as it is for a short while (Rescan reads it anew)
+            if not force and self.linked and self._sig is not None and time.time() - self._sig_at < LINKED_FRESH_S:
+                return self
             sig = self._signature()
+            self._sig_at = time.time()
             if not force and sig == self._sig and self.frames is not None and self._sig is not None:
                 return self
-            frames = [f for f in discover(self.root)
+            known = {k: v for k, v in (_read_json(self.cache_dir / TIMES_FILE) or {}).items() if isinstance(v, str)}
+            frames = [f for f in discover(self.root, known)
                       if not f.rel.startswith(RENDERS_DIR + "/")]
+            frames = self._photo_times(frames, known)
+            self._dev_thumbs = (self.root / ".thumbs").is_dir()
             records = []
             cams = {}
             for i, f in enumerate(frames):
-                side = _read_json(f.path.with_suffix(".json")) or {}
+                side = (_read_json(f.path.with_suffix(".json")) if f.sidecar is not False else None) or {}
                 md = side.get("metadata") if isinstance(side.get("metadata"), dict) else {}
                 rec = {"i": i, "rel": f.rel, "t": f.ts_utc.timestamp(),
                        "local": f.ts_local.isoformat(timespec="seconds"),
@@ -462,6 +516,29 @@ class Dataset:
             self._sig = sig
             self._load_luma()
             return self
+
+    def _photo_times(self, frames: List[Frame], known: dict) -> List[Frame]:
+        """Photos whose name carries no time (another camera's, used where they are) would be ordered
+        by the file's date. Their time is read from the photo itself instead, once: it is kept in
+        the cache folder (``known``, which discover has used already), so only new photos are opened
+        the next time. A photo without a time of its own is kept as '' and keeps its file date."""
+        todo = [f for f in frames if f.ts_source == "mtime" and f.rel not in known]
+        if not todo:
+            return frames
+        with ThreadPoolExecutor(8, thread_name_prefix="photo-times") as pool:
+            for f, when in zip(todo, pool.map(lambda f: photo_time(f.path), todo)):
+                known[f.rel] = when
+                if when:
+                    local = datetime.fromisoformat(when).astimezone()   # of this computer's zone, like a time in a file name
+                    f.ts_local, f.ts_utc, f.ts_source = local, local.astimezone(timezone.utc), "photo"
+        there = {f.rel for f in frames}
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            write_json_atomic(self.cache_dir / TIMES_FILE, {k: v for k, v in known.items() if k in there and isinstance(v, str)})
+        except OSError:
+            pass   # a folder that cannot be written: the times are read again the next time
+        frames.sort(key=lambda f: (f.ts_utc, f.rel))
+        return frames
 
     @staticmethod
     def _raw_rel(f: Frame, side: dict) -> Optional[str]:
@@ -506,6 +583,8 @@ class Dataset:
             pass
 
     def device_thumb(self, f: Frame) -> Optional[Path]:
+        if not self._dev_thumbs:
+            return None
         rel = PurePosixPath(f.rel)
         for cand in (self.root / ".thumbs" / rel.parent / (rel.stem + ".jpg"),
                      self.root / ".thumbs" / (rel.stem + ".jpg")):
@@ -521,6 +600,8 @@ class Dataset:
         v = self._luma.get(f.rel)
         if not v:
             return None
+        if self.linked:   # used where it is, often on a network drive: asking for every photo takes minutes there
+            return v[2]
         try:
             st = f.path.stat()
         except OSError:
@@ -572,8 +653,13 @@ class Dataset:
     def warm(self, stop: Optional[threading.Event] = None) -> None:
         """Generate missing thumbnails and luma values (run in a background thread)."""
         self.load()
+        have = set()      # the thumbnails made earlier, from one listing per folder
+        base = self.cache_dir / "thumbs"
+        for d, _dirs, files in os.walk(base):
+            have.update((Path(d) / n).relative_to(base).as_posix() for n in files)
         todo = [i for i, f in enumerate(self.frames)
-                if self.luma_of(f) is None or (self.device_thumb(f) is None and not self.cached_thumb_path(f).is_file())]
+                if self.luma_of(f) is None or (self.device_thumb(f) is None
+                                               and self.cached_thumb_path(f).relative_to(base).as_posix() not in have)]
         self.warm_state = {"running": True, "done": 0, "total": len(todo)}
         try:
             for k, i in enumerate(todo):
@@ -658,6 +744,7 @@ class Dataset:
             latest -= 1
         return {
             "id": self.id, "name": self.name, "rel": self.rel, "camera_id": self.camera_id,
+            "linked": self.linked, "path": str(self.root),   # linked: used where it is, not inside the library folder
             "photo_set": is_photo_set(self.root),   # separate photos, not a timelapse: times and gaps mean little
             "count": len(r),
             "first": r[0]["local"] if r else None, "last": r[-1]["local"] if r else None,
@@ -854,21 +941,57 @@ class Library:
     # -- removed from the library: not listed any more, the data stays where it is ---------------
     # Kept in <library>/.trellis-library.json, so it travels with the library folder.
 
-    def removed(self) -> List[str]:
-        """Library-relative folders taken out of the list (their data is untouched)."""
+    def _list(self) -> dict:
         try:
             data = json.loads((self.root / LIBRARY_FILE).read_text(encoding="utf-8"))
-            return sorted({str(r) for r in data.get("removed", []) if isinstance(r, str) and r})
-        except (OSError, ValueError, AttributeError):
-            return []
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
-    def _write_removed(self, rels) -> None:
+    def removed(self) -> List[str]:
+        """Library-relative folders taken out of the list (their data is untouched)."""
+        got = self._list().get("removed", [])
+        return sorted({str(r) for r in got if isinstance(r, str) and r}) if isinstance(got, list) else []
+
+    def linked(self) -> List[str]:
+        """Folders elsewhere (a network drive, say) that are used where they are: listed like the
+        library's own, nothing of them is copied, and their results are written there."""
+        got = self._list().get("linked", [])
+        return sorted({str(p) for p in got if isinstance(p, str) and os.path.isabs(p)}) if isinstance(got, list) else []
+
+    def unreachable(self) -> List[str]:
+        """Linked folders that are not there right now (the drive is not connected)."""
+        return [p for p in self.linked() if not Path(p).is_dir()]
+
+    def link(self, folder) -> "Dataset":
+        """Use a folder where it is. ValueError with a sentence when it cannot be."""
+        p = Path(str(folder)).expanduser()
+        if not p.is_absolute() or not p.is_dir():
+            raise ValueError("that folder was not found")
+        p = p.resolve()
+        if p == self.root or self.root in p.parents:
+            raise ValueError("that folder is inside the library folder: it is listed already, or can be put back in the list")
+        if p in self.root.parents:
+            raise ValueError("the library folder is inside that folder: choose the folder with the photos")
+        if not any(_images_in(Path(d)) for d, _dirs, _files in _walk_some(p)):
+            raise ValueError("no photos (.jpg, .png) were found in that folder")
+        with self._list_lock:
+            self._write_removed(self.removed(), self.linked() + [str(p)])
+        self.scan(force=True)
+        ds = self._datasets.get(linked_id(p))
+        if ds is None:
+            raise ValueError("that folder could not be read")
+        return ds
+
+    def _write_removed(self, rels, linked=None) -> None:
         """Save the list; OSError becomes ValueError with a sentence (a read-only library folder, say)."""
         tmp = self.root / f".{LIBRARY_FILE}.{uuid.uuid4().hex[:6]}.part"
+        linked = sorted(set(self.linked() if linked is None else linked))
         try:
-            tmp.write_text(json.dumps({"note": "Trellis Cam library: folders removed from the list. Their data is "
-                                               "untouched; delete this file to list everything again.",
-                                       "removed": sorted(set(rels))}, indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps(dict({"note": "Trellis Cam library: folders removed from the list. Their data is "
+                                                    "untouched; delete this file to list everything again.",
+                                            "removed": sorted(set(rels))}, **({"linked": linked} if linked else {})),
+                                      indent=1), encoding="utf-8")
             os.replace(tmp, self.root / LIBRARY_FILE)
         except OSError as e:
             try:
@@ -881,6 +1004,11 @@ class Library:
     def remove(self, ds: "Dataset") -> str:
         """Take a dataset out of the list. Nothing of it is deleted or moved. ValueError when the
         list cannot be saved."""
+        if getattr(ds, "linked", False):   # a folder used where it is: only forgotten, it was never in the library folder
+            with self._list_lock:
+                self._write_removed(self.removed(), [p for p in self.linked() if linked_id(Path(p).resolve()) != ds.id])
+            self.scan(force=True)
+            return str(ds.root)
         rel = ds.root.relative_to(self.root).as_posix()
         with self._list_lock:  # read-modify-write: two requests at once must not lose one
             self._write_removed(self.removed() + [rel])
@@ -916,6 +1044,15 @@ class Library:
                         continue
                     ds_id = hashlib.sha1(("" if rel == "." else rel).encode("utf-8")).hexdigest()[:10]
                     found[ds_id] = self._datasets.get(ds_id) or Dataset(p, self.root)
+                for p in self.linked():      # folders elsewhere, used where they are (not there: the drive is not connected)
+                    try:
+                        path = Path(p).resolve()
+                        if not path.is_dir():
+                            continue
+                    except OSError:
+                        continue
+                    ds_id = linked_id(path)
+                    found[ds_id] = self._datasets.get(ds_id) or Dataset(path, self.root, linked=True)
                 self._datasets = found
                 self._scanned = time.time()
             return list(self._datasets.values())

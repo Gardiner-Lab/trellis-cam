@@ -197,6 +197,12 @@ disk, click **Library folder** in the top bar. The choice is remembered.
   library folder is named after the card's folder, the camera model and the date of the first
   photo (such as `100MEDIA_AC003_20261208`), so two cameras are never mixed. Only the photos in
   the folder itself are copied, not its subfolders.
+- *Photos that stay where they are* (on a network drive, say): choose the folder and press
+  **Use it there**. Nothing is copied. The folder is listed in the library with a "used where it is"
+  badge, the photos are read from it, and everything the app makes (thumbnails, videos, results) is
+  written in that folder, next to the photos. Capture times are read from the photos themselves
+  when the file names carry none. This is slower than a copy on this computer, and the entry is
+  only there while the drive is connected. Removing it from the library only forgets it.
 - *Photos that are not a timelapse* (photos of flowers sorted into folders, pictures for a model
   of your own): choose the folder, then take the row **As separate photos**. The whole folder is
   copied as it is, with its subfolders and file names, and becomes one library entry marked

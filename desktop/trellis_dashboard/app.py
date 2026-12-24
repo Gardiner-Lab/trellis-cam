@@ -156,6 +156,7 @@ def create_app(library_dir, allowed_hosts: Optional[Iterable[str]] = None, warm:
                 out.append({"id": ds.id, "name": ds.name, "error": str(e), "count": 0})
         removed = [{"rel": r, "name": r.rsplit("/", 1)[-1], "exists": (lib.root / r).is_dir()} for r in lib.removed()]
         return jsonify(root=lib.root.name, root_path=str(lib.root), version=__version__, datasets=out, removed=removed,
+                       unreachable=lib.unreachable(),   # folders used where they are that are not there now (a drive not connected)
                        job=jobs.current.to_dict() if jobs.current else None)
 
     @app.post("/api/ds/<ds_id>/remove")

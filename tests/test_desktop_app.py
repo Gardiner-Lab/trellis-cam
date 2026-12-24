@@ -358,6 +358,79 @@ class PhotoSetTest(Base):
         self.assertEqual([d.summary()["photo_set"] for d in Library(self.library).scan()], [False])
 
 
+class UsedWhereItIsTest(Base):
+    """A folder elsewhere (a network drive) used where it is: listed in the library, nothing copied,
+    capture times read from the photos, and only forgotten when removed."""
+
+    def raw(self, n=4):
+        from PIL import Image
+        top = self.root / "nas" / "001_0004"
+        top.mkdir(parents=True)
+        for k in range(n):                      # the newest photo has the lowest number: names and file dates say nothing
+            im = Image.new("RGB", (40, 30), (40 * k, 120, 60))
+            exif = im.getexif()
+            exif[306] = f"2026:12:0{8 - k} 15:19:55"
+            im.save(top / f"TIMELAPSE_{k + 1:05d}.JPG", exif=exif)
+        return top
+
+    def test_a_folder_is_listed_where_it_is_with_times_from_the_photos(self):
+        from trellis_dashboard.library import LIBRARY_FILE, Library
+        top = self.raw()
+        before = sorted(p.name for p in top.iterdir())
+        lib = Library(self.library)
+        ds = lib.link(top)
+        self.assertEqual((ds.linked, ds.root, ds.name), (True, top.resolve(), "001_0004"))
+        self.assertEqual([d.id for d in lib.scan(force=True)], [ds.id])
+        self.assertEqual(json.loads((self.library / LIBRARY_FILE).read_text())["linked"], [str(top.resolve())])
+        self.assertEqual([p.name for p in self.library.iterdir() if not p.name.startswith(".")], [])    # nothing copied
+        s = ds.summary()
+        self.assertEqual((s["linked"], s["path"], s["count"]), (True, str(top.resolve()), 4))
+        self.assertEqual((s["first"][:10], s["last"][:10]), ("2026-12-05", "2026-12-08"))
+        self.assertEqual([f.path.name for f in ds.frames][0], "TIMELAPSE_00004.JPG")                  # in order of time
+        self.assertEqual({r["src"] for r in ds.records}, {"photo"})
+        self.assertEqual(sorted(p.name for p in top.iterdir()), sorted(before + [".dashboard_cache"]))  # only the cache was added
+        with mock.patch("trellis_dashboard.library.photo_time", side_effect=AssertionError("read again")):
+            again = Library(self.library).scan()[0].load()                                           # the times are kept
+        self.assertEqual(again.records[0]["local"][:10], "2026-12-05")
+
+    def test_removing_only_forgets_it_and_a_drive_that_is_away_is_said(self):
+        from trellis_dashboard.library import Library
+        top = self.raw()
+        lib = Library(self.library)
+        ds = lib.link(top)
+        client = create_app(self.library, warm=False).test_client()
+        got = client.get("/api/library").get_json()
+        self.assertEqual(([d["linked"] for d in got["datasets"]], got["unreachable"]), ([True], []))
+        os.rename(top, top.with_name("away"))                       # the drive is not connected
+        got = client.get("/api/library?refresh=1").get_json()
+        self.assertEqual((got["datasets"], got["unreachable"]), ([], [str(top.resolve())]))
+        os.rename(top.with_name("away"), top)
+        got = client.get("/api/library?refresh=1").get_json()
+        self.assertEqual(len(got["datasets"]), 1)
+        self.assertEqual(lib.remove(lib.get(ds.id)), str(top.resolve()))
+        self.assertEqual((lib.linked(), lib.scan(force=True), lib.removed()), ([], [], []))
+        self.assertEqual(len(list(top.glob("*.JPG"))), 4)           # the folder itself is untouched
+
+    def test_what_cannot_be_used_where_it_is(self):
+        from trellis_dashboard.library import Library
+        lib = Library(self.library)
+        (self.root / "empty").mkdir()
+        (self.library / "inside").mkdir()
+        for folder, said in ((self.root / "nowhere", "not found"), (self.root / "empty", "no photos"),
+                             (self.library / "inside", "inside the library"), (self.root, "library folder is inside")):
+            with self.assertRaises(ValueError) as e:
+                lib.link(folder)
+            self.assertIn(said, str(e.exception))
+
+    def test_the_route(self):
+        top = self.raw()
+        client = create_app(self.library, warm=False, addons=["trellis_app.shell"]).test_client()
+        r = client.post("/api/app/link", json={"path": str(top)})
+        self.assertEqual((r.status_code, r.get_json()["name"]), (200, "001_0004"))
+        self.assertEqual(client.post("/api/app/link", json={"path": str(self.root / "nowhere")}).status_code, 400)
+        self.assertEqual(len(client.get("/api/library").get_json()["datasets"]), 1)
+
+
 class VolumesTest(Base):
     """Which drives are looked at for USB sticks."""
 

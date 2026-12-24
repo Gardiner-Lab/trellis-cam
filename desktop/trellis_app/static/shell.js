@@ -89,8 +89,26 @@
       h("p", { class: "app-note" }, `Photos are copied into the library (${info.library}). Nothing on the stick is changed, and a second import copies only what is new.`),
       list, status), [again, other, h("button", { onclick: () => d.close() }, "Close")]);
 
-    function show(found, empty, skipped) {
+    // a chosen folder can also be used where it is: nothing is copied, and the results are written there
+    function linkRow(folder) {
+      const use = h("button", { id: "linkFolder", onclick: async () => {
+        use.disabled = true;
+        try {
+          const r = await api("/api/app/link", { json: { path: folder } });
+          d.close();
+          toast(`${r.name} is in the library, used where it is. Results are written in that folder.`);
+          if (typeof showOverview === "function") await showOverview(true);
+          location.hash = `#/ds/${r.id}`;
+        } catch (e) { use.disabled = false; toast(e.message, true); }
+      } }, "Use it there");
+      return h("div", { class: "app-source" },
+        h("div", { class: "what" }, h("b", null, "Use this folder where it is"), h("span", null, folder),
+          h("span", null, "Nothing is copied to this computer. The photos are read from that folder, and everything the app makes (results, thumbnails, videos) is written in it, next to the photos. For photos on a network drive that should stay there; it is slower than a copy on this computer, and the drive has to be connected.")),
+        use);
+    }
+    function show(found, empty, skipped, folder) {
       const rows = found.length ? found.map((s) => sourceRow(s, start)) : [h("p", { class: "app-note" }, empty)];
+      if (folder) rows.push(linkRow(folder));
       if (skipped && skipped.length) {
         rows.push(h("p", { class: "app-note" }, `Stopped looking because it took too long. Not looked at: ${skipped.join(", ")}. `
           + "Use “Choose a folder…” to pick the folder with the photos."));
@@ -116,11 +134,11 @@
       try {
         const r = await api("/api/app/sources/folder", { json: payload });
         if (r.cancelled) return;
-        show(r.sources, "No camera photos found in that folder.", r.skipped);
+        show(r.sources, "No camera photos found in that folder.", r.skipped, r.folder);
         reload = async () => {
           try {
             const again = await api("/api/app/sources/folder", { json: { path: r.folder } });
-            show(again.sources, "No camera photos found in that folder.", again.skipped);
+            show(again.sources, "No camera photos found in that folder.", again.skipped, r.folder);
           }
           catch (e) { load(); }
         };
